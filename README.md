@@ -6,23 +6,37 @@ centro de massa do líquido (x e y), fase em relação ao forçamento e curvas
 de resposta. É o port em Python do `COD_IRPHE_V12.m` (MATLAB), feito para
 ser mantido e ampliado por quem vier depois no projeto.
 
-## Estado atual (v0.1, outubro de 2026)
+## Estado atual (v0.1, novembro de 2026)
 
 O núcleo do V12 está portado e **validado contra o MATLAB** no vídeo
-`064_4000_0960` (1801 frames, janela 50–80 s), comparando com os `.dat`
-gerados pelo V12 em 25/06/2026:
+`064_4000_0960` (1801 frames, janela 50–80 s). Desde 14/11/2026 o Python
+acompanha o V12 de novembro: cristas e vales por **um pico por ciclo** e
+**barras de erro** (`std` ou `sem`) para crista, vale, X̂, Ŷ e fase.
+
+Referência: séries do V12 (25/06/2026), com as barras de erro calculadas por
+`calcular_barras_erro_alturas.m` (`dados_barras_erro_std.dat`):
 
 | Grandeza | MATLAB | Python | Diferença |
 |---|---|---|---|
-| Fase Δφ | −147.039° | −147.051° | 0.012° |
-| X̂ (CM, % de w) | 4.8310 | 4.8315 | 0.0005 p.p. |
-| Ŷ (CM vertical, % de h) | 0.8054 | 0.8045 | 0.0009 p.p. |
-| Crista / vale (% de w) | 19.171 / 10.827 | 19.169 / 10.822 | < 0.005 p.p. |
-| Série CM-x (por frame) | — | — | RMS 0.05 mm, mediana 0.002 mm |
+| Fase Δφ | −147.04° ± 0.70° | −147.04° ± 0.71° | 0.006° |
+| X̂ (CM, % de w) | 4.831 ± 0.049 | 4.834 ± 0.036 | 0.003 p.p. |
+| Ŷ (CM vertical, % de h) | 0.805 ± 0.109 | 0.806 ± 0.108 | 0.001 p.p. |
+| Crista (% de w, pico por ciclo) | 30.99 ± 0.35 | 31.00 ± 0.33 | 0.010 p.p. |
+| Vale (% de w, pico por ciclo) | 16.04 ± 0.12 | 16.01 ± 0.12 | 0.030 p.p. |
+| Série CM-x (por frame) | — | — | RMS 0.18 mm |
 | Posição do tanque | — | — | RMS 0.005 mm |
 
-As diferenças restantes vêm de detalhes de borda do `filloutliers` e de
-desempates entre gradientes iguais. Só 2 dos 1801 frames diferem mais de 0.5 mm.
+As funções novas (`stats.py`, erro da fase) foram conferidas **sem vídeo**
+nas 6 alturas (98 frequências, `std` e `sem`): recalculadas a partir das
+séries `.dat` do MATLAB, batem com os `dados_barras_erro_*.dat` até a
+precisão do arquivo (8 algarismos). Ver `tools/validar_barras_erro.py`.
+
+**Atenção, ambiente:** com as mesmas versões do código, a série CM-x por
+frame tinha RMS de 0.05 mm contra o MATLAB na rodada de outubro e tem 0.18 mm
+num ambiente instalado em 14/11 (OpenCV 5.0, NumPy 2.5, SciPy 1.18). A causa
+provável é a decodificação do vídeo. Os valores agregados continuam dentro de
+0.03 p.p. Até isso ser fixado, anote as versões (`pip freeze`) junto de cada
+rodada de validação.
 
 **Já portado:** leitura de vídeo, tracking dos dots (aquisição em 2
 estágios, âncora adaptativa, gates de passo e de salto, reconstrução por
@@ -55,6 +69,7 @@ slosh run configs/exemplo_064_4000.toml                 # bateria inteira
 slosh run configs/exemplo_064_4000.toml --freq 0960     # só uma frequência
 slosh run configs/exemplo_064_4000.toml --max-frames 300  # teste rápido
 python tools/compare_matlab.py <dados_matlab> <dados_python> 0960   # validação
+python tools/validar_barras_erro.py ../0_64_por_cento std            # barras de erro, sem vídeo
 ```
 
 Além dos `.dat`, cada vídeo gera um `resultado_<freq>.npz` com todas as
@@ -69,10 +84,14 @@ src/slosh/
   video.py          leitura com seek direto para t_inicio
   dots.py           realce_dot + detectar_dots_template + máquina de estados do tracking
   surface.py        detectar_superficie (vetorizado) + PARTE 3 (filtragem do perfil)
-  physics.py        f1, CM x/y, amplitudes, fase (fit duplo), X̂ por picos
+  physics.py        f1, CM x/y, amplitudes, fase (fit duplo + erro por segmentos), X̂ por picos
+  stats.py          erro_media (std/sem) e picos_por_ciclo
   pipeline.py       loop por frame, BLOCOS 4.5–4.9 e 6, gravação dos .dat
-  matlab_compat.py  equivalentes exatos de movmean, movmedian, filloutliers, prctile, round…
-tools/compare_matlab.py   comparação numérica com as saídas do V12
+  matlab_compat.py  equivalentes exatos de movmean, movmedian, filloutliers, findpeaks, prctile, round…
+  analysis/         análises sobre os .dat (sem vídeo): error_bars (calcular_barras_erro_alturas)
+tools/compare_matlab.py       comparação numérica com as saídas do V12
+tools/validar_barras_erro.py  barras de erro do Python × dados_barras_erro_*.dat do MATLAB
+docs/paridade_matlab.md       o que já foi portado do MATLAB e o que falta
 tests/                    testes com imagens sintéticas
 ```
 
@@ -96,7 +115,8 @@ O que já ajuda:
 
 ## Roadmap
 
-1. **Paridade** ✅ núcleo do V12 validado (0960).
+1. **Paridade** ✅ núcleo do V12 validado (0960), incluindo pico por ciclo e barras de erro
+   do V12 de novembro. Situação completa em `docs/paridade_matlab.md`.
    Próximo passo: rodar a bateria 4000 inteira e as outras alturas
    (0900, 1150, 1250, 1350, 1465) e comparar todas com o MATLAB.
 2. **Independência do MATLAB:** portar `calibrar_paredes` (cliques numa

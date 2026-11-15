@@ -122,6 +122,61 @@ def fillmissing_pchip(x: np.ndarray) -> np.ndarray:
     return out
 
 
+def fillmissing_linear_interior(x: np.ndarray) -> np.ndarray:
+    """``fillmissing(x, 'linear', 'EndValues', 'none')``: só lacunas internas.
+
+    NaN antes do primeiro e depois do último valor válido continuam NaN.
+    """
+    x = np.asarray(x, dtype=float).copy()
+    ok = ~np.isnan(x)
+    if ok.sum() < 2:
+        return x
+    idx = np.arange(x.size)
+    i0, i1 = idx[ok][0], idx[ok][-1]
+    gap = ~ok & (idx > i0) & (idx < i1)
+    x[gap] = np.interp(idx[gap], idx[ok], x[ok])
+    return x
+
+
+def _local_maxima_matlab(y: np.ndarray) -> np.ndarray:
+    """Índices dos máximos locais como o ``findLocalMaxima`` do ``findpeaks``.
+
+    Platôs contam uma vez, no PRIMEIRO índice; as pontas nunca são picos.
+    """
+    yt = np.concatenate([[np.nan], np.asarray(y, dtype=float), [np.nan]])
+    it = np.arange(yt.size)
+    fin = ~np.isnan(yt)
+    with np.errstate(invalid="ignore"):
+        neq = (yt[:-1] != yt[1:]) & (fin[:-1] | fin[1:])
+    it = it[np.concatenate([[0], 1 + np.nonzero(neq)[0]])]
+    with np.errstate(invalid="ignore"):
+        s = np.sign(np.diff(yt[it]))
+        imax = 1 + np.nonzero(np.diff(s) < 0)[0]
+    return it[imax] - 1
+
+
+def findpeaks(x: np.ndarray, min_peak_distance: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """``[pks, locs] = findpeaks(x)`` ou ``findpeaks(x, 'MinPeakDistance', d)``.
+
+    ``locs`` 0-based. Com distância: ordena os picos do maior para o menor
+    (ordenação estável, como ``sort(...,'descend')``) e descarta todo pico a
+    distância ``<= d`` de um pico maior já mantido — igual ao MATLAB (o
+    ``distance`` do SciPy usa ``< d``, por isso não é usado aqui).
+    """
+    y = np.asarray(x, dtype=float)
+    locs = _local_maxima_matlab(y)
+    if locs.size and min_peak_distance:
+        order = np.argsort(-y[locs], kind="stable")
+        lt = locs[order]
+        dele = np.zeros(lt.size, dtype=bool)
+        for i in range(lt.size):
+            if not dele[i]:
+                dele |= (lt >= lt[i] - min_peak_distance) & (lt <= lt[i] + min_peak_distance)
+                dele[i] = False
+        locs = np.sort(lt[~dele])
+    return y[locs], locs
+
+
 def prctile(x: np.ndarray, p: float) -> float:
     """``prctile`` do MATLAB = método 'hazen' do NumPy."""
     return float(np.percentile(x, p, method="hazen"))

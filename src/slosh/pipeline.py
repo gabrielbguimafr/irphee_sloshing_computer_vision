@@ -17,8 +17,10 @@ from .physics import (
     frame_metrics,
     natural_frequency,
     phase_fit,
-    semi_amplitude,
+    phase_segment_deviations,
+    semi_amplitude_samples,
 )
+from .stats import erro_media, picos_por_ciclo
 from .surface import SurfaceParams, detect_surface, postprocess_profile
 from .video import VideoSource
 
@@ -64,6 +66,14 @@ class VideoResult:
     altura_pct: float = np.nan
     media_desl_cm: float = np.nan
     media_desl_cm_y: float = np.nan
+    # barras de erro (mesma unidade da grandeza; ver Config.tipo_erro)
+    erro_fase_graus: float = np.nan
+    erro_x_hat_pct: float = np.nan
+    erro_y_hat_pct: float = np.nan
+    erro_crista_pct: float = np.nan
+    erro_vale_pct: float = np.nan
+    n_segmentos_fase: int = 0
+    n_ciclos_crista: int = 0
     timings: dict = field(default_factory=dict)
     prev_anchor: tuple = ()
 
@@ -200,29 +210,45 @@ def analyze_video(
         timings=timings, prev_anchor=tuple(tracker.prev_anchor),
     )
 
-    # --- BLOCO 4.6: fase ---
-    omega = 2 * np.pi * omega_adim(run.freq) * f1_hz
+    # --- BLOCO 4.6: fase (+ barra de erro por segmentos de 2 períodos) ---
+    tipo = cfg.tipo_erro
+    f_exc_hz = omega_adim(run.freq) * f1_hz
+    omega = 2 * np.pi * f_exc_hz
     idx = np.arange(fi - 1, ff)
     idx = idx[~np.isnan(cm_xc[idx]) & ~np.isnan(tanque_mm[idx])]
     if idx.size > round_half_away(2 * fps) and np.isfinite(omega):
         t_loc = (idx - idx[0]) / fps
         d, pt, at, pc, ac = phase_fit(t_loc, tanque_mm[idx], cm_xc[idx], omega)
         res.fase_graus = float(d)
-        log(f"  Fase: tanque={pt:.1f}° (amp={at:.2f}mm) | CM={pc:.1f}° (amp={ac:.2f}mm) | Δφ={d:.1f}°")
+        dev = phase_segment_deviations(t_loc, tanque_mm[idx], cm_xc[idx], omega, f_exc_hz, fps, np.radians(d))
+        res.erro_fase_graus = erro_media(dev, tipo, dev.size)
+        res.n_segmentos_fase = int(dev.size)
+        log(f"  Fase: tanque={pt:.1f}° (amp={at:.2f}mm) | CM={pc:.1f}° (amp={ac:.2f}mm) | "
+            f"Δφ={d:.1f}° ± {res.erro_fase_graus:.1f}° ({tipo}, {dev.size} segmentos)")
+    else:
+        log("  Fase: insuficientes pontos válidos")
 
-    # --- BLOCO 4.7: amplitudes do CM ---
-    xh = semi_amplitude(cm_xc[win])
-    yh = semi_amplitude(cm_yc[win])
+    # --- BLOCO 4.7 / 4.7-Y: amplitudes do CM (+ dispersão de picos e vales) ---
+    xh, xs = semi_amplitude_samples(cm_xc[win])
+    yh, ys = semi_amplitude_samples(cm_yc[win])
     res.x_hat_pct = xh / cfg.w_tanque_mm * 100
     res.y_hat_pct = yh / cfg.h_agua_mm * 100
-    log(f"  X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% | Y_hat = {res.y_hat_pct:.2f}%")
+    res.erro_x_hat_pct = erro_media(xs, tipo, xs.size) / cfg.w_tanque_mm * 100
+    res.erro_y_hat_pct = erro_media(ys, tipo, ys.size) / cfg.h_agua_mm * 100
+    log(f"  X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.erro_x_hat_pct:.2f}% | "
+        f"Y_hat = {res.y_hat_pct:.2f}% ± {res.erro_y_hat_pct:.2f}%")
 
-    # --- BLOCO 4.8: cristas e vales ---
+    # --- BLOCO 4.8: cristas e vales — média de UM PICO POR CICLO ---
     crest_mm = clean_crest_series(crest * px)
     trough_mm = clean_crest_series(trough * px)
-    res.crista_mm = float(np.nanmean(crest_mm[win]))
-    res.vale_mm = float(np.nanmean(trough_mm[win]))
+    crista_mm, picos_c = picos_por_ciclo(crest_mm[win], fps, f_exc_hz)
+    vale_prof_mm, picos_v = picos_por_ciclo(-trough_mm[win], fps, f_exc_hz)
+    res.crista_mm = crista_mm
+    res.vale_mm = -vale_prof_mm  # negativo (abaixo do repouso), convenção do V12
     res.altura_mm = res.crista_mm - res.vale_mm
+    res.n_ciclos_crista = int(picos_c.size)
+    res.erro_crista_pct = erro_media(picos_c, tipo, picos_c.size) / cfg.w_tanque_mm * 100
+    res.erro_vale_pct = erro_media(picos_v, tipo, picos_v.size) / cfg.w_tanque_mm * 100
     res.media_desl_cm = float(np.nanmean(np.abs(cm_xc)))
     res.media_desl_cm_y = float(np.nanmean(np.abs(cm_yc)))
     res.crista_pct = res.crista_mm / cfg.w_tanque_mm * 100
@@ -230,7 +256,8 @@ def analyze_video(
     res.altura_pct = res.crista_pct + res.vale_pct
     res.crest_pct = crest_mm / cfg.w_tanque_mm * 100
     res.trough_pct = trough_mm / cfg.w_tanque_mm * 100
-    log(f"  ζ_crista/w = {res.crista_pct:.2f}% | ζ_vale/w = {res.vale_pct:.2f}% | ΔX CM médio = {res.media_desl_cm:.2f} mm")
+    log(f"  ζ_crista/w = {res.crista_pct:.2f}% ± {res.erro_crista_pct:.2f}% | "
+        f"ζ_vale/w = {res.vale_pct:.2f}% ± {res.erro_vale_pct:.2f}% | ΔX CM médio = {res.media_desl_cm:.2f} mm")
     t = timings
     log(
         f"  Tempo: {t['total_s']:.1f} s para {t['frames']} frames — por frame: leitura {t['leitura_ms']:.1f} ms | "
@@ -258,23 +285,32 @@ def save_video_result(cfg: Config, r: VideoResult) -> None:
         amp_left=r.amp_left, amp_right=r.amp_right, crest_pct=r.crest_pct, trough_pct=r.trough_pct,
         eta=r.eta.astype(np.float32), xi_mm=r.xi_mm, frame_ini=r.frame_ini, frame_fim=r.frame_fim,
         fase_graus=r.fase_graus, x_hat_pct=r.x_hat_pct, y_hat_pct=r.y_hat_pct,
+        crista_pct=r.crista_pct, vale_pct=r.vale_pct,
+        erro_fase_graus=r.erro_fase_graus, erro_x_hat_pct=r.erro_x_hat_pct,
+        erro_y_hat_pct=r.erro_y_hat_pct, erro_crista_pct=r.erro_crista_pct, erro_vale_pct=r.erro_vale_pct,
+        tipo_erro=cfg.tipo_erro,
     )
 
 
 def save_summary(cfg: Config, results: list[VideoResult]) -> None:
-    """Arquivos agregados por frequência (BLOCO 6)."""
+    """Arquivos agregados por frequência (BLOCO 6).
+
+    Como no V12, as colunas de ERRO ficam no fim: quem lê só as colunas 1–2
+    (ou 1–4 em ``dados_superficie_percent``) continua funcionando.
+    """
     out = cfg.output_dat
     om = np.array([omega_axis(r.freq) for r in results])
     col = lambda a: np.array([getattr(r, a) for r in results])  # noqa: E731
-    save_ascii(out / "dados_cm_total_percent.dat", np.column_stack([om, col("x_hat_pct")]))
-    save_ascii(out / "dados_cm_y_total_percent.dat", np.column_stack([om, col("y_hat_pct")]))
+    save_ascii(out / "dados_cm_total_percent.dat", np.column_stack([om, col("x_hat_pct"), col("erro_x_hat_pct")]))
+    save_ascii(out / "dados_cm_y_total_percent.dat", np.column_stack([om, col("y_hat_pct"), col("erro_y_hat_pct")]))
     save_ascii(out / "dados_media_deslocamento_cm.dat", np.column_stack([om, col("media_desl_cm")]))
     save_ascii(out / "dados_media_deslocamento_cm_y.dat", np.column_stack([om, col("media_desl_cm_y")]))
     save_ascii(out / "dados_media_maior_menor.dat", np.column_stack([om, col("crista_mm"), col("vale_mm")]))
     save_ascii(out / "dados_media_altura.dat", np.column_stack([om, col("altura_mm"), col("altura_pct")]))
     save_ascii(out / "dados_superficie_percent.dat",
-               np.column_stack([om, col("crista_pct"), col("vale_pct"), col("altura_pct")]))
-    save_ascii(out / "dados_fase.dat", np.column_stack([om, col("fase_graus")]))
+               np.column_stack([om, col("crista_pct"), col("vale_pct"), col("altura_pct"),
+                                col("erro_crista_pct"), col("erro_vale_pct")]))
+    save_ascii(out / "dados_fase.dat", np.column_stack([om, col("fase_graus"), col("erro_fase_graus")]))
 
 
 def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=print) -> list[VideoResult]:
