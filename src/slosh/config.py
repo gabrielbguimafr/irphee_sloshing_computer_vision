@@ -75,6 +75,7 @@ class Config:
     metodo_realce_dot: str = "tophat"
     seek: str = "seek"  # 'seek' (rápido) ou 'sequencial' (paridade estrita com o MATLAB)
     salvar_eta: bool = True
+    tipo_erro: str = "std"  # barras de erro: 'std' (dispersão) | 'sem' (erro padrão da média)
 
     def roi_for(self, freq: str) -> Roi:
         if freq in self.roi_x_freq:
@@ -132,4 +133,12 @@ def load_config(path: str | Path) -> Config:
         metodo_realce_dot=det.get("metodo_realce_dot", "tophat"),
         seek=d.get("leitura", {}).get("modo", "seek"),
         salvar_eta=d.get("saida", {}).get("salvar_eta", True),
+        tipo_erro=_tipo_erro(d.get("saida", {}).get("tipo_erro", "std")),
     )
+
+
+def _tipo_erro(v: str) -> str:
+    v = str(v).lower()
+    if v not in ("std", "sem"):
+        raise ValueError(f"[saida].tipo_erro deve ser 'std' ou 'sem' (recebido: {v!r})")
+    return v

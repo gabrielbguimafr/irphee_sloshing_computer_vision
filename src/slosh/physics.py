@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.signal import detrend, find_peaks
 
-from .matlab_compat import filloutliers_linear_movmedian, nan_argmax_abs, prctile
+from .matlab_compat import filloutliers_linear_movmedian, nan_argmax_abs, prctile, round_half_away
 
 
 def natural_frequency(w_tanque_mm: float, h_agua_mm: float, g: float = 9.81) -> tuple[float, float]:
@@ -80,18 +80,55 @@ def phase_fit(t, tanque, cm, omega):
     return np.degrees(d), np.degrees(phi_t), np.hypot(At, Bt), np.degrees(phi_c), np.hypot(Ac, Bc)
 
 
-def semi_amplitude(x: np.ndarray) -> float:
-    """Semi-amplitude média por picos e vales (BLOCO 4.7, findpeaks + MinPeakProminence)."""
+def semi_amplitude_samples(x: np.ndarray) -> tuple[float, np.ndarray]:
+    """Semi-amplitude média por picos e vales (BLOCO 4.7, findpeaks + MinPeakProminence).
+
+    Retorna ``(semi-amplitude, amostras)``: as amostras são os picos e as
+    profundidades dos vales (cada uma é a semi-amplitude de um meio-ciclo) e
+    alimentam a barra de erro do X̂/Ŷ.
+    """
     x = x[~np.isnan(x)]
     if x.size <= 10:
-        return np.nan
+        return np.nan, np.empty(0)
     est = (x.max() - x.min()) / 2
     prom = max(0.05, 0.10 * est)
     pk, _ = find_peaks(x, prominence=prom)
     vl, _ = find_peaks(-x, prominence=prom)
     pks = x[pk] if pk.size else np.array([x.max()])
     vls = -x[vl] if vl.size else np.array([-x.min()])
-    return float((pks.mean() + vls.mean()) / 2)
+    return float((pks.mean() + vls.mean()) / 2), np.concatenate([pks, vls])
+
+
+def semi_amplitude(x: np.ndarray) -> float:
+    """Só o valor de ``semi_amplitude_samples``."""
+    return semi_amplitude_samples(x)[0]
+
+
+def phase_segment_deviations(t, tanque, cm, omega, f_exc_hz, fps, delta_phi_rad, n_per_seg=2):
+    """Desvios de Δφ por segmento (BLOCO 4.6, barra de erro da fase), em GRAUS.
+
+    Repete o fit duplo de ``phase_fit`` em segmentos de ``n_per_seg``
+    períodos e devolve, para cada segmento, Δφ_seg − Δφ_global embrulhado em
+    (−180°, 180°]. ``t`` é o tempo local da janela (s, começa em 0).
+    """
+    T = n_per_seg / f_exc_hz if f_exc_hz else np.nan
+    if not (np.isfinite(T) and T > 0) or t.size == 0:
+        return np.empty(0)
+    n_min = max(round_half_away(0.8 * T * fps), 4)
+    C = np.column_stack([np.cos(omega * t), np.sin(omega * t)])
+    stop = t[-1] - T
+    n_seg = int(np.floor(stop / T + 1e-10)) + 1 if stop >= 0 else 0
+    dev = []
+    for i in range(n_seg):
+        t0 = i * T
+        m = (t >= t0) & (t < t0 + T)
+        if m.sum() < n_min:
+            continue
+        (As, Bs), *_ = np.linalg.lstsq(C[m], detrend(tanque[m]), rcond=None)
+        (Ac, Bc), *_ = np.linalg.lstsq(C[m], detrend(cm[m]), rcond=None)
+        d = np.arctan2(-Bc, Ac) - np.arctan2(-Bs, As)
+        dev.append(np.mod(d - delta_phi_rad + np.pi, 2 * np.pi) - np.pi)
+    return np.degrees(np.array(dev))
 
 
 def clean_crest_series(series_mm: np.ndarray) -> np.ndarray:

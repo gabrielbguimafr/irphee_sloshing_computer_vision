@@ -47,6 +47,7 @@ modo = "seek"   # "seek" (pula direto para t_inicio) | "sequencial" (paridade es
 
 [saida]
 salvar_eta = true
+tipo_erro = "std"   # barras de erro: "std" (dispersão ciclo a ciclo) | "sem" (std/sqrt(nº de ciclos))
 
 [ensaios]
 freq     = ["0900","0905","0910","0915","0920","0925","0930","0935","0940","0945","0950","0955","0960","0970","0980","0990","1000","1010"]

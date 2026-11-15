@@ -11,7 +11,11 @@ from .pipeline import run_batch
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="slosh", description="Análise de sloshing por visão computacional")
+    # O console do Windows (cp1252) quebra nos símbolos dos logs (Δφ, ζ, ±).
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
+    ap =argparse.ArgumentParser(prog="slosh", description="Análise de sloshing por visão computacional")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="processa os vídeos de um arquivo de configuração")
