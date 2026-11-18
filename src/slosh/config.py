@@ -76,6 +76,8 @@ class Config:
     seek: str = "seek"  # 'seek' (rápido) ou 'sequencial' (paridade estrita com o MATLAB)
     salvar_eta: bool = True
     tipo_erro: str = "std"  # barras de erro: 'std' (dispersão) | 'sem' (erro padrão da média)
+    mostrar_frames: bool = False  # janela com a detecção frame a frame (MOSTRAR_FRAMES do V12)
+    passo_vis: int = 1            # desenha 1 a cada N frames (todos são processados)
 
     def roi_for(self, freq: str) -> Roi:
         if freq in self.roi_x_freq:
@@ -134,6 +136,8 @@ def load_config(path: str | Path) -> Config:
         seek=d.get("leitura", {}).get("modo", "seek"),
         salvar_eta=d.get("saida", {}).get("salvar_eta", True),
         tipo_erro=_tipo_erro(d.get("saida", {}).get("tipo_erro", "std")),
+        mostrar_frames=bool(d.get("visualizacao", {}).get("mostrar_frames", False)),
+        passo_vis=max(1, int(d.get("visualizacao", {}).get("passo", 1))),
     )
 
 
