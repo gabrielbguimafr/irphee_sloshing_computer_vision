@@ -1,153 +1,336 @@
-# slosh-python
+# slosh
 
-Análise de sloshing por visão computacional: rastreamento do tanque por
-*template matching* dos dots, detecção da superfície livre coluna a coluna,
-centro de massa do líquido (x e y), fase em relação ao forçamento e curvas
-de resposta. É o port em Python do `COD_IRPHE_V12.m` (MATLAB), feito para
-ser mantido e ampliado por quem vier depois no projeto.
+Análise de *sloshing* por visão computacional. A partir de vídeos de um tanque
+retangular oscilado horizontalmente, o `slosh`:
 
-## Estado atual (v0.1, novembro de 2026)
+- rastreia o movimento do tanque por dois marcadores (*dots*) na parede;
+- detecta a superfície livre do líquido coluna a coluna, em cada frame;
+- calcula o centro de massa (CM) do líquido, horizontal e vertical;
+- mede amplitudes de cristas e vales, a amplitude do CM e a defasagem
+  entre o CM e o forçamento, com barras de erro;
+- grava tudo em arquivos de texto (`.dat`) e em `.npz` (NumPy).
 
-O núcleo do V12 está portado e **validado contra o MATLAB** no vídeo
-`064_4000_0960` (1801 frames, janela 50–80 s). Desde 14/11/2026 o Python
-acompanha o V12 de novembro: cristas e vales por **um pico por ciclo** e
-**barras de erro** (`std` ou `sem`) para crista, vale, X̂, Ŷ e fase.
+A metodologia segue Bäuerlein & Avila (2021), *J. Fluid Mech.* 925, A22
+(referência no fim).
 
-Referência: séries do V12 (25/06/2026), com as barras de erro calculadas por
-`calcular_barras_erro_alturas.m` (`dados_barras_erro_std.dat`):
-
-| Grandeza | MATLAB | Python | Diferença |
-|---|---|---|---|
-| Fase Δφ | −147.04° ± 0.70° | −147.04° ± 0.71° | 0.006° |
-| X̂ (CM, % de w) | 4.831 ± 0.049 | 4.834 ± 0.036 | 0.003 p.p. |
-| Ŷ (CM vertical, % de h) | 0.805 ± 0.109 | 0.806 ± 0.108 | 0.001 p.p. |
-| Crista (% de w, pico por ciclo) | 30.99 ± 0.35 | 31.00 ± 0.33 | 0.010 p.p. |
-| Vale (% de w, pico por ciclo) | 16.04 ± 0.12 | 16.01 ± 0.12 | 0.030 p.p. |
-| Série CM-x (por frame) | — | — | RMS 0.18 mm |
-| Posição do tanque | — | — | RMS 0.005 mm |
-
-As funções novas (`stats.py`, erro da fase) foram conferidas **sem vídeo**
-nas 6 alturas (98 frequências, `std` e `sem`): recalculadas a partir das
-séries `.dat` do MATLAB, batem com os `dados_barras_erro_*.dat` até a
-precisão do arquivo (8 algarismos). Ver `tools/validar_barras_erro.py`.
-
-**Atenção, ambiente:** com as mesmas versões do código, a série CM-x por
-frame tinha RMS de 0.05 mm contra o MATLAB na rodada de outubro e tem 0.18 mm
-num ambiente instalado em 14/11 (OpenCV 5.0, NumPy 2.5, SciPy 1.18). A causa
-provável é a decodificação do vídeo. Os valores agregados continuam dentro de
-0.03 p.p. Até isso ser fixado, anote as versões (`pip freeze`) junto de cada
-rodada de validação.
-
-**Já portado:** leitura de vídeo, tracking dos dots (aquisição em 2
-estágios, âncora adaptativa, gates de passo e de salto, reconstrução por
-distância rígida), detecção da superfície (V_drop, S_rise, RG_rise, M_rise,
-M_zero_cross), pós-processamento do perfil, CM x/y, η(x,t) no referencial do
-tanque, fase, X̂/Ŷ, cristas/vales e todos os `.dat` com os mesmos nomes e o
-mesmo formato do V12. Os `.dat` continuam abrindo com `load` no MATLAB.
-
-**Ainda vem do MATLAB:** as calibrações (`calibracao_decaimento.mat` e
-`offsets_paredes.mat`) são lidas como estão. Ver o roadmap.
+---
 
 ## Instalação
 
+Requer **Python 3.10 ou mais recente**.
+
 ```bash
-cd slosh-python
+git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+cd irphee_sloshing_computer_vision
 python -m venv .venv
-.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
-pip install -e ".[dev]"
-pytest                          # testes sintéticos, não precisam de vídeo
 ```
 
-## Uso
-
-Cada série de ensaios tem um arquivo TOML com o que antes ficava nos BLOCOS
-0–2 do V12: ROIs, frequências, janelas temporais e caminhos
-(ver `configs/exemplo_064_4000.toml`).
+Ative o ambiente virtual:
 
 ```bash
-slosh run configs/exemplo_064_4000.toml                 # bateria inteira
-slosh run configs/exemplo_064_4000.toml --freq 0960     # só uma frequência
-slosh run configs/exemplo_064_4000.toml --max-frames 300  # teste rápido
-python tools/compare_matlab.py <dados_matlab> <dados_python> 0960   # validação
-python tools/validar_barras_erro.py ../0_64_por_cento std            # barras de erro, sem vídeo
+# Windows
+.venv\Scripts\activate
+# Linux / macOS
+source .venv/bin/activate
 ```
 
-Além dos `.dat`, cada vídeo gera um `resultado_<freq>.npz` com todas as
-séries (`numpy.load`).
+Instale o pacote:
+
+```bash
+pip install -e .
+```
+
+Isso instala as dependências (NumPy, SciPy, OpenCV, Matplotlib) e o comando
+`slosh`. Para conferir:
+
+```bash
+slosh --help
+```
+
+Para desenvolver, instale também o `pytest` e rode os testes. Eles usam imagens
+sintéticas e não precisam de vídeo:
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+---
+
+## Uso rápido
+
+```bash
+slosh run configs/meu_ensaio.toml                    # todas as frequências
+slosh run configs/meu_ensaio.toml --freq 0960 0970   # só algumas
+slosh run configs/meu_ensaio.toml --max-frames 300   # teste rápido
+```
+
+Antes de rodar você precisa de três coisas, descritas nas seções abaixo:
+
+1. os **vídeos** do ensaio;
+2. os **arquivos de calibração** do setup;
+3. um **arquivo de configuração** (`.toml`).
+
+---
+
+## 1. Vídeos
+
+Um vídeo por frequência de excitação, com a frequência no nome do arquivo:
+
+```
+ensaio/
+├── 064_4000_0900.mp4
+├── 064_4000_0910.mp4
+└── ...
+```
+
+A frequência é escrita como **Ω × 1000** com 4 dígitos, onde Ω = f / f₁ é a
+frequência adimensional (`0950` → Ω = 0,950). A frequência natural f₁ é
+calculada pelo programa a partir da largura do tanque e da altura d'água.
+
+O setup de filmagem precisa ter:
+
+- câmera fixa, enquadrando o tanque de frente;
+- contraste entre o líquido e o ar (líquido colorido e/ou iluminação de fundo);
+- dois dots escuros na parede do tanque, visíveis durante todo o ensaio.
+
+---
+
+## 2. Calibração
+
+A calibração diz ao programa onde ficam as paredes do tanque, onde está a
+linha d'água em repouso, qual é a escala (mm por pixel) e como são os dots.
+Ela é feita **uma vez por setup** e lida de dois arquivos:
+
+> **Limitação atual:** a calibração ainda é gerada pelas rotinas MATLAB
+> originais do projeto (`calibrar_paredes.m` e `calibrar_por_decaimento.m`).
+> O port para Python está no roadmap. Enquanto isso, qualquer ferramenta que
+> grave os campos abaixo num `.mat` funciona, por exemplo
+> `scipy.io.savemat`.
+
+**`offsets_paredes.mat`**
+
+| Campo | Significado |
+|---|---|
+| `offset_L_px` | distância (px) do centro do tanque até a parede interna **esquerda** (negativa) |
+| `offset_R_px` | distância (px) do centro até a parede interna **direita** (positiva) |
+
+**`calibracao_decaimento.mat`** (pixels em convenção 1-based, como no MATLAB)
+
+| Campo | Significado |
+|---|---|
+| `y_ref_local` | linha da superfície em repouso, dentro da ROI |
+| `ref_centro_global` | coluna global do centro do tanque em repouso |
+| `px_to_mm_calib` | escala (mm/px) |
+| `ref_cx_L_rest`, `ref_cy_L_rest`, `ref_cx_R_rest`, `ref_cy_R_rest` | posição dos dois dots em repouso, dentro da ROI dos dots |
+| `template_L`, `template_R` | recorte de imagem de cada dot, usado no *template matching* |
+| `cal_y_dot_min`, `cal_y_dot_max`, `cal_x_dot_min`, `cal_x_dot_max` | *(opcional)* ROI dos dots usada na calibração |
+| `cal_usar_realce_dot` | *(opcional)* se o realce dos dots estava ligado |
+
+Quando os campos opcionais existem, o programa confere se a ROI dos dots e o
+realce da configuração são os mesmos da calibração. Se não forem, ele para com
+um erro em vez de produzir resultados errados.
+
+---
+
+## 3. Arquivo de configuração
+
+Cada série de ensaios tem um arquivo TOML. Copie o exemplo e edite:
+
+```bash
+cp configs/exemplo_064_4000.toml configs/meu_ensaio.toml
+```
+
+Caminhos relativos são resolvidos a partir da pasta do próprio `.toml`. As ROIs
+usam pixels **1-based e inclusivos**, a mesma convenção dos visualizadores de
+imagem e do MATLAB.
+
+```toml
+nome = "meu_ensaio"
+
+[caminhos]
+video                 = "../dados/064_4000_{freq}.mp4"   # {freq} é substituído por 0900, 0910...
+saida_dados           = "../dados/resultados"
+calibracao_decaimento = "../dados/calibracao_decaimento.mat"
+offsets_paredes       = "../dados/offsets_paredes.mat"
+
+[tanque]
+largura_mm     = 500     # largura interna
+altura_agua_mm = 400     # altura d'água em repouso
+
+[roi]          # janela (px) que contém a superfície livre
+y_min = 990
+y_max = 2000
+x_min = 380
+x_max = 1580
+
+[roi_dots]     # faixa (px) que contém os dois dots
+y_min = 1848
+y_max = 1951
+x_min = 380
+x_max = 1580
+
+[ensaios]      # uma entrada por vídeo, na mesma ordem nas três listas
+freq     = ["0900", "0910", "0920"]
+t_inicio = [  40,     40,     40  ]   # início do regime estacionário (s)
+t_final  = [  90,     90,     90  ]   # fim do regime estacionário (s)
+```
+
+### Opções
+
+| Seção / chave | Padrão | O que faz |
+|---|---|---|
+| `[deteccao] modo_filtro` | `"V_drop"` | critério de detecção da superfície (tabela abaixo) |
+| `[deteccao] janela_busca` | `200` | meia-altura (px) da busca em torno da superfície do frame anterior |
+| `[deteccao] y_max_busca` | `808` | linha (px, dentro da ROI) abaixo da qual não se procura a superfície; evita o fundo do tanque |
+| `[deteccao] margem_parede_px` | `2` | colunas ignoradas junto a cada parede (menisco) |
+| `[deteccao] usar_realce_dot` | `false` | realce dos dots para cenas de baixo contraste; precisa ser igual ao da calibração |
+| `[deteccao.y_max_busca_freq]` | — | `y_max_busca` específico por frequência, ex.: `"0950" = 555` |
+| `[roi_x_freq]` | — | ROI horizontal reduzida por frequência, ex.: `"0950" = [400, 1560]` |
+| `[leitura] modo` | `"seek"` | `"seek"` pula direto para `t_inicio` (rápido); `"sequencial"` decodifica desde o início |
+| `[saida] salvar_eta` | `true` | grava o perfil completo η(x, t) |
+| `[saida] tipo_erro` | `"std"` | barras de erro: `"std"` (dispersão ciclo a ciclo) ou `"sem"` (erro padrão da média) |
+| `[caminhos] saida_imagens` | = `saida_dados` | pasta de figuras |
+
+**Modos de detecção da superfície**
+
+| `modo_filtro` | Quando usar |
+|---|---|
+| `V_drop` | líquido mais escuro que o ar (ex.: iluminação âmbar) |
+| `S_rise` | iluminação branca e líquido saturado (colorido) |
+| `RG_rise` | líquido magenta/púrpura sobre fundo cinza |
+| `M_rise` | líquido magenta sobre fundo creme |
+| `M_zero_cross` | igual ao `M_rise`, mais robusto com sloshing forte e *run-up* nas paredes |
+
+**Como escolher `t_inicio` e `t_final`:** use só o trecho em que a oscilação
+já está estável (sem o transitório de partida). Todas as médias e barras de
+erro são calculadas nessa janela.
+
+---
+
+## 4. Saídas
+
+Tudo vai para `[caminhos] saida_dados`. Os `.dat` são texto puro (colunas
+separadas por espaço) e abrem com `numpy.loadtxt`, Excel, MATLAB etc.
+
+### Curvas de resposta (uma linha por frequência)
+
+| Arquivo | Colunas |
+|---|---|
+| `dados_cm_total_percent.dat` | Ω, X̂ (%), erro |
+| `dados_cm_y_total_percent.dat` | Ω, Ŷ (%), erro |
+| `dados_superficie_percent.dat` | Ω, crista, vale, altura da onda, erro da crista, erro do vale (% de w) |
+| `dados_fase.dat` | Ω, defasagem CM–tanque (°), erro |
+| `dados_media_maior_menor.dat` | Ω, crista (mm), vale (mm) |
+| `dados_media_altura.dat` | Ω, altura da onda (mm), altura da onda (% de w) |
+| `dados_media_deslocamento_cm.dat` / `_cm_y.dat` | Ω, deslocamento médio do CM (mm) |
+
+Convenções:
+
+- **X̂**: semi-amplitude do CM horizontal dividida pela largura `w` do tanque.
+- **Ŷ**: semi-amplitude do CM vertical dividida pela altura d'água `h`.
+- **Crista / vale**: média do pico de cada ciclo de excitação, divididos por `w`.
+- **Defasagem**: ≈ 0° bem abaixo da ressonância, −90° na ressonância e
+  ≈ −180° bem acima.
+- **Erro**: conforme `tipo_erro`. `std` é a dispersão de ciclo para ciclo;
+  `sem` é a incerteza da média (`std / √N`, com N = número de ciclos).
+
+### Séries temporais (um arquivo por frequência `<f>`)
+
+| Arquivo | Colunas |
+|---|---|
+| `dados_movimento_cm_<f>.dat` | tempo (s), CM horizontal (mm) |
+| `dados_movimento_cm_y_<f>.dat` | tempo (s), CM vertical (mm) |
+| `dados_movimento_tanque_<f>.dat` | posição do tanque (mm) |
+| `dados_amp_lr_<f>.dat` | tempo (s), elevação de maior módulo na metade esquerda e na direita do tanque (mm, com sinal) |
+| `dados_cristas_vales_<f>.dat` | tempo (s), crista (% de w), vale (% de w) |
+| `dados_eta_perfil_<f>.dat` | perfil completo η(x, t), veja abaixo |
+| `resultado_<f>.npz` | todas as séries e resultados acima, num único arquivo |
+
+Fora da janela `[t_inicio, t_final]` as séries valem `NaN`.
+
+**Perfil η(x, t)** — registrado no referencial do tanque, como se ele
+estivesse parado:
+
+- cada **linha** é uma posição x, de 0 (parede esquerda) até a largura do
+  tanque (parede direita), com cerca de um ponto por pixel;
+- cada **coluna** é um frame da janela estacionária;
+- o valor é a altura total da água a partir do fundo (mm);
+- `NaN` onde não há detecção (menisco junto às paredes).
+
+### Lendo os resultados
+
+```python
+import numpy as np
+
+r = np.load("resultados/resultado_0960.npz")
+print(r["fase_graus"], "±", r["erro_fase_graus"])
+
+eta = r["eta"]        # [posição x, frame], mm
+x   = r["xi_mm"]      # eixo x (mm), 0 = parede esquerda
+t   = r["tempo"]      # s
+```
+
+---
+
+## 5. Problemas comuns
+
+| Sintoma | Causa provável / solução |
+|---|---|
+| `Calibração INCOMPATÍVEL com a ROI dos dots` | `[roi_dots]` diferente da usada na calibração: corrija a ROI ou recalibre |
+| `Realce do dot INCOMPATÍVEL` | `usar_realce_dot` diferente do da calibração |
+| `ensaios.freq, t_inicio e t_final precisam ter o mesmo tamanho` | as três listas de `[ensaios]` têm tamanhos diferentes |
+| `TOMLDecodeError: Invalid statement (at line 1, column 1)` | o `.toml` foi salvo em UTF-8 **com BOM** (comum no PowerShell 5.1). Salve como UTF-8 sem BOM |
+| Superfície "mergulha" até o fundo do tanque | reduza `y_max_busca` ou defina `y_max_busca_freq` para aquela frequência |
+| Superfície errada junto às paredes | aumente `margem_parede_px` |
+| Vídeo não abre | confira o padrão `video` e o codec; o OpenCV precisa conseguir decodificar o arquivo |
+| Processamento lento | teste primeiro com `--max-frames 300` e uma frequência (`--freq`) |
+
+---
 
 ## Organização do código
 
 ```
 src/slosh/
-  config.py         BLOCOS 0–2: arquivo TOML -> Config (ROIs na convenção do MATLAB)
-  calibration.py    leitura dos .mat de calibração do MATLAB (+ validações do BLOCO 3.7)
-  video.py          leitura com seek direto para t_inicio
-  dots.py           realce_dot + detectar_dots_template + máquina de estados do tracking
-  surface.py        detectar_superficie (vetorizado) + PARTE 3 (filtragem do perfil)
-  physics.py        f1, CM x/y, amplitudes, fase (fit duplo + erro por segmentos), X̂ por picos
-  stats.py          erro_media (std/sem) e picos_por_ciclo
-  pipeline.py       loop por frame, BLOCOS 4.5–4.9 e 6, gravação dos .dat
-  matlab_compat.py  equivalentes exatos de movmean, movmedian, filloutliers, findpeaks, prctile, round…
-  analysis/         análises sobre os .dat (sem vídeo): error_bars (calcular_barras_erro_alturas)
-tools/compare_matlab.py       comparação numérica com as saídas do V12
-tools/validar_barras_erro.py  barras de erro do Python × dados_barras_erro_*.dat do MATLAB
-docs/paridade_matlab.md       o que já foi portado do MATLAB e o que falta
-tests/                    testes com imagens sintéticas
+  cli.py            comando `slosh`
+  config.py         leitura do arquivo .toml
+  calibration.py    leitura e validação da calibração
+  video.py          leitura dos vídeos
+  dots.py           rastreamento do tanque pelos dots (template matching)
+  surface.py        detecção e filtragem do perfil da superfície livre
+  physics.py        frequência natural, CM, amplitudes e defasagem
+  stats.py          barras de erro e picos por ciclo
+  pipeline.py       processamento de cada vídeo e gravação das saídas
+  matlab_compat.py  equivalentes numéricos exatos de funções do MATLAB
+  analysis/         análises a partir dos .dat, sem vídeo
+tests/              testes com imagens sintéticas
+configs/            exemplos de configuração
 ```
 
-**Convenção:** todo o pacote usa índices 0-based. As conversões do MATLAB
-(1-based) acontecem apenas em `config.py` (ROIs) e em `calibration.py`
-(.mat).
+Todo o pacote usa índices **0-based**. A conversão a partir da convenção 1-based
+das ROIs e da calibração acontece só em `config.py` e `calibration.py`.
 
-## Desempenho
-
-Medido numa VM de 2 núcleos (bem mais fraca que um desktop), 0960 com 1801 frames 4K HEVC:
-**98 s no total**, cerca de 54 ms por frame: leitura 20 ms, superfície 31 ms,
-dots 0.5 ms, resto 4 ms.
-
-O que já ajuda:
-- **Seek direto** para `t_inicio`. O V12 decodificava todos os frames desde
-  o início do arquivo; no 0960 eram 3 000 frames 4K descartados (52 s só
-  nisso nesta VM, contra 1.3 s com seek). O seek foi conferido frame a frame
-  (frames idênticos). `[leitura] modo = "sequencial"` reproduz o comportamento antigo.
-- **Superfície vetorizada:** todas as colunas de uma vez, com somas inteiras exatas.
-- **`cv2.matchTemplate`** no lugar de `normxcorr2`: os dots custam 0.5 ms por frame.
+---
 
 ## Roadmap
 
-1. **Paridade** ✅ núcleo do V12 validado (0960), incluindo pico por ciclo e barras de erro
-   do V12 de novembro. Situação completa em `docs/paridade_matlab.md`.
-   Próximo passo: rodar a bateria 4000 inteira e as outras alturas
-   (0900, 1150, 1250, 1350, 1465) e comparar todas com o MATLAB.
-2. **Independência do MATLAB:** portar `calibrar_paredes` (cliques numa
-   janela do matplotlib), `calibrar_por_decaimento`, `extrair_template_dot` e
-   o método morfológico `detectar_dots` (fallback). Gravar a calibração em
-   JSON/NPZ legível.
-3. **Gráficos:** portar os `plot_*.m` para `slosh.plots` (matplotlib),
-   incluindo a visualização frame a frame (`MOSTRAR_FRAMES`).
-4. **Velocidade:**
-   - processar vídeos em paralelo (`multiprocessing`; cada frequência é independente);
-   - decodificar só as ROIs com aceleração por hardware (FFmpeg/PyAV com `crop`; NVDEC/QSV);
-   - `numba` no laço da superfície se ainda for o gargalo.
-5. **Qualidade do tracking da superfície:**
-   - sub-pixel nos modos de gradiente (parábola no pico de dC, como já é feito nos dots);
-   - suavização temporal coerente (filtro de Kalman / Savitzky-Golay por coluna) no lugar do
-     descarte global por salto;
-   - tratamento do menisco e do *run-up* nas paredes;
-   - segmentação aprendida (a pasta `SAM2` sugere que isso já foi explorado) como modo opcional.
-   Cada melhoria entra como **novo modo**, comparado com o atual nos mesmos vídeos.
-6. **Análise:** portar o ajuste de Duffing (`ajustar_duffing`, `DUFFING_FIT_V4`) e o
-   amortecimento por decaimento.
-7. **Open source:** repositório no GitHub, CI rodando `pytest`, um vídeo curto de
-   exemplo para teste de regressão, documentação do método.
+- Calibração interativa em Python (fim da dependência do MATLAB).
+- Figuras com Matplotlib e visualização frame a frame da detecção.
+- Processamento de várias frequências em paralelo.
+- Precisão sub-pixel e suavização temporal na detecção da superfície.
+- Ajuste do modelo de Duffing às curvas de resposta.
+- Vídeo curto de exemplo e integração contínua rodando os testes.
 
-## Como contribuir
+## Contribuindo
 
-Ver `CONTRIBUTING.md`. A regra principal: **nenhuma mudança de algoritmo
-sem comparar antes e depois** nos mesmos vídeos (`tools/compare_matlab.py`
-serve para qualquer par de pastas de `.dat`).
+Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licença
+
+[MIT](LICENSE).
 
 ## Referência
 
 Bäuerlein, B. & Avila, K. (2021). *Phase lag predicts nonlinear response maxima
-in liquid-sloshing experiments.* J. Fluid Mech. 925, A22.
+in liquid-sloshing experiments.* Journal of Fluid Mechanics, 925, A22.
+https://doi.org/10.1017/jfm.2021.576
