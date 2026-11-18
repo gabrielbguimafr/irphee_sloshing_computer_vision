@@ -63,7 +63,15 @@ pytest
 slosh run configs/meu_ensaio.toml                    # todas as frequências
 slosh run configs/meu_ensaio.toml --freq 0960 0970   # só algumas
 slosh run configs/meu_ensaio.toml --max-frames 300   # teste rápido
+slosh run configs/meu_ensaio.toml --mostrar-frames   # janela com a detecção frame a frame
 ```
+
+Com `--mostrar-frames` abre uma janela que acompanha a detecção: líquido em
+cor translúcida, perfil detectado (vermelho), linha de repouso (laranja),
+paredes, centro do tanque, dots rastreados e o centro de massa (ponto azul).
+Teclas: **espaço** pausa/continua, **→** avança um frame quando pausado,
+**q** fecha a janela (o processamento continua). Desenhar custa tempo; use
+`--passo-vis 3` para desenhar 1 a cada 3 frames.
 
 Antes de rodar você precisa de três coisas, descritas nas seções abaixo:
 
@@ -191,6 +199,8 @@ t_final  = [  90,     90,     90  ]   # fim do regime estacionário (s)
 | `[saida] salvar_eta` | `true` | grava o perfil completo η(x, t) |
 | `[saida] tipo_erro` | `"std"` | barras de erro: `"std"` (dispersão ciclo a ciclo) ou `"sem"` (erro padrão da média) |
 | `[caminhos] saida_imagens` | = `saida_dados` | pasta de figuras |
+| `[visualizacao] mostrar_frames` | `false` | abre a janela frame a frame (o mesmo que `--mostrar-frames`) |
+| `[visualizacao] passo` | `1` | desenha 1 a cada N frames (o mesmo que `--passo-vis`) |
 
 **Modos de detecção da superfície**
 
@@ -301,6 +311,7 @@ src/slosh/
   physics.py        frequência natural, CM, amplitudes e defasagem
   stats.py          barras de erro e picos por ciclo
   pipeline.py       processamento de cada vídeo e gravação das saídas
+  viewer.py         janela de visualização frame a frame
   matlab_compat.py  equivalentes numéricos exatos de funções do MATLAB
   analysis/         análises a partir dos .dat, sem vídeo
 tests/              testes com imagens sintéticas
@@ -315,7 +326,7 @@ das ROIs e da calibração acontece só em `config.py` e `calibration.py`.
 ## Roadmap
 
 - Calibração interativa em Python (fim da dependência do MATLAB).
-- Figuras com Matplotlib e visualização frame a frame da detecção.
+- Figuras das curvas de resposta com Matplotlib.
 - Processamento de várias frequências em paralelo.
 - Precisão sub-pixel e suavização temporal na detecção da superfície.
 - Ajuste do modelo de Duffing às curvas de resposta.

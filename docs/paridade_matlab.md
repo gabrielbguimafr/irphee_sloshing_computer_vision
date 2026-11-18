@@ -32,7 +32,7 @@ Legenda: ✅ portado · ⚠️ portado mas desatualizado ou diferente · ❌ fal
 | PARTE 2 | `detectar_superficie` (5 modos) | `surface.detect_surface` | ✅ (`M_zero_cross` com TODO de paridade nas bordas) |
 | PARTE 3 | filloutliers → pchip → movmedian → salto global → máscara | `surface.postprocess_profile` | ✅ |
 | PARTE 4 | CM x/y, amp. L/R, crista/vale P99/P1, η(x,t) | `physics.frame_metrics` + `pipeline` | ✅ |
-| PARTE 5 | visualização frame a frame (`MOSTRAR_FRAMES`) | — | ❌ |
+| PARTE 5 | visualização frame a frame (`MOSTRAR_FRAMES`) | `viewer.FrameViewer` (`--mostrar-frames`) | ✅ (18/11) |
 | BLOCO 4.5 | remoção de DC | `pipeline` | ✅ |
 | BLOCO 4.6 | fase Δφ (fit duplo) | `physics.phase_fit` | ✅ |
 | BLOCO 4.6 | erro da fase (fit em segmentos de 2 períodos) | `physics.phase_segment_deviations` | ✅ |
@@ -103,7 +103,7 @@ arquivos **sem rodar nenhum vídeo**.
 | `DUFFING_FIT_V4.m` | Duffing em lote por altura, tabela + gráfico ε × h | ❌ |
 | `FIT_EPS_ALTURAS.m` | ε por altura com critérios de validade e IC95 % (`nlparci`) | ❌ |
 | `plot_fase_teorica.m` | fase teórica (eq. 4.8) × fase medida | ❌ |
-| `ver_perfis_eta.m` | visualizador de η(x,t) | ❌ (fácil, lê o `.npz`) |
+| `ver_perfis_eta.m` | visualizador de η(x,t) | ❌ (fácil, lê o `.npz`; pode reaproveitar `viewer.py`) |
 | `FIGURA_INTERFACE_4000.m` | figura do artigo (frames + superfície detectada) | ❌ |
 | `plot_comparacao_paper_400.m` | X̂ da série 400 mm × dados do artigo (valores digitados no código) | ❌ |
 | `OBTER_ROI_COMPLETO.m` | escolha interativa das ROIs e de y_ref | ❌ (útil para setups novos) |
@@ -173,8 +173,8 @@ hoje só existem como blocos comentados no V12 e devem ir para esses TOML.
 4. **Análise** (`analysis/`): barras de erro offline, amortecimento, Duffing, fase teórica.
 5. **Calibrações próprias** (`calibration/walls.py`, `decay.py`): é a última
    dependência do MATLAB. Validar regerando os `.mat` atuais.
-6. **Fallbacks e ferramentas:** dots morfológicos, Canny, visualização frame a
-   frame, escolha de ROI, figura do artigo.
+6. **Fallbacks e ferramentas:** dots morfológicos, Canny, escolha de ROI,
+   figura do artigo. (A visualização frame a frame foi feita em 18/11.)
 
 ## 5. Situação do ambiente
 
@@ -214,3 +214,37 @@ Achados:
   chega a zero (~1°): o `detrend` linear em segmentos de só 2 períodos tira
   parte do próprio cosseno. O efeito é igual no V12 e funciona como um "piso"
   da barra de erro.
+
+---
+
+## Atualização de 18/11/2026: visualização e nova rodada de teste
+
+Feito: `viewer.py` (PARTE 5 do V12: líquido translúcido, paredes, perfil,
+y_ref, centros, dots e CM), opções `--mostrar-frames` / `--passo-vis` e
+`[visualizacao]` no TOML, teste `tests/test_viewer.py` (22 testes passando).
+
+Rodada de ponta a ponta, 4000/0960, 1801 frames, calibração do MATLAB:
+
+- Agregados iguais ao MATLAB dentro das barras de erro: Δφ −147.04° (MATLAB
+  −147.04°), X̂ 4.834 % (4.831), crista 31.00 % (30.99), vale 16.01 % (16.04).
+- Séries: tanque RMS 0.005 mm; CM-x RMS 0.18 mm (r = 0.99995), mesmo valor
+  do ambiente de 14/11 (OpenCV 5.0.0, NumPy 2.5.4, SciPy 1.18.1). As
+  diferenças se concentram em poucos frames (máx. 5 mm no CM-x; `amp dir`
+  chega a 250 mm em um frame isolado).
+- Tempo: ~200 ms/frame nesta máquina (leitura 107 ms, superfície 83 ms),
+  cerca de 6 min por frequência.
+
+Achados:
+
+- **A escala px→mm não é calibrada.** Com `dist_dots_mm = NaN` no V12, todas
+  as alturas usam o fallback 0.431034 mm/px (= 500/1160). As paredes clicadas
+  dão 1143–1160 px, então a escala real difere em até 1.5 % (altura 1350) e o
+  eixo x de η(x,t) (que assume paredes = 500 mm) não usa a mesma escala do
+  eixo vertical. Proposta: `px_to_mm = w_tanque_mm / (offset_R_px − offset_L_px)`
+  na calibração própria do Python.
+- **`y_ref` é um escalar arredondado.** O perfil de repouso por coluna é
+  calculado e descartado; uma câmera levemente inclinada vira falso ζ junto às
+  paredes. Proposta: guardar o perfil de repouso por coluna.
+- **Defeito de detecção visível na visualização:** em cristas íngremes junto
+  à parede (ex.: 0960, frame 3000) o perfil afunda abaixo da crista real.
+  Acontece igual no MATLAB (é do algoritmo, não do port).

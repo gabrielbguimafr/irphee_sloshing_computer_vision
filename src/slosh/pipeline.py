@@ -85,7 +85,10 @@ def analyze_video(
     prev_anchor=None,
     max_frames: int | None = None,
     log=print,
+    viewer=None,
 ) -> VideoResult:
+    """Processa um vídeo. ``viewer`` (opcional, ``slosh.viewer.FrameViewer``)
+    mostra a detecção frame a frame, como o MOSTRAR_FRAMES do V12."""
     f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
     roi = cfg.roi_for(run.freq)
     w = roi.w
@@ -125,7 +128,9 @@ def analyze_video(
     pos_ant = cal.centro_global
     perfil_ant = np.full(w, np.nan)
     first_shift = False
-    t_read = t_dots = t_surf = t_post = 0.0
+    t_read = t_dots = t_surf = t_post = t_vis = 0.0
+    if viewer is not None:
+        viewer.novo_video()
     t0 = time.perf_counter()
     tick = t0
 
@@ -135,7 +140,7 @@ def analyze_video(
 
         # --- PARTE 1: dots / posição do tanque ---
         roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.usar_realce_dot, cfg.metodo_realce_dot)
-        cxL, _, cxR, _, okL, okR = tracker.update(roi_d, run.freq)
+        cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
         center = pos_ant
         if okL and okR:
             pg = (cxL + cxR) / 2 + x_dots0
@@ -175,6 +180,23 @@ def analyze_video(
         eta[:, k - fi] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
         now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
 
+        # --- PARTE 5: visualização (opcional) ---
+        if viewer is not None and viewer.ativo:
+            dx = x_dots0 - roi.x0          # roi_dots -> ROI da superfície
+            dy = cfg.roi_dots.y0 - roi.y0
+            dots_xy = [(cx + dx, cy + dy) for cx, cy, ok in ((cxL, cyL, okL), (cxR, cyR, okR))
+                       if ok and np.isfinite(cx)]
+            cm_x_px = mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
+            cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else cal.y_ref
+            viewer.mostrar(
+                freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], perfil=perfil,
+                y_max=ymb, y_ref=cal.y_ref, mid=mid, col_l=col_l, col_r=col_r,
+                parede_l=max(0, mid + cal.offset_l), parede_r=min(w - 1, mid + cal.offset_r),
+                centro_cal=cal.centro_global - roi.x0, dots_xy=dots_xy,
+                cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
+            )
+            now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
+
         if (k - fi) % 300 == 0:
             el = time.perf_counter() - t0
             log(f"    frame {k} ({k - fi + 1}/{ff - fi + 1}) — {(k - fi + 1) / el:.1f} frames/s")
@@ -187,6 +209,7 @@ def analyze_video(
         "dots_ms": 1e3 * t_dots / n_proc,
         "superficie_ms": 1e3 * t_surf / n_proc,
         "pos_proc_ms": 1e3 * t_post / n_proc,
+        "vis_ms": 1e3 * t_vis / n_proc,
         "frames": n_proc,
     }
 
@@ -262,6 +285,7 @@ def analyze_video(
     log(
         f"  Tempo: {t['total_s']:.1f} s para {t['frames']} frames — por frame: leitura {t['leitura_ms']:.1f} ms | "
         f"dots {t['dots_ms']:.1f} ms | superfície {t['superficie_ms']:.1f} ms | pós {t['pos_proc_ms']:.1f} ms"
+        + (f" | visualização {t['vis_ms']:.1f} ms" if t["vis_ms"] > 0 else "")
     )
     return res
 
@@ -313,14 +337,15 @@ def save_summary(cfg: Config, results: list[VideoResult]) -> None:
     save_ascii(out / "dados_fase.dat", np.column_stack([om, col("fase_graus"), col("erro_fase_graus")]))
 
 
-def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=print) -> list[VideoResult]:
+def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=print,
+              viewer=None) -> list[VideoResult]:
     """Processa a bateria em sequência, herdando a âncora dos dots entre vídeos (como o V12)."""
     results = []
     anchor = None
     for run in cfg.runs:
         if freqs and run.freq not in freqs:
             continue
-        r = analyze_video(cfg, cal, run, anchor, max_frames=max_frames, log=log)
+        r = analyze_video(cfg, cal, run, anchor, max_frames=max_frames, log=log, viewer=viewer)
         anchor = r.prev_anchor
         save_video_result(cfg, r)
         results.append(r)
