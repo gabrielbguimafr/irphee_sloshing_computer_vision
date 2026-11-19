@@ -21,9 +21,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 fast = ["numba>=0.58"]
+gui = ["PySide6>=6.6"]
 
 [project.scripts]
 slosh = "slosh.cli:main"
+
+[project.gui-scripts]
+slosh-gui = "slosh.gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -40,9 +40,19 @@ def main(argv=None) -> int:
     pl.add_argument("--saida", help="pasta das figuras (padrão: [caminhos].saida_imagens)")
     pl.add_argument("--so-resposta", action="store_true", help="só as 4 curvas de resposta")
 
+    g = sub.add_parser("gui", help="abre a interface gráfica (requer: pip install -e \".[gui]\")")
+    g.add_argument("pasta", nargs="?", help="pasta de ensaio para abrir direto")
+
     a = ap.parse_args(argv)
     if a.cmd == "plot":
         return _cmd_plot(a)
+    if a.cmd == "gui":
+        try:
+            from .gui.app import main as gui_main
+        except ImportError:
+            print('A interface precisa do PySide6. Instale com:  pip install -e ".[gui]"')
+            return 1
+        return gui_main(["slosh-gui"] + ([a.pasta] if a.pasta else []))
     if a.cmd == "run":
         cfg = load_config(a.config)
         if a.modo_leitura:

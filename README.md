@@ -55,6 +55,20 @@ pip install -e ".[dev]"
 pytest
 ```
 
+### Interface gráfica (opcional)
+
+```bash
+pip install -e ".[gui]"
+slosh-gui
+```
+
+Também abre com `slosh gui` ou `slosh gui <pasta>`. A página inicial abre a
+pasta de um ensaio e mostra o que há nela: os vídeos de frequência (com Ω), o
+vídeo de decaimento, a calibração e os resultados, com filtro por tipo, busca e
+pré-visualização (primeiro quadro e metadados do vídeo, valores da calibração,
+conteúdo dos `.dat`, figuras). As etapas seguintes (configuração, calibração,
+processamento e resultados) estão em desenvolvimento.
+
 ---
 
 ## Uso rápido
@@ -349,6 +363,7 @@ src/slosh/
   pipeline.py       processamento de cada vídeo e gravação das saídas
   viewer.py         janela de visualização frame a frame
   plots.py          gráficos por vídeo e curvas de resposta
+  gui/              interface gráfica (PySide6): scan.py é a lógica, sem Qt
   matlab_compat.py  equivalentes numéricos exatos de funções do MATLAB
   analysis/         análises a partir dos .dat, sem vídeo
 tests/              testes com imagens sintéticas
