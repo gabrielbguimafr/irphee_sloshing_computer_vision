@@ -64,6 +64,7 @@ slosh run configs/meu_ensaio.toml                    # todas as frequências
 slosh run configs/meu_ensaio.toml --freq 0960 0970   # só algumas
 slosh run configs/meu_ensaio.toml --max-frames 300   # teste rápido
 slosh run configs/meu_ensaio.toml --mostrar-frames   # janela com a detecção frame a frame
+slosh plot configs/meu_ensaio.toml                   # refaz os gráficos a partir dos .dat, sem vídeo
 ```
 
 Com `--mostrar-frames` abre uma janela que acompanha a detecção: líquido em
@@ -199,6 +200,8 @@ t_final  = [  90,     90,     90  ]   # fim do regime estacionário (s)
 | `[saida] salvar_eta` | `true` | grava o perfil completo η(x, t) |
 | `[saida] tipo_erro` | `"std"` | barras de erro: `"std"` (dispersão ciclo a ciclo) ou `"sem"` (erro padrão da média) |
 | `[caminhos] saida_imagens` | = `saida_dados` | pasta de figuras |
+| `[saida] salvar_graficos` | `true` | gera as figuras `.png` (desligue com `--sem-graficos`) |
+| `[saida] prefixo_figuras` | `"064"` | entra no nome das figuras por vídeo, ex.: `movimento_cm_064_0960.png` |
 | `[visualizacao] mostrar_frames` | `false` | abre a janela frame a frame (o mesmo que `--mostrar-frames`) |
 | `[visualizacao] passo` | `1` | desenha 1 a cada N frames (o mesmo que `--passo-vis`) |
 
@@ -268,6 +271,39 @@ estivesse parado:
 - o valor é a altura total da água a partir do fundo (mm);
 - `NaN` onde não há detecção (menisco junto às paredes).
 
+### Gráficos
+
+Gerados em `[caminhos] saida_imagens` ao fim de cada vídeo. As curvas de
+resposta são refeitas a cada frequência, então dá para acompanhá-las crescendo
+durante a bateria.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `amp_<p>_freq_<f>_picos.png` | elevação nas metades esquerda e direita × tempo |
+| `amp_<p>_freq_<f>_maior_menor.png` | cristas e vales (% de w) × tempo |
+| `movimento_cm_<p>_<f>.png` | CM horizontal × tempo |
+| `movimento_cm_y_<p>_<f>.png` | CM vertical × tempo |
+| `movimento_tanque_<p>_<f>.png` | posição do tanque × tempo |
+| `fase_ciclo_<p>_<f>.png` | ciclo CM × posição do tanque |
+| `amplitude_superficie_omega.png` | cristas e vales × Ω, com barras de erro |
+| `diagrama_fase_bode.png` | defasagem × Ω, com barras de erro |
+| `amplitude_cm_omega.png` | X̂ × Ω, com barras de erro |
+| `amplitude_cm_y_omega.png` | Ŷ × Ω, com barras de erro |
+
+`<p>` é o `prefixo_figuras` e `<f>` a frequência.
+
+`slosh plot` refaz todas as figuras a partir dos `.dat` salvos, sem processar
+vídeo. Com `--dados PASTA` ele lê outra pasta de resultados (inclusive com os
+`.dat` sem colunas de erro); `--saida PASTA` muda o destino; `--freq` limita as
+figuras por vídeo; `--so-resposta` gera só as quatro curvas de resposta.
+
+As funções também podem ser usadas direto em Python, com quaisquer arrays:
+
+```python
+from slosh import plots
+plots.plot_curva_cm(omega, x_hat, f1_hz, "figuras/", erro=erro_x_hat)
+```
+
 ### Lendo os resultados
 
 ```python
@@ -312,6 +348,7 @@ src/slosh/
   stats.py          barras de erro e picos por ciclo
   pipeline.py       processamento de cada vídeo e gravação das saídas
   viewer.py         janela de visualização frame a frame
+  plots.py          gráficos por vídeo e curvas de resposta
   matlab_compat.py  equivalentes numéricos exatos de funções do MATLAB
   analysis/         análises a partir dos .dat, sem vídeo
 tests/              testes com imagens sintéticas
@@ -326,7 +363,6 @@ das ROIs e da calibração acontece só em `config.py` e `calibration.py`.
 ## Roadmap
 
 - Calibração interativa em Python (fim da dependência do MATLAB).
-- Figuras das curvas de resposta com Matplotlib.
 - Processamento de várias frequências em paralelo.
 - Precisão sub-pixel e suavização temporal na detecção da superfície.
 - Ajuste do modelo de Duffing às curvas de resposta.
