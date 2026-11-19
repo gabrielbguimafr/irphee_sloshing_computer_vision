@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from .home import PaginaInicial
+from .tema import TEMAS, aplicar_tema, salvar_tema, tema_salvo
 
 # Etapas do fluxo. Só "Início" existe por enquanto; as outras aparecem
 # desabilitadas para mostrar o caminho da integração.
@@ -95,8 +97,45 @@ class JanelaPrincipal(QMainWindow):
         m.addAction(QAction("A&tualizar", self, shortcut=QKeySequence.Refresh, triggered=self.inicio.atualizar))
         m.addSeparator()
         m.addAction(QAction("&Sair", self, shortcut=QKeySequence.Quit, triggered=self.close))
+
+        ex = self.menuBar().addMenu("&Exibir")
+        mt = ex.addMenu("&Tema")
+        self._grupo_tema = QActionGroup(self)
+        self._grupo_tema.setExclusive(True)
+        atual = tema_salvo()
+        for chave, nome in TEMAS.items():
+            a = QAction(nome, self, checkable=True, checked=(chave == atual))
+            a.setData(chave)
+            self._grupo_tema.addAction(a)
+            mt.addAction(a)
+        self._grupo_tema.triggered.connect(lambda a: self.trocar_tema(a.data()))
+        # "Seguir o sistema" acompanha a troca de tema do Windows com a janela aberta
+        hints = QApplication.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):
+            hints.colorSchemeChanged.connect(self._sistema_mudou_tema)
+
         aj = self.menuBar().addMenu("Aj&uda")
         aj.addAction(QAction("&Sobre o slosh", self, triggered=self._sobre))
+
+    def trocar_tema(self, tema: str):
+        # salva ANTES de aplicar: aplicar dispara colorSchemeChanged, e o handler
+        # abaixo precisa já ver a escolha nova (senão voltaria ao tema do sistema)
+        salvar_tema(tema)
+        self._aplicando_tema = True
+        try:
+            efetivo = aplicar_tema(QApplication.instance(), tema)
+        finally:
+            self._aplicando_tema = False
+        self.statusBar().showMessage(f"Tema: {TEMAS[tema]}" + (f" ({efetivo})" if tema == "sistema" else ""), 4000)
+
+    def _sistema_mudou_tema(self, *_):
+        if getattr(self, "_aplicando_tema", False) or tema_salvo() != "sistema":
+            return
+        self._aplicando_tema = True
+        try:
+            aplicar_tema(QApplication.instance(), "sistema")
+        finally:
+            self._aplicando_tema = False
 
     def _pasta_mudou(self, pasta: Path | None):
         self.setWindowTitle(f"slosh — {pasta}" if pasta else "slosh")
