@@ -1,0 +1,4 @@
+# Finais de linha dos lançadores: o cmd do Windows exige CRLF no .bat e o
+# bash exige LF no .sh, independentemente do sistema de quem clonar.
+*.bat text eol=crlf
+*.sh  text eol=lf
