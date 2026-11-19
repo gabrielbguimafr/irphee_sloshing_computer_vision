@@ -69,6 +69,9 @@ pré-visualização (primeiro quadro e metadados do vídeo, valores da calibraç
 conteúdo dos `.dat`, figuras). As etapas seguintes (configuração, calibração,
 processamento e resultados) estão em desenvolvimento.
 
+O tema padrão é o escuro; em **Exibir → Tema** dá para escolher claro ou
+seguir o tema do sistema (a escolha fica salva).
+
 ---
 
 ## Uso rápido
