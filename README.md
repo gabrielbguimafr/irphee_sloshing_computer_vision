@@ -15,7 +15,56 @@ A metodologia segue Bäuerlein & Avila (2021), *J. Fluid Mech.* 925, A22
 
 ---
 
-## Instalação
+## Começo rápido: interface gráfica
+
+**Você só precisa ter o [Python 3.10 ou mais novo](https://www.python.org/downloads/)
+instalado.** No Windows, marque a opção *"Add python.exe to PATH"* durante a
+instalação do Python.
+
+1. Baixe o projeto: botão verde **Code → Download ZIP** no GitHub (e extraia),
+   ou `git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git`.
+2. Abra a interface:
+
+   | Sistema | Como abrir |
+   |---|---|
+   | **Windows** | dê **dois cliques em `INICIAR_INTERFACE.bat`** |
+   | **Linux / macOS** | no terminal, dentro da pasta do projeto: `bash iniciar_interface.sh` |
+
+Na **primeira vez** o lançador prepara tudo sozinho: cria o ambiente Python
+(pasta `.venv`) e instala o programa e a interface. Isso leva alguns minutos e
+precisa de internet. **Nas vezes seguintes a janela abre direto**, em cerca de
+um segundo e sem janela de console.
+
+Dica: arraste a pasta de um ensaio **sobre o `INICIAR_INTERFACE.bat`** para a
+interface já abrir nela.
+
+**O que a interface faz hoje:** a página inicial abre a pasta de um ensaio e
+mostra o que há nela — os vídeos de frequência (com Ω), o vídeo de decaimento,
+a calibração e os resultados —, com filtro por tipo, busca e pré-visualização
+(primeiro quadro e metadados do vídeo, valores da calibração, conteúdo dos
+`.dat`, figuras). As etapas seguintes (configuração, calibração, processamento
+e resultados) estão em desenvolvimento; até lá, o processamento é feito pela
+linha de comando (seções abaixo).
+
+O tema padrão é o escuro; em **Exibir → Tema** dá para escolher claro ou
+seguir o tema do sistema (a escolha fica salva).
+
+**Se algo der errado:**
+
+| Situação | Solução |
+|---|---|
+| "Não encontrei o Python 3.10 ou mais novo" | instale o Python (link acima) marcando *Add python.exe to PATH* |
+| Erro durante a primeira instalação | confira a internet, apague a pasta `.venv` e abra o lançador de novo |
+| Quer forçar uma reinstalação | apague a pasta `.venv` e abra o lançador |
+| Erro inesperado com a interface aberta | aparece numa janela com os detalhes; o programa continua aberto |
+
+---
+
+## Instalação manual (linha de comando)
+
+Para quem vai usar o processamento pela linha de comando ou desenvolver.
+Se você já usou o lançador acima, o ambiente `.venv` já existe: pule para
+"ative o ambiente virtual".
 
 Requer **Python 3.10 ou mais recente**.
 
@@ -55,22 +104,15 @@ pip install -e ".[dev]"
 pytest
 ```
 
-### Interface gráfica (opcional)
+A interface também pode ser instalada e aberta manualmente, com o ambiente
+ativado:
 
 ```bash
 pip install -e ".[gui]"
 slosh-gui
 ```
 
-Também abre com `slosh gui` ou `slosh gui <pasta>`. A página inicial abre a
-pasta de um ensaio e mostra o que há nela: os vídeos de frequência (com Ω), o
-vídeo de decaimento, a calibração e os resultados, com filtro por tipo, busca e
-pré-visualização (primeiro quadro e metadados do vídeo, valores da calibração,
-conteúdo dos `.dat`, figuras). As etapas seguintes (configuração, calibração,
-processamento e resultados) estão em desenvolvimento.
-
-O tema padrão é o escuro; em **Exibir → Tema** dá para escolher claro ou
-seguir o tema do sistema (a escolha fica salva).
+(ou `slosh gui <pasta>`, ou `python -m slosh.gui <pasta>`).
 
 ---
 
@@ -354,6 +396,8 @@ t   = r["tempo"]      # s
 ## Organização do código
 
 ```
+INICIAR_INTERFACE.bat   lançador da interface no Windows (dois cliques)
+iniciar_interface.sh    lançador da interface no Linux / macOS
 src/slosh/
   cli.py            comando `slosh`
   config.py         leitura do arquivo .toml
