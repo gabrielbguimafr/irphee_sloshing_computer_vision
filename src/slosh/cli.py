@@ -1,4 +1,8 @@
-"""Linha de comando: ``slosh run config.toml [--freq 0960 ...] [--max-frames N]``."""
+"""Linha de comando.
+
+``slosh run  config.toml [--freq 0960 ...] [--max-frames N] [--mostrar-frames]``
+``slosh plot config.toml [--freq ...] [--dados PASTA] [--saida PASTA]``
+"""
 
 from __future__ import annotations
 
@@ -27,8 +31,18 @@ def main(argv=None) -> int:
                    help="abre uma janela com a detecção frame a frame (como o MOSTRAR_FRAMES do MATLAB)")
     r.add_argument("--passo-vis", type=int, default=None,
                    help="na visualização, desenha 1 a cada N frames (todos continuam sendo processados)")
+    r.add_argument("--sem-graficos", action="store_true", help="não gera as figuras .png")
+
+    pl = sub.add_parser("plot", help="refaz os gráficos a partir dos .dat já salvos (sem vídeo)")
+    pl.add_argument("config")
+    pl.add_argument("--freq", nargs="*", help="só as figuras por vídeo destas frequências")
+    pl.add_argument("--dados", help="pasta com os .dat (padrão: [caminhos].saida_dados); aceita saídas do MATLAB")
+    pl.add_argument("--saida", help="pasta das figuras (padrão: [caminhos].saida_imagens)")
+    pl.add_argument("--so-resposta", action="store_true", help="só as 4 curvas de resposta")
 
     a = ap.parse_args(argv)
+    if a.cmd == "plot":
+        return _cmd_plot(a)
     if a.cmd == "run":
         cfg = load_config(a.config)
         if a.modo_leitura:
@@ -37,6 +51,8 @@ def main(argv=None) -> int:
             cfg.mostrar_frames = True
         if a.passo_vis:
             cfg.passo_vis = max(1, a.passo_vis)
+        if a.sem_graficos:
+            cfg.salvar_graficos = False
         cal = load_matlab_calibration(cfg.calib_decaimento, cfg.offsets_paredes)
         r0 = cfg.roi_dots
         check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.usar_realce_dot)
@@ -52,6 +68,36 @@ def main(argv=None) -> int:
             if viewer is not None:
                 viewer.fechar()
         print(f"\n=== Processamento completo. Dados em: {cfg.output_dat}")
+    return 0
+
+
+def _cmd_plot(a) -> int:
+    """``slosh plot``: as 10 figuras do V12 a partir dos .dat, sem processar vídeo."""
+    from pathlib import Path
+
+    from . import plots
+    from .physics import natural_frequency
+
+    cfg = load_config(a.config)
+    dados = Path(a.dados) if a.dados else cfg.output_dat
+    saida = Path(a.saida) if a.saida else cfg.output_img
+    if not dados.is_dir():
+        print(f"Pasta de dados não encontrada: {dados}")
+        return 1
+    f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
+
+    n = 0
+    if not a.so_resposta:
+        freqs = a.freq or [r.freq for r in cfg.runs]
+        for f in freqs:
+            if plots.figuras_video_de_arquivos(dados, saida, f, cfg.prefixo_figuras):
+                n += 1
+                print(f"  {f}: 6 figuras")
+            else:
+                print(f"  {f}: sem dados_movimento_cm_{f}.dat — pulando")
+    ok = plots.figuras_resposta_de_arquivos(dados, saida, f1_hz)
+    print("  curvas de resposta: " + ("4 figuras" if ok else "dados_fase.dat não encontrado — puladas"))
+    print(f"\n=== {n} vídeo(s) + curvas de resposta. Figuras em: {saida}")
     return 0
 
 

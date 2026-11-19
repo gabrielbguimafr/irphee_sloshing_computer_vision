@@ -350,4 +350,31 @@ def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=pr
         save_video_result(cfg, r)
         results.append(r)
         save_summary(cfg, results)  # incremental, como no V12
+        if cfg.salvar_graficos:
+            save_figures(cfg, r, results, log)
     return results
+
+
+def save_figures(cfg: Config, r: VideoResult, results: list[VideoResult], log=print) -> None:
+    """Gráficos do BLOCO 4.9 do V12: 6 figuras do vídeo + as 4 curvas de
+    resposta com todas as frequências processadas até agora (incremental).
+    Como no V12, uma falha de gráfico só gera aviso e o processamento segue."""
+    from . import plots  # Matplotlib só é carregado se houver gráficos
+
+    try:
+        plots.figuras_video(
+            cfg.output_img, r.freq, r.tempo, r.cm_x, r.cm_y, r.tanque_mm,
+            r.amp_left, r.amp_right, r.crest_pct, r.trough_pct, prefixo=cfg.prefixo_figuras,
+        )
+        f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
+        col = lambda a: np.array([getattr(x, a) for x in results])  # noqa: E731
+        plots.figuras_resposta(
+            cfg.output_img, f1_hz, np.array([omega_axis(x.freq) for x in results]),
+            crista_pct=col("crista_pct"), vale_pct=col("vale_pct"), fase_graus=col("fase_graus"),
+            x_hat_pct=col("x_hat_pct"), y_hat_pct=col("y_hat_pct"),
+            erro_crista=col("erro_crista_pct"), erro_vale=col("erro_vale_pct"),
+            erro_fase=col("erro_fase_graus"), erro_x=col("erro_x_hat_pct"), erro_y=col("erro_y_hat_pct"),
+        )
+        log(f"  Gráficos salvos em: {cfg.output_img}")
+    except Exception as e:  # noqa: BLE001 — gráfico nunca derruba o processamento
+        log(f"  AVISO: gráficos falharam ({e}) — continuando.")

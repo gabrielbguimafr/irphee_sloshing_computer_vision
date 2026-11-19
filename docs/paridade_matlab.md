@@ -41,8 +41,8 @@ Legenda: ✅ portado · ⚠️ portado mas desatualizado ou diferente · ❌ fal
 | BLOCO 4.8 | crista/vale = média de 1 pico por ciclo (`picos_por_ciclo`) | `stats.picos_por_ciclo` | ✅ |
 | BLOCO 4.8 | erro de crista e vale | `stats.erro_media` | ✅ |
 | BLOCO 4.9 | 6 `.dat` por vídeo | `save_video_result` (+ `.npz`) | ✅ menos `dados_amplitudes_<f>.dat` (ver nota) |
-| BLOCO 4.9 | gráficos por vídeo (F2, F3, F5, F5-Y, tanque, F8) | — | ❌ |
-| BLOCO 4.9/5 | curvas de resposta incrementais (F4, F9, F10, F10-Y) | — | ❌ |
+| BLOCO 4.9 | gráficos por vídeo (F2, F3, F5, F5-Y, tanque, F8) | `plots.figuras_video` | ✅ (19/11) |
+| BLOCO 4.9/5 | curvas de resposta incrementais (F4, F9, F10, F10-Y) | `plots.figuras_resposta` | ✅ (19/11) |
 | BLOCO 6 | 8 `.dat` agregados (com colunas de erro) | `save_summary` | ✅ |
 
 ### Formato dos `.dat` agregados (V12 atual × Python)
@@ -90,8 +90,8 @@ arquivos **sem rodar nenhum vídeo**.
 | `calibrar_paredes.m` (4 cliques + templates) | — | ❌ |
 | `extrair_template_dot.m` | — | ❌ |
 | `calibrar_por_decaimento.m` (22 kB) | — | ❌ |
-| `plot_amp_lr`, `plot_cristas_vales`, `plot_cm`, `plot_cm_y`, `plot_tanque`, `plot_histerese` | — | ❌ |
-| `plot_curva_resposta`, `plot_diagrama_fase`, `plot_curva_cm`, `plot_curva_cm_y` (com barras de erro) | — | ❌ |
+| `plot_amp_lr`, `plot_cristas_vales`, `plot_cm`, `plot_cm_y`, `plot_tanque`, `plot_histerese` | `plots.plot_*` (mesmos nomes) | ✅ |
+| `plot_curva_resposta`, `plot_diagrama_fase`, `plot_curva_cm`, `plot_curva_cm_y` (com barras de erro) | `plots.plot_*` (mesmos nomes) | ✅ |
 
 ### Análise e pós-processamento (rodam sobre os `.dat`)
 
@@ -248,3 +248,20 @@ Achados:
 - **Defeito de detecção visível na visualização:** em cristas íngremes junto
   à parede (ex.: 0960, frame 3000) o perfil afunda abaixo da crista real.
   Acontece igual no MATLAB (é do algoritmo, não do port).
+
+---
+
+## Atualização de 19/11/2026: gráficos
+
+Feito: `plots.py` com as 10 funções `plot_*.m` (mesmos nomes, cores, rótulos,
+limites e nomes de arquivo), estilo de eixos do MATLAB (limites alinhados aos
+ticks, ticks para dentro e espelhados, rótulos sem zeros à direita, PNG de
+875×656 px), geração automática no pipeline (`[saida] salvar_graficos`,
+`prefixo_figuras`, `--sem-graficos`) e o comando `slosh plot`, que refaz tudo
+a partir dos `.dat` (aceita os do MATLAB, com ou sem colunas de erro).
+`tests/test_plots.py`: 25 testes passando.
+
+Conferido contra os PNG do MATLAB da altura 4000 (`slosh plot --dados
+dados_brutos`): mesmos 112 arquivos e mesmos dados; as curvas de resposta com
+barras de erro foram conferidas com `dados_barras_erro_std.dat` (4000 e 1465).
+Diferença que sobra: fonte Arial no lugar da Helvetica do MATLAB.
