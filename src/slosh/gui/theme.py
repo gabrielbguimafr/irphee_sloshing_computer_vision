@@ -179,6 +179,12 @@ def stylesheet(pal: QPalette) -> str:
     #barSeparator {{ color: {_rgba(text, 0.18)}; }}
     #infoBox {{ border: 1px solid {_rgba(text, 0.12)}; border-radius: 6px; background: {_rgba(text, 0.03)}; }}
     #infoStrong {{ font-weight: 600; }}
+    QDockWidget {{ font-weight: 600; }}
+    QDockWidget > QWidget {{ font-weight: normal; }}
+    QDockWidget::title {{ background: {_rgba(text, 0.06)}; padding: 4px 8px; border-radius: 4px; }}
+    QMainWindow::separator {{ background: {_rgba(text, 0.06)}; width: 6px; height: 6px; }}
+    QMainWindow::separator:hover {{ background: {_rgba(accent, 0.55)}; }}
+    QTabBar::tab {{ padding: 4px 12px; }}
     #frameCaption {{ color: {muted}; font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 8.5pt; }}
     QPushButton#linkButton {{ border: none; background: transparent; color: {pal.color(QPalette.Link).name()};
                               padding: 3px 6px; text-decoration: underline; }}

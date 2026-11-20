@@ -172,6 +172,8 @@ class MainWindow(QMainWindow):
     def _show_step(self, row: int):
         page = self._page_of_row.get(row)
         if page is not None:
+            if self.pages.currentWidget() is self.processing:
+                self.processing.save_layout()          # panel sizes, while the page is still visible
             self.pages.setCurrentWidget(page)
 
     def _show_in_results(self, path):
@@ -193,6 +195,7 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
             self.processing.stop_and_wait()
+        self.processing.save_layout()
         super().closeEvent(ev)
 
     def _about(self):
