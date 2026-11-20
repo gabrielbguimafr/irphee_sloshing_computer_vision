@@ -15,6 +15,7 @@ dependencies = [
     "scipy>=1.10",
     "opencv-python-headless>=4.8",
     "matplotlib>=3.7",
+    "av>=12",   # PyAV: decoders auto / bt709 / bt601
     "tomli>=2.0; python_version < '3.11'",
 ]
 
@@ -37,3 +38,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # raised inside Matplotlib's Qt toolbar with Qt >= 6.10, not by slosh
+    "ignore:Enum value .*AA_UseHighDpiPixmaps:DeprecationWarning",
+]

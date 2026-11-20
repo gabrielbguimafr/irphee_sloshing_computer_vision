@@ -26,8 +26,8 @@ Legend: ✅ ported · ⚠️ ported but outdated or different · ❌ missing · 
 | BLOCK 0 `METODO_DOTS='morfologico'` | blob-based dots (`detectar_dots.m`) | `NotImplementedError` | ❌ |
 | BLOCK 0 `offset_*_default` | default walls without a `.mat` | — | ❌ (the `.mat` is required) |
 | BLOCK 3 | natural frequency f₁ of mode 1 | `physics.natural_frequency` | ✅ |
-| BLOCK 3.5 | wall calibration (`calibrar_paredes.m`) | only **reads** `offsets_paredes.mat` | ⚠️ |
-| BLOCK 3.7 | free-decay calibration + checks | only **reads** the `.mat`; checks ✅ | ⚠️ |
+| BLOCK 3.5 | wall calibration (`calibrar_paredes.m`) | `calibrate.calibrate_walls` (`slosh calibrate`) | ✅ (2026-11-20) |
+| BLOCK 3.7 | free-decay calibration + checks | `calibrate.calibrate_rest`; checks in `calibration.check_compatible` | ✅ (2026-11-20) |
 | BLOCK 4.0 | per-frequency x ROI and `y_max_busca` | `Config.roi_for`, `y_max_for` | ✅ |
 | BLOCK 4.1 | px_to_mm from `dist_dots_mm` | — | 🗑️ dead code in V12: overwritten by 4.2 |
 | BLOCK 4.35 + PART 1 | two-stage acquisition, adaptive anchor, gates, reconstruction | `dots.DotTracker` | ✅ |
@@ -100,10 +100,10 @@ running any video** (`tools/validate_error_bars.py`).
 | `obter_roi_adaptativa.m`, `obter_y_max_busca.m` | `Config` | ✅ |
 | `picos_por_ciclo.m` | `stats.peaks_per_cycle` (+ `matlab_compat.findpeaks`) | ✅ |
 | `erro_media.m` | `stats.error_bar` | ✅ |
-| `detectar_dots.m` (morphological) | — | ❌ |
-| `calibrar_paredes.m` (4 clicks + templates) | — | ❌ |
-| `extrair_template_dot.m` | — | ❌ |
-| `calibrar_por_decaimento.m` (22 kB) | — | ❌ |
+| `detectar_dots.m` (morphological) | `dots.detect_dots_blobs` | ✅ used by the calibration; the tracker does not fall back to it yet |
+| `calibrar_paredes.m` (4 clicks + templates) | `calibrate.calibrate_walls` + `calibration_picker` | ✅ |
+| `extrair_template_dot.m` | `dots.extract_template` | ✅ |
+| `calibrar_por_decaimento.m` (22 kB) | `calibrate.calibrate_rest` | ✅ |
 | `plot_amp_lr`, `plot_cristas_vales`, `plot_cm`, `plot_cm_y`, `plot_tanque`, `plot_histerese` | `plots.plot_amp_left_right`, `plot_crests_troughs`, `plot_cm_x`, `plot_cm_y`, `plot_tank`, `plot_hysteresis` | ✅ |
 | `plot_curva_resposta`, `plot_diagrama_fase`, `plot_curva_cm`, `plot_curva_cm_y` (with error bars) | `plots.plot_surface_response`, `plot_phase_response`, `plot_cm_x_response`, `plot_cm_y_response` | ✅ |
 
@@ -279,3 +279,115 @@ refactor (and after it with both the English and the legacy config):
 
 Bug found by the new tests and fixed: `response_figures_from_files` crashed
 when the surface response file was missing but the phase file existed.
+
+---
+
+## Update of 2026-11-20: calibration without MATLAB
+
+Ported: `calibrar_paredes.m` (`calibrate.calibrate_walls`),
+`calibrar_por_decaimento.m` (`calibrate.calibrate_rest`),
+`extrair_template_dot.m` (`dots.extract_template`) and `detectar_dots.m`
+(`dots.detect_dots_blobs`, with the exact `regionprops` eccentricity and the
+MATLAB label order). Command: `slosh calibrate`. Output: `calibration.json`
+(+ `calibration_check.png`); `--export-matlab` writes the two `.mat` files
+with the MATLAB names. The pipeline reads the JSON first and the MATLAB files
+only while it does not exist (`calibration.load_for_config`).
+
+Reference: the MATLAB functions themselves, run non-interactively (the
+`ginput` of `calibrar_paredes.m` replaced by four fixed clicks), with the
+parameters of V12 (4000, decay video `1000d`).
+
+**A. Same pixels** (Python run on the frames decoded by MATLAB):
+
+- walls: offsets, centre column, dot positions and both 25×25 templates
+  **identical**;
+- rest state, morphological dots (= how the June `calibracao_decaimento.mat`
+  was made), 20 frames: `y_ref`, centre, the four dot coordinates and both
+  templates **identical**;
+- rest state, template tracking: `y_ref` and templates identical; the
+  sub-pixel positions differ by ≤ 0.002 px (MATLAB `normxcorr2` in double vs
+  `cv2.matchTemplate` in float32 — the same, already known, difference as in
+  the tracking).
+
+**B. Real use** (each program with its own decoder, 180 frames): `y_ref`,
+offsets and frame range identical; centre and dots within 0.07 px; the
+template pixel values differ (decoder, below). `--walls-from-mat` reproduces
+the June MATLAB calibration: `y_ref` 481 = 481, centre 967.920 vs 967.914 px.
+
+Details of V12 reproduced on purpose:
+
+- in this setup the surface is **above** the dots, so the "bootstrap" band
+  `[y_dot_max − y_min + 20, y_max_busca]` is empty and its estimate is NaN;
+  the first rest frame then searches the whole band `[5, y_max_busca]`
+  because MATLAB `max(5, NaN) = 5`. `surface.detect_surface` now treats a
+  NaN reference the same way (the processing never passes NaN, so it is
+  unchanged);
+- rest frames = the last `rest_frames` frames *before* the last one
+  (`floor(Duration·fs) − n`, 5611–5790 of 5791).
+
+Changed on purpose: the dot clicks are converted to the dot ROI in general
+(V12 assumed `x_dot_min == x_min`); with `dots_distance_mm` the scale uses
+the median rest positions of the dots (V12 used one frame; the option was
+never used in V12); the calibration also records the top of the surface ROI
+and refuses a config where it changed (`y_ref` is a row of the ROI).
+
+**Decoder finding (affects all Python vs MATLAB comparisons):** OpenCV
+(FFmpeg) and MATLAB `VideoReader` do not return the same RGB values for these
+videos: only 25 % of the pixels are equal, up to 31 levels apart, and the
+difference is a cross-channel linear mix (R_opencv ≈ 0.90 R + 0.11 G +
+0.07 B of MATLAB) — the signature of a different YUV→RGB matrix (BT.601 vs
+BT.709), not of noise. This explains the small residual differences between
+the Python and MATLAB processing of the same video. Not changed yet.
+
+---
+
+## Update of 2026-11-20: video decoders and surface filters
+
+**Decoder.** The IRPHE videos are HEVC 4K, yuv420p, limited range, tagged
+BT.709, with a −90° rotation tag. OpenCV ignores the tag and always converts
+with BT.601; MATLAB `VideoReader` (Media Foundation) uses BT.709. New
+`[reading] decoder`: `opencv` (default, older results), `auto` (matrix/range
+from the file, PyAV + own NumPy conversion, nearest-neighbour chroma, round to
+nearest), `bt709`, `bt601`. Only the union of the surface and dot ROIs is
+converted.
+
+Frame 5 of 4000/0900 against the MATLAB frame:
+
+| Decoder | Pixels identical | Within 1 level | Mean abs. diff |
+|---|---|---|---|
+| opencv | 25.0 % | 55.9 % | 1.59 |
+| PyAV + swscale, BT.709 | 31.0 % | 84.8 % | 0.85 |
+| `auto` (own conversion, BT.709) | **94.8 %** | **99.7 %** | **0.06** |
+
+The remaining 0.4 % of pixels (> 2 levels) are HEVC decoder differences
+(libavcodec vs Media Foundation), not the conversion. Seeking gives the same
+frame indices as OpenCV (checked at k = 1, 2, 300, 3001, 5400, 9040).
+Speed, frames 3001–3060: opencv 62 ms/frame, `auto` (ROIs) 49 ms/frame,
+`auto` full frame 311 ms/frame (only used for single frames).
+
+Full 4000/0960 (1801 frames, MATLAB calibration), series against MATLAB:
+
+| Series | opencv RMS / max | `auto` RMS / max |
+|---|---|---|
+| CM x | 0.177 / 5.02 mm | **0.112 / 3.20 mm** |
+| CM y | 0.098 / 2.55 mm | 0.084 / 2.91 mm |
+| tank | 0.005 / 0.037 mm | 0.005 / 0.036 mm |
+| crest | 0.188 / 5.78 %w | **0.061 / 1.38 %w** |
+| trough | 0.131 / 3.53 %w | 0.081 / 2.41 %w |
+| amp right | 9.65 / 250.8 mm | **2.73 / 63.3 mm** |
+
+The isolated frame where the right amplitude jumped by 250 mm (2026-11-18
+finding) disappears. Response values unchanged within the error bars
+(Δφ −147.05°, X̂ 4.834 %, crest 30.98 %, trough 16.03 %). This explains the
+"environment dependence" of 2026-11-14 (0.05 → 0.18 mm): the OpenCV colour
+conversion, not the algorithm. Calibration with `auto`: y_ref and walls equal,
+centre −0.019 px from MATLAB (opencv +0.007 px).
+
+**Filters.** `filter_mode` is now `<channel>_drop|rise` (+ `M_zero_cross`),
+channels V, S, RG, M (V12, thresholds unchanged), L, R, G, B, Lab_L, Lab_a,
+Lab_b and `color` (projection air → liquid colour, `[detection] liquid_rgb`
+/ `air_rgb`). `[detection] threshold` overrides the threshold. The V12 modes
+give the same profiles as before (integer path unchanged). `slosh calibrate`
+prints the median liquid/air colours at rest (4000/1000d with `auto`: liquid
+[255, 199, 0], air [255, 250, 183]). The calibration file records decoder and
+filter; `slosh run` warns when the config differs.

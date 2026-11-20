@@ -14,6 +14,8 @@ can suggest the new names.
 
 from __future__ import annotations
 
+import math
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +26,8 @@ else:  # pragma: no cover
     import tomli as tomllib
 
 from .stats import ERROR_TYPES
-from .video import READ_MODES
+from .surface import parse_mode
+from .video import DECODERS, READ_MODES
 
 # ---------------------------------------------------------------------------
 # Legacy (Portuguese) names -> current names
@@ -148,19 +151,39 @@ class Run:
 
 
 @dataclass
+class CalibrationParams:
+    """``[calibration]``: how ``slosh calibrate`` builds the calibration
+    (the same procedure as calibrar_paredes.m + calibrar_por_decaimento.m)."""
+
+    wall_video: str = ""          # frequency code ("0900") or path; "" = video of the first run
+    wall_frame: int = 5           # 1-based frame where the walls and dots are clicked (tank at rest)
+    decay_video: str = ""         # frequency code ("1000d") or path; "" = the only <prefix>_<f>d video
+    rest_start_s: float = 9999.0  # first rest frame (s); larger than the video = its last frames
+    rest_frames: int = 180        # number of rest frames
+    px_to_mm: float = 0.431034482758620   # scale used when dots_distance_mm is not given
+    dots_distance_mm: float | None = None # real distance between the two dots, if known
+
+
+@dataclass
 class Config:
     name: str
     video_pattern: str
     output_data: Path
     output_figures: Path
-    decay_calibration: Path
-    wall_offsets: Path
+    decay_calibration: Path | None       # MATLAB calibracao_decaimento.mat (optional)
+    wall_offsets: Path | None            # MATLAB offsets_paredes.mat (optional)
     roi: Roi
     roi_dots: Roi
     runs: list[Run]
+    calibration: Path | None = None      # slosh calibration (JSON); default output_data/calibration.json
+    calib: CalibrationParams = field(default_factory=CalibrationParams)
+    base_dir: Path = Path(".")           # folder of the config file (relative paths)
     tank_width_mm: float = 500.0
     water_depth_mm: float = 400.0
     filter_mode: str = "V_drop"
+    threshold: float | None = None      # gradient threshold (None = default of the filter)
+    liquid_rgb: tuple[float, float, float] | None = None   # filter color_*
+    air_rgb: tuple[float, float, float] | None = None
     search_window: int = 200
     y_max_search: int = 808
     y_max_search_freq: dict[str, int] = field(default_factory=dict)
@@ -169,6 +192,7 @@ class Config:
     dot_enhance: bool = False
     dot_enhance_method: str = "tophat"
     read_mode: str = "seek"       # 'seek' (fast) or 'sequential' (strict parity with MATLAB)
+    decoder: str = "opencv"       # YUV -> RGB: opencv | auto | bt709 | bt601 (see slosh.video)
     save_eta: bool = True
     error_type: str = "std"       # error bars: 'std' (spread) | 'sem' (standard error of the mean)
     save_figures: bool = True     # the 10 V12 figures (.png in output_figures)
@@ -185,6 +209,35 @@ class Config:
 
     def y_max_for(self, freq: str) -> int:
         return int(self.y_max_search_freq.get(freq, self.y_max_search))
+
+    def video_for(self, spec: str) -> Path:
+        """Video of a frequency code ("0960", "1000d") or a path (relative to the config)."""
+        spec = str(spec)
+        if re.fullmatch(r"\d{4}d?", spec):
+            p = Path(self.video_pattern.format(freq=spec))
+        else:
+            p = Path(spec)
+        return p if p.is_absolute() else self.base_dir / p
+
+    def wall_video(self) -> Path:
+        if self.calib.wall_video:
+            return self.video_for(self.calib.wall_video)
+        if not self.runs:
+            raise ValueError("[calibration] wall_video is empty and there are no runs")
+        return self.runs[0].video
+
+    def decay_video(self) -> Path:
+        """``[calibration] decay_video``, or the only free-decay video next to the runs."""
+        if self.calib.decay_video:
+            return self.video_for(self.calib.decay_video)
+        pattern = self.video_for("0000")                      # just to get folder and name parts
+        stem = Path(self.video_pattern).name
+        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"\d{4}d") + "$", re.IGNORECASE)
+        found = sorted(p for p in pattern.parent.glob("*") if rx.match(p.name))
+        if len(found) == 1:
+            return found[0]
+        what = "none" if not found else ", ".join(p.name for p in found)
+        raise ValueError(f"Set [calibration] decay_video: free-decay videos found next to the runs: {what}")
 
 
 def load_config(path: str | Path) -> Config:
@@ -207,6 +260,19 @@ def load_config(path: str | Path) -> Config:
     runs = d["runs"]
     out = d.get("output", {})
     disp = d.get("display", {})
+    cal = d.get("calibration", {})
+    dd = cal.get("dots_distance_mm")
+    calib = CalibrationParams(
+        wall_video=str(cal.get("wall_video", "")),
+        wall_frame=max(1, int(cal.get("wall_frame", 5))),
+        decay_video=str(cal.get("decay_video", "")),
+        rest_start_s=float(cal.get("rest_start_s", 9999.0)),
+        rest_frames=max(1, int(cal.get("rest_frames", 180))),
+        px_to_mm=float(cal.get("px_to_mm", CalibrationParams.px_to_mm)),
+        dots_distance_mm=None if dd is None or (isinstance(dd, float) and math.isnan(dd)) else float(dd),
+    )
+    output_data = p(paths["output_data"])
+    opt = lambda k: p(paths[k]) if paths.get(k) else None  # noqa: E731
 
     freqs = runs["freq"]
     ts, te = runs["t_start"], runs["t_end"]
@@ -218,16 +284,22 @@ def load_config(path: str | Path) -> Config:
     return Config(
         name=d.get("name", path.stem),
         video_pattern=pattern,
-        output_data=p(paths["output_data"]),
+        output_data=output_data,
         output_figures=p(paths.get("output_figures", paths["output_data"])),
-        decay_calibration=p(paths["decay_calibration"]),
-        wall_offsets=p(paths["wall_offsets"]),
+        decay_calibration=opt("decay_calibration"),
+        wall_offsets=opt("wall_offsets"),
+        calibration=opt("calibration") or output_data / "calibration.json",
+        calib=calib,
+        base_dir=base,
         roi=Roi.from_matlab(roi["y_min"], roi["y_max"], roi["x_min"], roi["x_max"]),
         roi_dots=Roi.from_matlab(dots["y_min"], dots["y_max"], dots["x_min"], dots["x_max"]),
         runs=run_list,
         tank_width_mm=tank.get("width_mm", 500.0),
         water_depth_mm=tank.get("water_depth_mm", 400.0),
-        filter_mode=det.get("filter_mode", "V_drop"),
+        filter_mode=_filter_mode(det.get("filter_mode", "V_drop")),
+        threshold=None if det.get("threshold") is None else float(det["threshold"]),
+        liquid_rgb=_rgb(det.get("liquid_rgb"), "[detection] liquid_rgb"),
+        air_rgb=_rgb(det.get("air_rgb"), "[detection] air_rgb"),
         search_window=det.get("search_window", 200),
         y_max_search=det.get("y_max_search", 808),
         y_max_search_freq={str(k): int(v) for k, v in det.get("y_max_search_freq", {}).items()},
@@ -236,6 +308,7 @@ def load_config(path: str | Path) -> Config:
         dot_enhance=det.get("dot_enhance", False),
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
         read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),
+        decoder=_choice(d.get("reading", {}).get("decoder", "opencv"), DECODERS, "[reading] decoder"),
         save_eta=out.get("save_eta", True),
         error_type=_error_type(out.get("error_type", "std")),
         save_figures=bool(out.get("save_figures", True)),
@@ -251,6 +324,22 @@ def _choice(v, allowed, name: str) -> str:
     if v not in allowed:
         raise ValueError(f"{name} must be one of {allowed} (got: {v!r})")
     return v
+
+
+def _filter_mode(v) -> str:
+    try:
+        parse_mode(v)
+    except ValueError as e:
+        raise ValueError(f"[detection] {e}") from None
+    return str(v)
+
+
+def _rgb(v, name: str):
+    if v is None:
+        return None
+    if not (isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)):
+        raise ValueError(f"{name} must be [R, G, B] (0–255), got {v!r}")
+    return tuple(float(x) for x in v)
 
 
 def _error_type(v: str) -> str:

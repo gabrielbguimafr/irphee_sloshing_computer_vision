@@ -22,11 +22,11 @@ import traceback
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
-from ..calibration import check_compatible, load_matlab_calibration
+from ..calibration import load_for_config
 from ..config import Config
 from ..physics import natural_frequency
 from ..pipeline import analyze_video, merge_summary, omega_nondim, save_video_result
-from ..viewer import DEFAULT_COLOR, LIQUID_COLOR
+from ..viewer import liquid_color
 from .jobs import JobQueue
 
 PROGRESS_INTERVAL_S = 0.1     # progress updates sent to the UI: 10 per second at most
@@ -56,9 +56,9 @@ class FrameSink:
     barely slows the processing down.
     """
 
-    def __init__(self, emit, filter_mode: str, alpha: float = 0.55):
+    def __init__(self, emit, filter_mode: str, alpha: float = 0.55, liquid_rgb=None):
         self._emit = emit
-        self.color = LIQUID_COLOR.get(filter_mode, DEFAULT_COLOR)
+        self.color = liquid_color(filter_mode, liquid_rgb)
         self.mode = filter_mode
         self.alpha = alpha
         self.enabled = True      # set by the UI (Frame animation tick box)
@@ -124,7 +124,7 @@ class ProcessingWorker(QThread):
         self.cfg = cfg
         self.queue = queue
         self.max_frames = max_frames or None
-        self.sink = FrameSink(self.frame.emit, cfg.filter_mode)
+        self.sink = FrameSink(self.frame.emit, cfg.filter_mode, liquid_rgb=cfg.liquid_rgb)
         self.sink.enabled = animation
         # flags written by the UI thread, read once per frame
         self.stop_requested = False
@@ -146,9 +146,7 @@ class ProcessingWorker(QThread):
     def run(self):
         cfg = self.cfg
         try:
-            cal = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
-            r0 = cfg.roi_dots
-            check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.dot_enhance)
+            cal = load_for_config(cfg, log=self.log.emit)
         except Exception as e:  # noqa: BLE001 — shown to the user, nothing was processed
             self.setup_failed.emit(f"Calibration could not be used: {e}")
             return

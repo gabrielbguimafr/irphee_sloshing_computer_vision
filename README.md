@@ -47,10 +47,12 @@ opens directly in it.
   metadata of a video, calibration values, content of the `.dat` files,
   figures).
 - **Processing** runs one or more videos with live feedback (details below).
+- **Results** plots the `.dat` files interactively, with overlay of several
+  folders/files (details below).
 
-The Configuration, Calibration and Results steps are being developed; until
-then the `.toml` file is edited in a text editor (section 3) and the
-calibration comes from MATLAB (section 2).
+The Configuration and Calibration pages are being developed; until then the
+`.toml` file is edited in a text editor (section 3) and the calibration is
+made with `slosh calibrate` (section 2).
 
 ### Processing page
 
@@ -88,6 +90,40 @@ frequencies are replaced, the rows of the others are kept, and the
 response figures are redrawn from the merged files. *Stop* interrupts the
 current video without saving it; videos already finished keep their results.
 Closing the window while processing asks for confirmation first.
+
+### Results page
+
+- **Loading data.** There are several ways to bring data in:
+  - *Add folder…* loads a result folder, with slosh names or the MATLAB
+    `dados_*.dat` names. A folder without `.dat` files (e.g. the experiment
+    folder) adds each of its sub-folders that has some, e.g. `dados_brutos`
+    and `dados_python`.
+  - *Add files…* loads single `.dat` files; each one becomes its own entry.
+  - Files and folders can also be dropped onto the page.
+  - On Home, *Show in Results* sends the selected `.dat` file or folder.
+  - After every video finished on the Processing page, its output folder is
+    loaded or refreshed **automatically**. The *Show results* button jumps
+    to this page.
+- **Overlay.** Every ticked entry is drawn on the same axes, so you can
+  compare depths, Python vs MATLAB, or several frequencies.
+  - Double-click an entry to rename it (the name goes into the legend).
+  - Right-click it to change its colour or remove it.
+  - *Clear all* empties the page.
+- **Plots.**
+  - Response curves × Ω: phase lag, X̂, Ŷ, crests/troughs, wave height,
+    crest/trough in mm, mean |ΔX| and |ΔY|. Error bars are optional.
+  - Time series per frequency: CM X, CM Y, tank, amplitude at the walls,
+    crests/troughs and the hysteresis loop. Tick the frequencies on the left.
+    *Align start* starts every curve at t = 0.
+  - Any other `.dat`: column 1 is used as x.
+- **Reading values.** Move the mouse over the plot: the nearest point is
+  marked and its values are shown (Ω or t, value ± error, file).
+  - *Peaks* marks one maximum ▲ and one minimum ▼ per cycle. Below the plot
+    it gives their count, mean, spread (σ), the semi-amplitude and the period.
+  - The magnifier tool zooms into a box, and *Home* goes back to the full
+    view.
+  - *Save figure…* writes a PNG/PDF/SVG with a white background, keeping
+    the current zoom.
 
 The default theme is dark; **View → Theme** switches to light or to following
 the system theme (the choice is remembered).
@@ -132,7 +168,7 @@ Install the package:
 pip install -e .
 ```
 
-This installs the dependencies (NumPy, SciPy, OpenCV, Matplotlib) and the
+This installs the dependencies (NumPy, SciPy, OpenCV, PyAV, Matplotlib) and the
 `slosh` command. To check:
 
 ```bash
@@ -166,6 +202,7 @@ slosh run configs/my_test.toml                    # every frequency
 slosh run configs/my_test.toml --freq 0960 0970   # only some
 slosh run configs/my_test.toml --max-frames 300   # quick test
 slosh run configs/my_test.toml --show-frames      # window with the frame-by-frame detection
+slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try another filter / decoder
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 ```
 
@@ -179,7 +216,7 @@ frames.
 Before running you need three things, described below:
 
 1. the **videos** of the experiment;
-2. the **calibration files** of the setup;
+2. the **calibration** of the setup (`slosh calibrate`);
 3. a **configuration file** (`.toml`).
 
 ---
@@ -212,14 +249,67 @@ The recording setup needs:
 
 The calibration tells the program where the tank walls are, where the
 still-water line is, what the scale is (mm per pixel) and what the dots look
-like. It is done **once per setup** and read from two files:
+like. It is done **once per setup**:
 
-> **Current limitation:** the calibration is still produced by the project's
-> original MATLAB routines (`calibrar_paredes.m` and
-> `calibrar_por_decaimento.m`). Porting them to Python is on the roadmap. In
-> the meantime, any tool that writes the fields below into a `.mat` file
-> works, for example `scipy.io.savemat`. File and field names are the ones
-> used by the MATLAB code.
+```bash
+slosh calibrate configs/my_test.toml
+```
+
+It follows the same procedure as the original MATLAB routines
+(`calibrar_paredes.m` + `calibrar_por_decaimento.m`) and gives the same
+numbers. There are two steps:
+
+1. **Walls and dots.** A window shows the free-surface ROI of a frame with
+   the tank at rest (by default frame 5 of the first run). Click, in this
+   order:
+   1. the inner edge of the **left wall**;
+   2. the inner edge of the **right wall**;
+   3. the centre of the **left dot**;
+   4. the centre of the **right dot**.
+
+   Right click or Backspace undoes the last point, the toolbar zooms, and
+   Enter accepts. From the clicks the program gets:
+   - the wall offsets: distance from the tank centre, in px;
+   - the dot positions;
+   - a 25×25 px template of each dot, used for tracking.
+2. **Rest state.** This step is automatic. It uses the last 180 frames of the
+   free-decay video (motor stopped, liquid at rest):
+   - the dots are tracked with the templates, and their median gives the tank
+     centre at rest;
+   - the free surface is detected with **exactly** the algorithm of the
+     processing, between the walls, which gives the still-water row `y_ref`;
+   - the scale is the `px_to_mm` of the config, or it is measured from
+     `dots_distance_mm` when given.
+
+The result goes to `calibration.json`, in `output_data` by default. The
+program also writes `calibration_check.png`, which shows:
+
+- the clicks and the walls;
+- the median profile and `y_ref`;
+- the centre at rest;
+- the two templates.
+
+**Look at it after every calibration**: a template with the dot
+off-centre, for example, means a click missed the dot. `slosh run` finds the
+calibration by itself. Other options:
+
+| Command | Use |
+|---|---|
+| `slosh calibrate cfg.toml --picks points.json` | the 4 points from a file instead of clicking (a previous `calibration.json` also works: its clicks are reused) |
+| `slosh calibrate cfg.toml --rest-only` | keep walls, dots and templates; redo only the rest state (e.g. another free-decay video) |
+| `slosh calibrate cfg.toml --export-matlab FOLDER` | also write `calibracao_decaimento.mat` + `offsets_paredes.mat`, so the MATLAB code can use this calibration |
+| `slosh calibrate cfg.toml --walls-from-mat` | take the walls from the MATLAB `offsets_paredes.mat` (comparison with an older MATLAB calibration) |
+
+The `[calibration]` section of the config (section 3) sets which videos,
+frames and scale are used. The calibration records the ROIs and the dot
+enhancement it was made with. If the config no longer matches (dot ROI, top
+of the surface ROI, `dot_enhance`), the program stops and asks for a
+recalibration instead of producing wrong results.
+
+**Older MATLAB calibrations** still work: while there is no
+`calibration.json`, the program uses `[paths] decay_calibration` and
+`wall_offsets` if they point to the two MATLAB files. Their fields are listed
+below (1-based pixels, as in MATLAB).
 
 **`offsets_paredes.mat`** (wall offsets)
 
@@ -262,10 +352,8 @@ MATLAB.
 name = "my_test"
 
 [paths]
-video             = "../data/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0910...
-output_data       = "../data/results"
-decay_calibration = "../data/calibracao_decaimento.mat"
-wall_offsets      = "../data/offsets_paredes.mat"
+video       = "../data/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0910...
+output_data = "../data/results"               # also where calibration.json goes
 
 [tank]
 width_mm       = 500     # inner width
@@ -293,7 +381,9 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 
 | Section / key | Default | What it does |
 |---|---|---|
-| `[detection] filter_mode` | `"V_drop"` | surface detection criterion (table below) |
+| `[detection] filter_mode` | `"V_drop"` | surface detection filter (see *Surface filters* below) |
+| `[detection] threshold` | the filter's | minimum gradient accepted as the surface (negative for `_drop`) |
+| `[detection] liquid_rgb`, `air_rgb` | — | `[R, G, B]` of the liquid and of the air, for `color_rise` |
 | `[detection] search_window` | `200` | half-height (px) of the search around the previous frame's surface |
 | `[detection] y_max_search` | `808` | row (px, inside the ROI) below which the surface is not searched; avoids the tank bottom |
 | `[detection] wall_margin_px` | `2` | columns ignored next to each wall (meniscus) |
@@ -302,6 +392,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[detection.y_max_search_freq]` | — | per-frequency `y_max_search`, e.g. `"0950" = 555` |
 | `[roi_x_freq]` | — | narrower horizontal ROI for some frequencies, e.g. `"0950" = [400, 1560]` |
 | `[reading] mode` | `"seek"` | `"seek"` jumps straight to `t_start` (fast); `"sequential"` decodes from the beginning |
+| `[reading] decoder` | `"opencv"` | colour conversion of the video (see *Video decoders* below); the example uses `"auto"` |
 | `[paths] output_figures` | = `output_data` | figures folder |
 | `[output] save_eta` | `true` | writes the full profile η(x, t) |
 | `[output] error_type` | `"std"` | error bars: `"std"` (cycle-to-cycle spread) or `"sem"` (standard error of the mean) |
@@ -309,16 +400,63 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[output] figure_prefix` | `""` | goes into per-video figure names, e.g. `"064"` → `cm_x_064_0960.png` |
 | `[display] show_frames` | `false` | opens the frame-by-frame window (same as `--show-frames`) |
 | `[display] step` | `1` | draws 1 out of N frames (same as `--display-step`) |
+| `[paths] calibration` | `<output_data>/calibration.json` | calibration written by `slosh calibrate` and read by `slosh run` |
+| `[paths] decay_calibration`, `wall_offsets` | — | older MATLAB calibration, used only while `calibration.json` does not exist |
+| `[calibration] wall_video` | first run | frequency code (`"0900"`) or path of the video where walls and dots are clicked |
+| `[calibration] wall_frame` | `5` | frame (1-based) used for the clicks; the tank must be at rest |
+| `[calibration] decay_video` | the only `*_<f>d` video | free-decay video (frequency code such as `"1000d"`, or a path) |
+| `[calibration] rest_start_s` | `9999` | first rest frame (s); a value beyond the end uses the last `rest_frames` frames |
+| `[calibration] rest_frames` | `180` | number of rest frames |
+| `[calibration] px_to_mm` | `0.431034482758620` | scale (mm/px) used when `dots_distance_mm` is not given |
+| `[calibration] dots_distance_mm` | — | real distance between the dots (mm): the scale is then measured |
 
-**Surface detection modes**
+**Surface filters**
 
-| `filter_mode` | When to use |
+A filter turns the image into one channel; in each column the surface is the
+strongest change of that channel going down, from the air into the liquid.
+`filter_mode` is `<channel>_drop` (the liquid is lower in the channel) or
+`<channel>_rise` (higher), or `M_zero_cross`.
+
+| Channel | What it measures | Typical use |
+|---|---|---|
+| `V` | brightness, max(R, G, B) | `V_drop`: amber water darker than the background (V12 default) |
+| `S` | saturation | `S_rise`: white light, coloured liquid |
+| `RG` | R − G | `RG_rise`: magenta/purple liquid on grey |
+| `M` | R + B − 2G | `M_rise`, `M_zero_cross`: magenta liquid on cream |
+| `L` | luma (brightness, BT.709 weights) | `L_drop`: any liquid darker than the background |
+| `R`, `G`, `B` | one colour channel | `B_drop` yellow/amber, `R_drop` blue/green, `G_drop` red/magenta |
+| `Lab_L` | CIE lightness | like `L`, perceptually uniform |
+| `Lab_a` | CIE a*: red (+) / green (−) | `Lab_a_rise` red or pink dye, `Lab_a_drop` green dye |
+| `Lab_b` | CIE b*: yellow (+) / blue (−) | `Lab_b_rise` yellow or amber dye, `Lab_b_drop` blue dye |
+| `color` | position between the air colour (0) and the liquid colour (1) | `color_rise`: any dye; needs `liquid_rgb` and `air_rgb` |
+
+The colour filters (`Lab_*`, `color`, single channels) do not depend on the
+lighting level as much as `V`, which helps when reflections or shadows make
+the surface jump. For `color_rise`, run `slosh calibrate` once with any filter
+that works: it prints the median colours of the liquid and of the air at rest,
+to copy into `liquid_rgb` / `air_rgb`. `--filter` tries another filter
+without editing the file (`slosh run cfg.toml --filter Lab_b_rise --freq 0960
+--max-frames 300 --show-frames`).
+
+The V12 filters keep their V12 thresholds; the others use ±0.002. Change
+`threshold` if the surface is lost (lower |value|) or noise is taken for the
+surface (higher |value|). Calibrate again after changing the filter: `y_ref`
+is measured with it (`slosh run` warns when they differ).
+
+**Video decoders**
+
+The camera stores YUV; turning it into RGB needs a colour matrix, and the
+matrix changes the colours every filter sees.
+
+| `decoder` | What it does |
 |---|---|
-| `V_drop` | liquid darker than the air (e.g. amber lighting) |
-| `S_rise` | white lighting and a saturated (coloured) liquid |
-| `RG_rise` | magenta/purple liquid on a grey background |
-| `M_rise` | magenta liquid on a cream background |
-| `M_zero_cross` | like `M_rise`, more robust with strong sloshing and *run-up* at the walls |
+| `opencv` | OpenCV: always the BT.601 matrix (the default, for older results) |
+| `auto` | reads the matrix and range from the file. For the IRPHE HEVC 4K videos (tagged BT.709) it gives the same colours as MATLAB `VideoReader`: 95 % of the pixels identical, 99.7 % within one level (OpenCV: 25 % and 56 %) |
+| `bt709`, `bt601` | forces a matrix, for files with missing or wrong tags |
+
+`auto` is the right choice for new work: it is what the file asks for, and it
+matches MATLAB. The PyAV decoders only convert the ROIs, so they are not
+slower than OpenCV. Calibrate again after changing the decoder.
 
 **Choosing `t_start` and `t_end`:** use only the part where the oscillation is
 already steady (no start-up transient). Every mean and error bar is computed
@@ -449,11 +587,17 @@ Portuguese names. They are still understood:
 |---|---|
 | `Calibration INCOMPATIBLE with the dot ROI` | `[roi_dots]` differs from the one used during calibration: fix the ROI or recalibrate |
 | `Dot enhancement INCOMPATIBLE` | `dot_enhance` differs from the calibration |
+| `Calibration INCOMPATIBLE with the surface ROI` | `[roi] y_min` changed after the calibration (`y_ref` is a row of the ROI): recalibrate |
+| `No calibration found` | run `slosh calibrate <config>` (or point `[paths] decay_calibration`/`wall_offsets` to MATLAB files) |
+| `Set [calibration] decay_video` | none or several `*_<f>d` videos next to the runs: say which one is the free decay |
+| `The free surface was not found on the rest frames` | check `[roi]`, `filter_mode` and `y_max_search` on the free-decay video |
 | `runs.freq, runs.t_start and runs.t_end must have the same length` | the three lists of `[runs]` have different lengths |
 | `TOMLDecodeError: Invalid statement (at line 1, column 1)` | the `.toml` was saved as UTF-8 **with BOM** (common with PowerShell 5.1). Save it as UTF-8 without BOM |
 | The surface "dives" to the tank bottom | lower `y_max_search` or set `y_max_search_freq` for that frequency |
 | Wrong surface next to the walls | increase `wall_margin_px` |
-| The video does not open | check the `video` pattern and the codec; OpenCV must be able to decode the file |
+| The video does not open | check the `video` pattern and the codec; OpenCV (or PyAV, for `decoder` other than `opencv`) must be able to decode the file |
+| The surface is lost or jumps | try another `filter_mode` (`--filter … --show-frames`), adjust `threshold`, or use `decoder = "auto"` |
+| `calibration made with decoder = …` | the calibration was made with another decoder or filter: run `slosh calibrate` again |
 | Slow processing | test first with `--max-frames 300` and one frequency (`--freq`) |
 
 ---
@@ -466,10 +610,14 @@ start_gui.sh        interface launcher for Linux / macOS
 src/slosh/
   cli.py            the `slosh` command
   config.py         reading of the .toml file (+ legacy keys)
-  calibration.py    reading and checking of the calibration
-  video.py          video reading
-  dots.py           tank tracking with the dots (template matching)
-  surface.py        detection and filtering of the free-surface profile
+  calibration.py    calibration files (slosh JSON, MATLAB .mat), loading and checks
+  calibrate.py      the calibration itself: walls/dots from 4 points, rest state
+                    (no window: the points come in as data)
+  calibration_plot.py   check image of a calibration
+  calibration_picker.py temporary click window of `slosh calibrate`
+  video.py          video reading and decoders (OpenCV, or PyAV + own YUV -> RGB)
+  dots.py           tank tracking with the dots (template matching, blob detection)
+  surface.py        surface filters, detection and filtering of the profile
   physics.py        natural frequency, CM, amplitudes and phase lag
   stats.py          error bars and per-cycle peaks
   pipeline.py       processing of each video and writing of the outputs
@@ -480,6 +628,8 @@ src/slosh/
     home.py           Home page (scan.py: Qt-free folder logic)
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue, live.py the animation/traces
+    results.py        Results page (Matplotlib inside Qt, hover read-out);
+                      results_data.py: Qt-free loading, overlay curves and peaks
   matlab_compat.py  exact numerical equivalents of MATLAB functions
   analysis/         analyses on the .dat files, without video
 tests/              tests with synthetic images
@@ -494,7 +644,9 @@ convention of the ROIs and of the calibration only happens in `config.py` and
 
 ## Roadmap
 
-- Interactive calibration in Python (no more MATLAB dependency).
+- Calibration page in the interface (the calibration code is ready: `slosh calibrate`).
+- Filter and decoder choice in the interface; later, chosen automatically (machine learning)
+  from labelled frames.
 - Processing several frequencies in parallel.
 - Sub-pixel precision and temporal smoothing in the surface detection.
 - Duffing model fit to the response curves.

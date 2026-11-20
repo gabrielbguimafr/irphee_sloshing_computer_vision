@@ -39,10 +39,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..calibration import check_compatible, load_matlab_calibration
+from ..calibration import load_for_config
 from ..config import Config, load_config
 from ..filenames import find_series
 from ..pipeline import omega_nondim
+from ..surface import describe_mode
+from ..video import decoder_info
 from .jobs import JobQueue
 from .live import FrameView, TracePlot
 from .worker import ProcessingWorker
@@ -129,6 +131,8 @@ def _hms(s: float) -> str:
 class ProcessingPage(QWidget):
     running_changed = Signal(bool)
     message = Signal(str)            # text for the status bar
+    results_saved = Signal(object, str, str)   # output folder, config name, frequency
+    show_results_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -365,6 +369,10 @@ class ProcessingPage(QWidget):
         self.stop_button.setToolTip("Interrupt the current video (nothing is saved for it). "
                                     "Videos already finished keep their results.")
         self.stop_button.clicked.connect(self.stop)
+        self.results_button = QPushButton("Show results")
+        self.results_button.setToolTip("Open the Results page (it is updated after every finished video)")
+        self.results_button.clicked.connect(self.show_results_requested.emit)
+        self.results_button.setEnabled(False)
 
         sep = QFrame()
         sep.setFrameShape(QFrame.VLine)
@@ -377,6 +385,7 @@ class ProcessingPage(QWidget):
         h.addWidget(QLabel("Frames per video:"))
         h.addWidget(self.max_frames)
         h.addStretch(1)
+        h.addWidget(self.results_button)
         h.addWidget(self.start_button)
         h.addWidget(self.pause_button)
         h.addWidget(self.step_button)
@@ -531,8 +540,10 @@ class ProcessingPage(QWidget):
         cal_ok, cal_tip = self._check_calibration(cfg)
         self.config_info.addWidget(self._chip("Calibration OK" if cal_ok else "Calibration problem",
                                               "ok" if cal_ok else "warn", cal_tip))
-        self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · depth {cfg.water_depth_mm:g} mm · "
-                                              f"errors: {cfg.error_type}", ""))
+        self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · decoder {cfg.decoder} · "
+                                              f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type}", "",
+                                              f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
+                                              f"Video decoder: {decoder_info(cfg.decoder)}"))
         out = QPushButton(f"Output: {cfg.output_data.name}")
         out.setObjectName("linkButton")
         out.setCursor(Qt.PointingHandCursor)
@@ -546,16 +557,12 @@ class ProcessingPage(QWidget):
 
     @staticmethod
     def _check_calibration(cfg: Config) -> tuple[bool, str]:
-        for p in (cfg.decay_calibration, cfg.wall_offsets):
-            if not p.is_file():
-                return False, f"File not found: {p}"
+        notes: list[str] = []
         try:
-            cal = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
-            r0 = cfg.roi_dots
-            check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.dot_enhance)
+            cal = load_for_config(cfg, log=notes.append)
         except Exception as e:  # noqa: BLE001
             return False, str(e)
-        return True, f"{cfg.decay_calibration}\n{cfg.wall_offsets}\npx_to_mm = {cal.px_to_mm:.6f}"
+        return True, "\n".join([cal.source.replace(" + ", "\n"), f"px_to_mm = {cal.px_to_mm:.6f}", *notes])
 
     # ================================================================ queue
     def _fill_tree(self):
@@ -783,6 +790,9 @@ class ProcessingPage(QWidget):
         if state == "done":
             self.info["last"].setText(f"{j.freq}:  {msg}")
             self.log(f"  {j.freq} done — {msg}")
+            self.results_button.setEnabled(True)
+            if self.cfg is not None:
+                self.results_saved.emit(self.cfg.output_data, self.cfg.name, j.freq)
         elif state == "failed":
             self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
         self._job_info = {}

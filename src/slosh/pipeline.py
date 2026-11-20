@@ -23,7 +23,7 @@ from .physics import (
 )
 from .stats import error_bar, peaks_per_cycle
 from .surface import SurfaceParams, detect_surface, postprocess_profile
-from .video import VideoSource
+from .video import Region, VideoSource
 
 
 def omega_nondim(freq: str) -> float:
@@ -105,13 +105,14 @@ def analyze_video(
     px = cal.px_to_mm
     rest_depth_px = cfg.water_depth_mm / px
 
-    vs = VideoSource(run.video)
+    vs = VideoSource(run.video, cfg.decoder, Region.union(roi, cfg.roi_dots))
     fps, nF = vs.fps, vs.n_frames
     fs = max(1, round_half_away(run.t_start * fps))
     fe = min(nF, round_half_away(run.t_end * fps))
     if max_frames:
         fe = min(fe, fs + max_frames - 1)
     log(f"Video {run.freq}: frames {fs}–{fe}  ({run.t_start:.1f}s–{run.t_end:.1f}s)")
+    log(f"  decoder: {vs.describe()} · filter: {cfg.filter_mode}")
 
     # fixed grid of the η profile in the tank frame of reference
     width_px = cal.offset_r - cal.offset_l
@@ -131,7 +132,7 @@ def analyze_video(
         prev_anchor if prev_anchor is not None else cal.rest,
         n_anchor, log=log,
     )
-    sp = SurfaceParams(mode=cfg.filter_mode, search_window=cfg.search_window)
+    sp = SurfaceParams.from_config(cfg)
     x_dots0 = cfg.roi_dots.x0
 
     prev_center = cal.rest_center_x

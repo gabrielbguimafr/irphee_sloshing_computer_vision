@@ -8,9 +8,19 @@ name = "064_4000"
 video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0905...
 output_data = "../../0_64_por_cento/4000/dados_python"
 output_figures = "../../0_64_por_cento/4000/imagens_python"
-# For now the calibrations made in MATLAB are reused:
+# `slosh calibrate` writes <output_data>/calibration.json (or set: calibration = "...").
+# Until it exists, the older MATLAB calibration below is used:
 decay_calibration = "../../0_64_por_cento/4000/dados_brutos/calibracao_decaimento.mat"
 wall_offsets = "../../0_64_por_cento/4000/dados_brutos/offsets_paredes.mat"
+
+[calibration]          # how `slosh calibrate` works (= calibrar_paredes.m + calibrar_por_decaimento.m)
+wall_video = "0900"    # video where the walls and dots are clicked ("" = first run)
+wall_frame = 5         # frame with the tank at rest
+decay_video = "1000d"  # free-decay video ("" = the only *_<f>d video next to the runs)
+rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
+rest_frames = 180
+px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
+# dots_distance_mm = 300.0     # real distance between the dots (mm): the scale is then measured
 
 [tank]
 width_mm = 500
@@ -29,7 +39,11 @@ x_min = 380
 x_max = 1580
 
 [detection]
-filter_mode = "V_drop"     # V_drop | S_rise | RG_rise | M_rise | M_zero_cross
+filter_mode = "V_drop"     # <channel>_drop | <channel>_rise | M_zero_cross (see the README)
+#   channels: V S RG M (V12), L, R G B, Lab_L Lab_a Lab_b, color
+# threshold = -0.001       # gradient threshold (default: the filter's own)
+# liquid_rgb = [255, 199, 0]    # filter color_rise: colours printed by `slosh calibrate`
+# air_rgb = [255, 250, 183]
 search_window = 200
 y_max_search = 808
 wall_margin_px = 2
@@ -43,7 +57,8 @@ dot_enhance_method = "tophat"   # "tophat" | "channel"
 # "0950" = [400, 1560]
 
 [reading]
-mode = "seek"   # "seek" (jump straight to t_start) | "sequential" (strict parity with MATLAB)
+mode = "seek"      # "seek" (jump straight to t_start) | "sequential" (strict parity with MATLAB)
+decoder = "auto"   # "auto" (colour matrix of the file = MATLAB) | "opencv" (BT.601 always) | "bt709" | "bt601"
 
 [output]
 save_eta = true
