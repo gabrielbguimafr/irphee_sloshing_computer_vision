@@ -1,4 +1,4 @@
-"""Página inicial: abrir a pasta de um ensaio e ver o que há nela."""
+"""Home page: open an experiment folder and see what is inside."""
 
 from __future__ import annotations
 
@@ -27,419 +27,423 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .preview import PainelPrevia
-from .scan import CATEGORIAS, Entrada, Resumo, listar, resumir, tamanho_legivel
+from .preview import PreviewPanel
+from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
-PAPEL_ENTRADA = Qt.UserRole        # objeto Entrada (coluna 0)
-PAPEL_ORDEM = Qt.UserRole + 1      # valor bruto para ordenar
-MAX_RECENTES = 8
-COLUNAS = ["Nome", "Tipo", "Ω", "Tamanho", "Modificado"]
+ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
+ROLE_SORT = Qt.UserRole + 1     # raw value used for sorting
+MAX_RECENT = 8
+COLUMNS = ["Name", "Type", "Ω", "Size", "Modified"]
 
 
-def _configuracoes() -> QSettings:
+def _settings() -> QSettings:
     return QSettings("slosh", "slosh-gui")
 
 
-def pastas_recentes() -> list[str]:
-    v = _configuracoes().value("recentes", [])
+def recent_folders() -> list[str]:
+    s = _settings()
+    v = s.value("recent_folders")
+    if v is None:
+        v = s.value("recentes", [])  # key used by earlier (Portuguese) versions
     v = [v] if isinstance(v, str) else list(v or [])
     return [p for p in v if Path(p).is_dir()]
 
 
-def _lembrar_pasta(p: Path) -> None:
-    lst = [str(p)] + [q for q in pastas_recentes() if Path(q) != p]
-    _configuracoes().setValue("recentes", lst[:MAX_RECENTES])
+def _remember_folder(p: Path) -> None:
+    lst = [str(p)] + [q for q in recent_folders() if Path(q) != p]
+    _settings().setValue("recent_folders", lst[:MAX_RECENT])
 
 
 # =========================================================================
-class _Filtro(QSortFilterProxyModel):
-    """Filtra por categoria e texto; pastas sempre antes dos arquivos."""
+class _Filter(QSortFilterProxyModel):
+    """Filters by category and text; folders always come before files."""
 
     def __init__(self):
         super().__init__()
-        self.categoria = ""   # "" = todas
-        self.busca = ""
-        self.setSortRole(PAPEL_ORDEM)
+        self.category = ""   # "" = all
+        self.search = ""
+        self.setSortRole(ROLE_SORT)
 
-    def definir(self, categoria: str, busca: str):
-        # Qt >= 6.10 marca invalidateFilter() como obsoleto; usa a API nova se existir
-        novo = hasattr(self, "beginFilterChange")
-        if novo:
+    def set_filter(self, category: str, search: str):
+        # Qt >= 6.10 deprecates invalidateFilter(); use the new API when available
+        new_api = hasattr(self, "beginFilterChange")
+        if new_api:
             self.beginFilterChange()
-        self.categoria, self.busca = categoria, busca
-        if novo:
+        self.category, self.search = category, search
+        if new_api:
             self.endFilterChange()
         else:
             self.invalidateFilter()
 
-    def _ent(self, linha, pai) -> Entrada:
-        return self.sourceModel().index(linha, 0, pai).data(PAPEL_ENTRADA)
+    def _entry(self, row, parent) -> Entry:
+        return self.sourceModel().index(row, 0, parent).data(ROLE_ENTRY)
 
-    def filterAcceptsRow(self, linha, pai):  # noqa: N802 (API Qt)
-        e = self._ent(linha, pai)
-        if self.categoria and e.categoria != self.categoria:
+    def filterAcceptsRow(self, row, parent):  # noqa: N802 (Qt API)
+        e = self._entry(row, parent)
+        if self.category and e.category != self.category:
             return False
-        return not self.busca or self.busca in e.nome.lower()
+        return not self.search or self.search in e.name.lower()
 
     def lessThan(self, a, b):  # noqa: N802
-        ea, eb = a.siblingAtColumn(0).data(PAPEL_ENTRADA), b.siblingAtColumn(0).data(PAPEL_ENTRADA)
-        if ea.eh_pasta != eb.eh_pasta:
-            # pastas primeiro em qualquer sentido de ordenação
-            return ea.eh_pasta if self.sortOrder() == Qt.AscendingOrder else eb.eh_pasta
-        va, vb = a.data(PAPEL_ORDEM), b.data(PAPEL_ORDEM)
+        ea, eb = a.siblingAtColumn(0).data(ROLE_ENTRY), b.siblingAtColumn(0).data(ROLE_ENTRY)
+        if ea.is_folder != eb.is_folder:
+            # folders first whatever the sort order
+            return ea.is_folder if self.sortOrder() == Qt.AscendingOrder else eb.is_folder
+        va, vb = a.data(ROLE_SORT), b.data(ROLE_SORT)
         if va is None or vb is None:
             return (va is None) < (vb is None)
         return va < vb
 
 
 # =========================================================================
-class PaginaInicial(QWidget):
-    pasta_mudou = Signal(object)        # Path atual (ou None)
-    mensagem = Signal(str)              # texto para a barra de status
+class HomePage(QWidget):
+    folder_changed = Signal(object)     # current Path (or None)
+    message = Signal(str)               # text for the status bar
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.raiz: Path | None = None
-        self.atual: Path | None = None
-        self._itens: list[Entrada] = []
-        self._icones = QFileIconProvider()
+        self.root: Path | None = None
+        self.current: Path | None = None
+        self._items: list[Entry] = []
+        self._icons = QFileIconProvider()
 
-        self._vigia = QFileSystemWatcher(self)
-        self._vigia.directoryChanged.connect(lambda _p: self._timer_atualizar.start())
-        self._timer_atualizar = QTimer(self)   # agrupa várias mudanças seguidas na pasta
-        self._timer_atualizar.setSingleShot(True)
-        self._timer_atualizar.setInterval(400)
-        self._timer_atualizar.timeout.connect(self.atualizar)
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.directoryChanged.connect(lambda _p: self._refresh_timer.start())
+        self._refresh_timer = QTimer(self)   # groups several quick changes in the folder
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(400)
+        self._refresh_timer.timeout.connect(self.refresh)
 
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._montar_boas_vindas())
-        self.stack.addWidget(self._montar_navegador())
+        self.stack.addWidget(self._build_welcome())
+        self.stack.addWidget(self._build_browser())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack)
 
-        QShortcut(QKeySequence(Qt.Key_Backspace), self.tabela, activated=self.subir)
+        QShortcut(QKeySequence(Qt.Key_Backspace), self.table, activated=self.go_up)
 
-    # ------------------------------------------------------------------ montagem
-    def _montar_boas_vindas(self) -> QWidget:
+    # ------------------------------------------------------------------ layout
+    def _build_welcome(self) -> QWidget:
         w = QWidget()
-        cart = QWidget()
-        cart.setObjectName("cartao")
-        cart.setMaximumWidth(620)
-        c = QVBoxLayout(cart)
+        card = QWidget()
+        card.setObjectName("card")
+        card.setMaximumWidth(620)
+        c = QVBoxLayout(card)
         c.setSpacing(12)
         t = QLabel("slosh")
-        t.setObjectName("tituloGrande")
-        s = QLabel("Análise de sloshing por visão computacional.\n"
-                   "Abra a pasta de um ensaio para ver os vídeos, a calibração e os resultados.")
-        s.setObjectName("textoSuave")
+        t.setObjectName("bigTitle")
+        s = QLabel("Liquid sloshing analysis with computer vision.\n"
+                   "Open an experiment folder to see its videos, calibration and results.")
+        s.setObjectName("mutedText")
         s.setWordWrap(True)
-        bt = QPushButton("Abrir pasta…")
-        bt.setObjectName("primario")
+        bt = QPushButton("Open folder…")
+        bt.setObjectName("primary")
         bt.setCursor(Qt.PointingHandCursor)
-        bt.clicked.connect(self.escolher_pasta)
-        self.rot_recentes = QLabel("Pastas recentes")
-        self.rot_recentes.setObjectName("secao")
-        self.lista_recentes = QListWidget()
-        self.lista_recentes.setObjectName("recentes")
-        self.lista_recentes.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.lista_recentes.setTextElideMode(Qt.ElideMiddle)   # C:\Users\…\1465
-        self.lista_recentes.itemActivated.connect(lambda it: self.abrir_pasta(it.data(Qt.UserRole)))
+        bt.clicked.connect(self.choose_folder)
+        self.recent_label = QLabel("Recent folders")
+        self.recent_label.setObjectName("section")
+        self.recent_list = QListWidget()
+        self.recent_list.setObjectName("recentList")
+        self.recent_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.recent_list.setTextElideMode(Qt.ElideMiddle)   # C:\Users\…\1465
+        self.recent_list.itemActivated.connect(lambda it: self.open_folder(it.data(Qt.UserRole)))
         c.addWidget(t)
         c.addWidget(s)
         c.addSpacing(6)
         c.addWidget(bt, 0, Qt.AlignLeft)
         c.addSpacing(10)
-        c.addWidget(self.rot_recentes)
-        c.addWidget(self.lista_recentes)
+        c.addWidget(self.recent_label)
+        c.addWidget(self.recent_list)
 
         lay = QVBoxLayout(w)
         lay.addStretch(1)
         h = QHBoxLayout()
         h.addStretch(1)
-        h.addWidget(cart, 3)
+        h.addWidget(card, 3)
         h.addStretch(1)
         lay.addLayout(h, 4)
         lay.addStretch(1)
-        self._preencher_recentes()
+        self._fill_recent()
         return w
 
-    def _montar_navegador(self) -> QWidget:
+    def _build_browser(self) -> QWidget:
         w = QWidget()
         st = self.style()
 
-        # barra de caminho
-        self.bt_subir = QPushButton(st.standardIcon(QStyle.SP_FileDialogToParent), "")
-        self.bt_subir.setToolTip("Pasta acima (Backspace)")
-        self.bt_subir.clicked.connect(self.subir)
-        self.bt_atualizar = QPushButton(st.standardIcon(QStyle.SP_BrowserReload), "")
-        self.bt_atualizar.setToolTip("Atualizar (F5)")
-        self.bt_atualizar.clicked.connect(self.atualizar)
-        self.rot_caminho = QLabel()
-        self.rot_caminho.setObjectName("caminho")
-        self.rot_caminho.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.bt_explorador = QPushButton("Abrir no explorador")
-        self.bt_explorador.clicked.connect(
-            lambda: self.atual and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.atual))))
-        bt_outra = QPushButton("Abrir outra pasta…")
-        bt_outra.clicked.connect(self.escolher_pasta)
-        barra = QHBoxLayout()
-        barra.addWidget(self.bt_subir)
-        barra.addWidget(self.bt_atualizar)
-        barra.addWidget(self.rot_caminho, 1)
-        barra.addWidget(self.bt_explorador)
-        barra.addWidget(bt_outra)
+        # path bar
+        self.up_button = QPushButton(st.standardIcon(QStyle.SP_FileDialogToParent), "")
+        self.up_button.setToolTip("Parent folder (Backspace)")
+        self.up_button.clicked.connect(self.go_up)
+        self.refresh_button = QPushButton(st.standardIcon(QStyle.SP_BrowserReload), "")
+        self.refresh_button.setToolTip("Refresh (F5)")
+        self.refresh_button.clicked.connect(self.refresh)
+        self.path_label = QLabel()
+        self.path_label.setObjectName("pathLabel")
+        self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.explorer_button = QPushButton("Show in file explorer")
+        self.explorer_button.clicked.connect(
+            lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
+        other = QPushButton("Open another folder…")
+        other.clicked.connect(self.choose_folder)
+        bar = QHBoxLayout()
+        bar.addWidget(self.up_button)
+        bar.addWidget(self.refresh_button)
+        bar.addWidget(self.path_label, 1)
+        bar.addWidget(self.explorer_button)
+        bar.addWidget(other)
 
-        # resumo do ensaio
-        self.caixa_resumo = QHBoxLayout()
-        self.caixa_resumo.setSpacing(8)
-        resumo = QWidget()
-        resumo.setLayout(self.caixa_resumo)
+        # experiment summary
+        self.summary_box = QHBoxLayout()
+        self.summary_box.setSpacing(8)
+        summary = QWidget()
+        summary.setLayout(self.summary_box)
 
-        # filtros
-        self.cb_categoria = QComboBox()
-        self.cb_categoria.addItem("Todos os tipos", "")
-        for c in CATEGORIAS:
-            self.cb_categoria.addItem(c, c)
-        self.cb_categoria.currentIndexChanged.connect(self._aplicar_filtro)
-        self.ed_busca = QLineEdit()
-        self.ed_busca.setPlaceholderText("Buscar pelo nome…")
-        self.ed_busca.setClearButtonEnabled(True)
-        self.ed_busca.textChanged.connect(self._aplicar_filtro)
-        self.rot_contagem = QLabel()
-        self.rot_contagem.setObjectName("textoSuave")
-        filtros = QHBoxLayout()
-        filtros.addWidget(QLabel("Mostrar:"))
-        filtros.addWidget(self.cb_categoria)
-        filtros.addWidget(self.ed_busca, 1)
-        filtros.addWidget(self.rot_contagem)
+        # filters
+        self.category_box = QComboBox()
+        self.category_box.addItem("All types", "")
+        for c in CATEGORIES:
+            self.category_box.addItem(c, c)
+        self.category_box.currentIndexChanged.connect(self._apply_filter)
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Search by name…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.textChanged.connect(self._apply_filter)
+        self.count_label = QLabel()
+        self.count_label.setObjectName("mutedText")
+        filters = QHBoxLayout()
+        filters.addWidget(QLabel("Show:"))
+        filters.addWidget(self.category_box)
+        filters.addWidget(self.search_edit, 1)
+        filters.addWidget(self.count_label)
 
-        # tabela + prévia
-        self.modelo = QStandardItemModel(0, len(COLUNAS))
-        self.modelo.setHorizontalHeaderLabels(COLUNAS)
-        self.filtro = _Filtro()
-        self.filtro.setSourceModel(self.modelo)
-        self.tabela = QTableView()
-        self.tabela.setModel(self.filtro)
-        self.tabela.setSortingEnabled(True)
-        self.tabela.sortByColumn(0, Qt.AscendingOrder)
-        self.tabela.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tabela.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.tabela.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.tabela.setShowGrid(False)
-        self.tabela.setAlternatingRowColors(True)
-        self.tabela.verticalHeader().hide()
-        self.tabela.setWordWrap(False)
-        self.tabela.setTextElideMode(Qt.ElideMiddle)
-        cab = self.tabela.horizontalHeader()
-        cab.setSectionResizeMode(0, QHeaderView.Stretch)
-        cab.setSectionResizeMode(1, QHeaderView.Interactive)   # "Tipo": largura fixa, ajustável
-        cab.resizeSection(1, 190)
-        for i in range(2, len(COLUNAS)):
-            cab.setSectionResizeMode(i, QHeaderView.ResizeToContents)
-        cab.setMinimumSectionSize(48)
-        self.tabela.selectionModel().currentRowChanged.connect(self._selecionou)
-        # activated = duplo clique ou Enter: entra na pasta / abre o arquivo
-        self.tabela.activated.connect(lambda _i: self._ativar_atual())
+        # table + preview
+        self.model = QStandardItemModel(0, len(COLUMNS))
+        self.model.setHorizontalHeaderLabels(COLUMNS)
+        self.proxy = _Filter()
+        self.proxy.setSourceModel(self.model)
+        self.table = QTableView()
+        self.table.setModel(self.proxy)
+        self.table.setSortingEnabled(True)
+        self.table.sortByColumn(0, Qt.AscendingOrder)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().hide()
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideMiddle)
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(1, QHeaderView.Interactive)   # "Type": fixed, user-adjustable width
+        hdr.resizeSection(1, 190)
+        for i in range(2, len(COLUMNS)):
+            hdr.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+        hdr.setMinimumSectionSize(48)
+        self.table.selectionModel().currentRowChanged.connect(self._selected)
+        # activated = double click or Enter: open the folder / the file
+        self.table.activated.connect(lambda _i: self._activate_current())
 
-        self.previa = PainelPrevia()
-        div = QSplitter(Qt.Horizontal)
-        div.addWidget(self.tabela)
-        div.addWidget(self.previa)
-        div.setStretchFactor(0, 3)
-        div.setStretchFactor(1, 2)
-        div.setSizes([760, 440])
+        self.preview = PreviewPanel()
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self.table)
+        split.addWidget(self.preview)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([760, 440])
 
         lay = QVBoxLayout(w)
-        lay.addLayout(barra)
-        lay.addWidget(resumo)
-        lay.addLayout(filtros)
-        lay.addWidget(div, 1)
+        lay.addLayout(bar)
+        lay.addWidget(summary)
+        lay.addLayout(filters)
+        lay.addWidget(split, 1)
         return w
 
-    # ------------------------------------------------------------------ pastas
-    def escolher_pasta(self):
-        inicio = str(self.atual or (pastas_recentes() or [str(Path.home())])[0])
-        p = QFileDialog.getExistingDirectory(self, "Abrir pasta do ensaio", inicio)
+    # ------------------------------------------------------------------ folders
+    def choose_folder(self):
+        start = str(self.current or (recent_folders() or [str(Path.home())])[0])
+        p = QFileDialog.getExistingDirectory(self, "Open experiment folder", start)
         if p:
-            self.abrir_pasta(p)
+            self.open_folder(p)
 
-    def abrir_pasta(self, pasta):
-        pasta = Path(pasta)
-        if not pasta.is_dir():
-            self.mensagem.emit(f"Pasta não encontrada: {pasta}")
-            self._preencher_recentes()
+    def open_folder(self, folder):
+        folder = Path(folder)
+        if not folder.is_dir():
+            self.message.emit(f"Folder not found: {folder}")
+            self._fill_recent()
             return
-        self.raiz = pasta
-        _lembrar_pasta(pasta)
-        self._preencher_recentes()
-        self.navegar(pasta)
+        self.root = folder
+        _remember_folder(folder)
+        self._fill_recent()
+        self.navigate(folder)
         self.stack.setCurrentIndex(1)
 
-    def navegar(self, pasta: Path):
-        if self.atual is not None and str(self.atual) in self._vigia.directories():
-            self._vigia.removePath(str(self.atual))
-        self.atual = Path(pasta)
-        self._vigia.addPath(str(self.atual))
-        self.ed_busca.clear()
-        self.atualizar()
-        self.pasta_mudou.emit(self.atual)
+    def navigate(self, folder: Path):
+        if self.current is not None and str(self.current) in self._watcher.directories():
+            self._watcher.removePath(str(self.current))
+        self.current = Path(folder)
+        self._watcher.addPath(str(self.current))
+        self.search_edit.clear()
+        self.refresh()
+        self.folder_changed.emit(self.current)
 
-    def subir(self):
-        if self.atual is not None and self.atual.parent != self.atual:
-            anterior = self.atual.name
-            self.navegar(self.atual.parent)
-            self._selecionar_nome(anterior)
+    def go_up(self):
+        if self.current is not None and self.current.parent != self.current:
+            previous = self.current.name
+            self.navigate(self.current.parent)
+            self._select_name(previous)
 
-    def atualizar(self):
-        if self.atual is None:
+    def refresh(self):
+        if self.current is None:
             return
-        sel = self._entrada_atual()
-        nome_sel = sel.nome if sel else None
+        sel = self._current_entry()
+        sel_name = sel.name if sel else None
         try:
-            self._itens = listar(self.atual)
+            self._items = list_folder(self.current)
         except OSError as e:
-            self.mensagem.emit(f"Não foi possível ler a pasta: {e}")
-            self._itens = []
-        self._preencher_tabela()
-        self._preencher_resumo(resumir(self.atual, self._itens))
-        self.rot_caminho.setText(str(self.atual))
-        self.bt_subir.setEnabled(self.atual.parent != self.atual)
-        if nome_sel:
-            self._selecionar_nome(nome_sel)
+            self.message.emit(f"Could not read the folder: {e}")
+            self._items = []
+        self._fill_table()
+        self._fill_summary(summarize(self.current, self._items))
+        self.path_label.setText(str(self.current))
+        self.up_button.setEnabled(self.current.parent != self.current)
+        if sel_name:
+            self._select_name(sel_name)
         else:
-            self.previa.limpar()
+            self.preview.clear()
 
-    # ------------------------------------------------------------------ tabela
-    def _preencher_tabela(self):
-        self.tabela.setSortingEnabled(False)
-        self.modelo.removeRows(0, self.modelo.rowCount())
-        for e in self._itens:
-            nome = QStandardItem(self._icones.icon(QFileInfo(str(e.caminho))), e.nome)
-            nome.setData(e, PAPEL_ENTRADA)
-            nome.setData(e.nome.lower(), PAPEL_ORDEM)
-            nome.setToolTip(str(e.caminho))
-            tipo = QStandardItem(e.rotulo)
-            tipo.setData(e.rotulo, PAPEL_ORDEM)
+    # ------------------------------------------------------------------ table
+    def _fill_table(self):
+        self.table.setSortingEnabled(False)
+        self.model.removeRows(0, self.model.rowCount())
+        for e in self._items:
+            name = QStandardItem(self._icons.icon(QFileInfo(str(e.path))), e.name)
+            name.setData(e, ROLE_ENTRY)
+            name.setData(e.name.lower(), ROLE_SORT)
+            name.setToolTip(str(e.path))
+            kind = QStandardItem(e.label)
+            kind.setData(e.label, ROLE_SORT)
             if e.omega is not None:
                 om = QStandardItem(f"{e.omega:.3f}")
-                om.setData(e.omega, PAPEL_ORDEM)
-            elif e.tipo == "video_decaimento":
-                om = QStandardItem("decaimento")
-                om.setData(9.0, PAPEL_ORDEM)
+                om.setData(e.omega, ROLE_SORT)
+            elif e.kind == "video_decay":
+                om = QStandardItem("free decay")
+                om.setData(9.0, ROLE_SORT)
             else:
                 om = QStandardItem("")
-                om.setData(None, PAPEL_ORDEM)
-            tam = QStandardItem(tamanho_legivel(e.tamanho))
-            tam.setData(e.tamanho, PAPEL_ORDEM)
-            tam.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            mod = QStandardItem(datetime.fromtimestamp(e.modificado).strftime("%d/%m/%Y %H:%M") if e.modificado else "")
-            mod.setData(e.modificado, PAPEL_ORDEM)
-            self.modelo.appendRow([nome, tipo, om, tam, mod])
-        self.tabela.setSortingEnabled(True)
-        self._atualizar_contagem()
+                om.setData(None, ROLE_SORT)
+            size = QStandardItem(human_size(e.size))
+            size.setData(e.size, ROLE_SORT)
+            size.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            mod = QStandardItem(datetime.fromtimestamp(e.modified).strftime("%Y-%m-%d %H:%M") if e.modified else "")
+            mod.setData(e.modified, ROLE_SORT)
+            self.model.appendRow([name, kind, om, size, mod])
+        self.table.setSortingEnabled(True)
+        self._update_count()
 
-    def _aplicar_filtro(self):
-        self.filtro.definir(self.cb_categoria.currentData(), self.ed_busca.text().strip().lower())
-        self._atualizar_contagem()
+    def _apply_filter(self):
+        self.proxy.set_filter(self.category_box.currentData(), self.search_edit.text().strip().lower())
+        self._update_count()
 
-    def _atualizar_contagem(self):
-        n, total = self.filtro.rowCount(), self.modelo.rowCount()
-        self.rot_contagem.setText(f"{n} de {total} itens" if n != total else f"{total} itens")
+    def _update_count(self):
+        n, total = self.proxy.rowCount(), self.model.rowCount()
+        self.count_label.setText(f"{n} of {total} items" if n != total else f"{total} items")
 
-    def _entrada_atual(self) -> Entrada | None:
-        if not hasattr(self, "tabela"):
+    def _current_entry(self) -> Entry | None:
+        if not hasattr(self, "table"):
             return None
-        i = self.tabela.currentIndex()
-        return i.siblingAtColumn(0).data(PAPEL_ENTRADA) if i.isValid() else None
+        i = self.table.currentIndex()
+        return i.siblingAtColumn(0).data(ROLE_ENTRY) if i.isValid() else None
 
-    def _selecionar_nome(self, nome: str):
-        for r in range(self.filtro.rowCount()):
-            i = self.filtro.index(r, 0)
-            if i.data(PAPEL_ENTRADA).nome == nome:
-                self.tabela.setCurrentIndex(i)
-                self.tabela.scrollTo(i)
+    def _select_name(self, name: str):
+        for r in range(self.proxy.rowCount()):
+            i = self.proxy.index(r, 0)
+            if i.data(ROLE_ENTRY).name == name:
+                self.table.setCurrentIndex(i)
+                self.table.scrollTo(i)
                 return
 
-    def _selecionou(self, atual, _anterior):
-        e = atual.siblingAtColumn(0).data(PAPEL_ENTRADA) if atual.isValid() else None
+    def _selected(self, current, _previous):
+        e = current.siblingAtColumn(0).data(ROLE_ENTRY) if current.isValid() else None
         if e is None:
-            self.previa.limpar()
+            self.preview.clear()
         else:
-            self.previa.mostrar(e)
+            self.preview.show_entry(e)
 
-    def _ativar_atual(self):
-        e = self._entrada_atual()
+    def _activate_current(self):
+        e = self._current_entry()
         if e is None:
             return
-        if e.eh_pasta:
-            self.navegar(e.caminho)
+        if e.is_folder:
+            self.navigate(e.path)
         else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(e.caminho)))
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(e.path)))
 
-    # ------------------------------------------------------------------ resumo
-    def _chip(self, texto: str, estado: str = "", dica: str = "") -> QLabel:
-        c = QLabel(texto)
+    # ------------------------------------------------------------------ summary
+    def _chip(self, text: str, state: str = "", tip: str = "") -> QLabel:
+        c = QLabel(text)
         c.setObjectName("chip")
-        c.setProperty("estado", estado)
-        if dica:
-            c.setToolTip(dica)
+        c.setProperty("state", state)
+        if tip:
+            c.setToolTip(tip)
         return c
 
-    def _preencher_resumo(self, r: Resumo):
-        while self.caixa_resumo.count():
-            it = self.caixa_resumo.takeAt(0)
+    def _fill_summary(self, s: FolderSummary):
+        while self.summary_box.count():
+            it = self.summary_box.takeAt(0)
             if it.widget():
-                it.widget().hide()          # some já; o deleteLater só roda no próximo ciclo
+                it.widget().hide()          # hidden now; deleteLater only runs on the next cycle
                 it.widget().deleteLater()
 
-        nv = len(r.videos_freq)
+        nv = len(s.videos_freq)
         if nv:
-            om = r.omegas
-            self.caixa_resumo.addWidget(self._chip(
-                f"{nv} vídeo{'s' if nv > 1 else ''} de frequência · Ω {om[0]:.3f}–{om[-1]:.3f}", "ok",
-                "\n".join(f"{v.nome}  (Ω = {v.omega:.3f})" for v in r.videos_freq)))
+            om = s.omegas
+            self.summary_box.addWidget(self._chip(
+                f"{nv} frequency video{'s' if nv > 1 else ''} · Ω {om[0]:.3f}–{om[-1]:.3f}", "ok",
+                "\n".join(f"{v.name}  (Ω = {v.omega:.3f})" for v in s.videos_freq)))
         else:
-            self.caixa_resumo.addWidget(self._chip("Nenhum vídeo de frequência nesta pasta"))
+            self.summary_box.addWidget(self._chip("No frequency videos in this folder"))
 
-        if r.videos_decaimento:
-            self.caixa_resumo.addWidget(self._chip(
-                f"Decaimento: {r.videos_decaimento[0].nome}", "ok",
-                "Vídeo com o motor desligado, usado na calibração do repouso."))
+        if s.videos_decay:
+            self.summary_box.addWidget(self._chip(
+                f"Free decay: {s.videos_decay[0].name}", "ok",
+                "Video with the motor switched off, used by the rest calibration."))
         elif nv:
-            self.caixa_resumo.addWidget(self._chip(
-                "Sem vídeo de decaimento", "aviso",
-                "Esperado: <prefixo>_<freq>d.mp4 (motor desligado no fim), usado na calibração."))
+            self.summary_box.addWidget(self._chip(
+                "No free-decay video", "warn",
+                "Expected: <prefix>_<freq>d.mp4 (motor off at the end), used by the calibration."))
 
-        if r.calibracao_completa:
-            onde = {p.parent.name for p in r.calibracao.values()}
-            self.caixa_resumo.addWidget(self._chip(
-                "Calibração encontrada" + (f" em {', '.join(sorted(onde))}" if onde != {r.pasta.name} else ""),
-                "ok", "\n".join(str(p) for p in r.calibracao.values())))
-        elif r.calibracao:
-            falta = [n for n in ("calibracao_decaimento.mat", "offsets_paredes.mat") if n not in r.calibracao]
-            self.caixa_resumo.addWidget(self._chip(f"Calibração incompleta: falta {', '.join(falta)}", "aviso"))
+        if s.calibration_complete:
+            where = {p.parent.name for p in s.calibration.values()}
+            self.summary_box.addWidget(self._chip(
+                "Calibration found" + (f" in {', '.join(sorted(where))}" if where != {s.folder.name} else ""),
+                "ok", "\n".join(str(p) for p in s.calibration.values())))
+        elif s.calibration:
+            missing = [n for n in CALIBRATION_FILES if n not in s.calibration]
+            self.summary_box.addWidget(self._chip(f"Incomplete calibration: missing {', '.join(missing)}", "warn"))
         elif nv:
-            self.caixa_resumo.addWidget(self._chip(
-                "Sem calibração", "aviso", "Procurado nesta pasta e nas subpastas diretas."))
+            self.summary_box.addWidget(self._chip(
+                "No calibration", "warn", "Searched in this folder and in its direct sub-folders."))
 
-        if r.pastas_resultado:
-            nomes = [p.name if p != r.pasta else "esta pasta" for p in r.pastas_resultado]
-            self.caixa_resumo.addWidget(self._chip(
-                f"Resultados em: {', '.join(nomes)}", "", "\n".join(str(p) for p in r.pastas_resultado)))
-        if r.configs:
-            self.caixa_resumo.addWidget(self._chip(
-                f"{len(r.configs)} configuração(ões) .toml", "", "\n".join(p.name for p in r.configs)))
-        self.caixa_resumo.addStretch(1)
+        if s.result_folders:
+            names = [p.name if p != s.folder else "this folder" for p in s.result_folders]
+            self.summary_box.addWidget(self._chip(
+                f"Results in: {', '.join(names)}", "", "\n".join(str(p) for p in s.result_folders)))
+        if s.configs:
+            self.summary_box.addWidget(self._chip(
+                f"{len(s.configs)} .toml config{'s' if len(s.configs) > 1 else ''}", "",
+                "\n".join(p.name for p in s.configs)))
+        self.summary_box.addStretch(1)
 
-    # ------------------------------------------------------------------ recentes
-    def _preencher_recentes(self):
-        self.lista_recentes.clear()
-        rec = pastas_recentes()
+    # ------------------------------------------------------------------ recent
+    def _fill_recent(self):
+        self.recent_list.clear()
+        rec = recent_folders()
         for p in rec:
-            it = QListWidgetItem(self._icones.icon(QFileIconProvider.IconType.Folder), f"{Path(p).name}    —    {p}")
+            it = QListWidgetItem(self._icons.icon(QFileIconProvider.IconType.Folder), f"{Path(p).name}    —    {p}")
             it.setData(Qt.UserRole, p)
             it.setToolTip(p)
-            self.lista_recentes.addItem(it)
-        self.rot_recentes.setVisible(bool(rec))
-        self.lista_recentes.setVisible(bool(rec))
+            self.recent_list.addItem(it)
+        self.recent_label.setVisible(bool(rec))
+        self.recent_list.setVisible(bool(rec))

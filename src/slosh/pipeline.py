@@ -1,4 +1,4 @@
-"""Processamento de um vídeo e de uma bateria de vídeos (BLOCOS 4 a 6 do V12)."""
+"""Processing of one video and of a series of videos (BLOCKS 4 to 6 of V12)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import numpy as np
 from .calibration import Calibration
 from .config import Config, Run
 from .dots import DotTracker, enhance_dot
+from .filenames import find_response, response_name, series_name
 from .matlab_compat import round_half_away, save_ascii
 from .physics import (
     clean_crest_series,
@@ -20,13 +21,13 @@ from .physics import (
     phase_segment_deviations,
     semi_amplitude_samples,
 )
-from .stats import erro_media, picos_por_ciclo
+from .stats import error_bar, peaks_per_cycle
 from .surface import SurfaceParams, detect_surface, postprocess_profile
 from .video import VideoSource
 
 
-def omega_adim(freq: str) -> float:
-    """'0960' -> 0.960. Igual ao str2double do MATLAB: sufixos ('1000d') viram NaN."""
+def omega_nondim(freq: str) -> float:
+    """'0960' -> 0.960. Same as MATLAB str2double: suffixed codes ('1000d') give NaN."""
     try:
         return float(freq) / 1000
     except ValueError:
@@ -34,7 +35,7 @@ def omega_adim(freq: str) -> float:
 
 
 def omega_axis(freq: str) -> float:
-    """Eixo Ω dos gráficos/arquivos agregados (remove sufixos, como o regexprep do V12)."""
+    """Ω axis of plots/response files (suffixes removed, like the V12 regexprep)."""
     return float(re.sub(r"[^\d.]", "", freq)) / 1000
 
 
@@ -43,37 +44,37 @@ class VideoResult:
     freq: str
     fps: float
     n_frames: int
-    frame_ini: int
-    frame_fim: int
-    tempo: np.ndarray
-    cm_x: np.ndarray            # deslocamento_cm_corrigido (mm)
-    cm_y: np.ndarray            # deslocamento_cm_y_corrigido (mm)
-    tanque_mm: np.ndarray       # posicao_tanque_mm_zero
+    frame_start: int
+    frame_end: int
+    time: np.ndarray
+    cm_x: np.ndarray                 # horizontal CM, DC removed (mm)
+    cm_y: np.ndarray                 # vertical CM, DC removed (mm)
+    tank_mm: np.ndarray              # tank position, zero mean (mm)
     amp_left: np.ndarray
     amp_right: np.ndarray
-    crest_pct: np.ndarray
-    trough_pct: np.ndarray
-    eta: np.ndarray             # (N_x, n_frames_janela) em mm
+    crest_series_pct: np.ndarray     # crest per frame (% of tank width)
+    trough_series_pct: np.ndarray    # trough per frame (% of tank width, negative)
+    eta: np.ndarray                  # (N_x, n_window_frames) in mm
     xi_mm: np.ndarray
-    fase_graus: float = np.nan
+    phase_deg: float = np.nan
     x_hat_pct: float = np.nan
     y_hat_pct: float = np.nan
-    crista_mm: float = np.nan
-    vale_mm: float = np.nan
-    crista_pct: float = np.nan
-    vale_pct: float = np.nan
-    altura_mm: float = np.nan
-    altura_pct: float = np.nan
-    media_desl_cm: float = np.nan
-    media_desl_cm_y: float = np.nan
-    # barras de erro (mesma unidade da grandeza; ver Config.tipo_erro)
-    erro_fase_graus: float = np.nan
-    erro_x_hat_pct: float = np.nan
-    erro_y_hat_pct: float = np.nan
-    erro_crista_pct: float = np.nan
-    erro_vale_pct: float = np.nan
-    n_segmentos_fase: int = 0
-    n_ciclos_crista: int = 0
+    crest_mm: float = np.nan
+    trough_mm: float = np.nan        # negative (below rest), V12 convention
+    crest_pct: float = np.nan
+    trough_pct: float = np.nan       # positive (depth)
+    wave_height_mm: float = np.nan
+    wave_height_pct: float = np.nan
+    mean_abs_cm_x_mm: float = np.nan
+    mean_abs_cm_y_mm: float = np.nan
+    # error bars (same unit as the quantity; see Config.error_type)
+    err_phase_deg: float = np.nan
+    err_x_hat_pct: float = np.nan
+    err_y_hat_pct: float = np.nan
+    err_crest_pct: float = np.nan
+    err_trough_pct: float = np.nan
+    n_phase_segments: int = 0
+    n_crest_cycles: int = 0
     timings: dict = field(default_factory=dict)
     prev_anchor: tuple = ()
 
@@ -86,260 +87,319 @@ def analyze_video(
     max_frames: int | None = None,
     log=print,
     viewer=None,
+    progress=None,
 ) -> VideoResult:
-    """Processa um vídeo. ``viewer`` (opcional, ``slosh.viewer.FrameViewer``)
-    mostra a detecção frame a frame, como o MOSTRAR_FRAMES do V12."""
-    f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
+    """Processes one video. ``viewer`` (optional, ``slosh.viewer.FrameViewer``)
+    shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
+
+    ``progress`` (optional) is called after every frame as
+    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm)`` with the
+    raw CM of that frame (before the DC removal). An exception raised by it
+    stops the processing of the video and is passed on to the caller (the
+    interface uses this for its Stop button); the video file is closed anyway.
+    """
+    f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
     roi = cfg.roi_for(run.freq)
     w = roi.w
     ymb = min(cfg.y_max_for(run.freq), roi.h)
     px = cal.px_to_mm
-    h_est_px = cfg.h_agua_mm / px
+    rest_depth_px = cfg.water_depth_mm / px
 
     vs = VideoSource(run.video)
     fps, nF = vs.fps, vs.n_frames
-    fi = max(1, round_half_away(run.t_inicio * fps))
-    ff = min(nF, round_half_away(run.t_final * fps))
+    fs = max(1, round_half_away(run.t_start * fps))
+    fe = min(nF, round_half_away(run.t_end * fps))
     if max_frames:
-        ff = min(ff, fi + max_frames - 1)
-    log(f"Vídeo {run.freq}: frames {fi}–{ff}  ({run.t_inicio:.1f}s–{run.t_final:.1f}s)")
+        fe = min(fe, fs + max_frames - 1)
+    log(f"Video {run.freq}: frames {fs}–{fe}  ({run.t_start:.1f}s–{run.t_end:.1f}s)")
 
-    # grid fixo do perfil η no referencial do tanque
-    largura = cal.offset_r - cal.offset_l
-    N = round_half_away(largura) + 1
+    # fixed grid of the η profile in the tank frame of reference
+    width_px = cal.offset_r - cal.offset_l
+    N = round_half_away(width_px) + 1
     frac = np.linspace(0, 1, N)
-    xi_mm = np.linspace(0, cfg.w_tanque_mm, N)
-    eta = np.full((N, ff - fi + 1), np.nan)
+    xi_mm = np.linspace(0, cfg.tank_width_mm, N)
+    eta = np.full((N, fe - fs + 1), np.nan)
 
     nan = lambda: np.full(nF, np.nan)  # noqa: E731
     cm_x, cm_y, amp_l, amp_r = nan(), nan(), nan(), nan()
-    pos_tanque, pos_global, crest, trough = nan(), nan(), nan(), nan()
+    tank_pos, global_pos, crest, trough = nan(), nan(), nan(), nan()
 
-    f_exc = omega_adim(run.freq) * f1_hz
+    f_exc = omega_nondim(run.freq) * f1_hz
     n_anchor = max(30, round_half_away(3 * fps / f_exc)) if f_exc > 0 else round_half_away(3 * fps)
     tracker = DotTracker(
         cal.tpl_l, cal.tpl_r, cal.rest,
         prev_anchor if prev_anchor is not None else cal.rest,
         n_anchor, log=log,
     )
-    sp = SurfaceParams(mode=cfg.modo_filtro, janela_busca=cfg.janela_busca)
+    sp = SurfaceParams(mode=cfg.filter_mode, search_window=cfg.search_window)
     x_dots0 = cfg.roi_dots.x0
 
-    pos_ant = cal.centro_global
-    perfil_ant = np.full(w, np.nan)
+    prev_center = cal.rest_center_x
+    prev_profile = np.full(w, np.nan)
     first_shift = False
     t_read = t_dots = t_surf = t_post = t_vis = 0.0
     if viewer is not None:
-        viewer.novo_video()
+        viewer.new_video()
     t0 = time.perf_counter()
     tick = t0
 
-    for k, frame in vs.frames(fi, ff, cfg.seek):
-        now_ = time.perf_counter(); t_read += now_ - tick; tick = now_
-        i = k - 1
+    try:
+        for k, frame in vs.frames(fs, fe, cfg.read_mode):
+            now_ = time.perf_counter(); t_read += now_ - tick; tick = now_
+            i = k - 1
 
-        # --- PARTE 1: dots / posição do tanque ---
-        roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.usar_realce_dot, cfg.metodo_realce_dot)
-        cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
-        center = pos_ant
-        if okL and okR:
-            pg = (cxL + cxR) / 2 + x_dots0
-            pos_global[i] = pg
-            if not first_shift:
-                center, first_shift = pg, True
-            elif abs(pg - pos_ant) < 50:
-                center = pg
-        pos_ant = center
-        pos_tanque[i] = center
-        now_ = time.perf_counter(); t_dots += now_ - tick; tick = now_
+            # --- PART 1: dots / tank position ---
+            roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.dot_enhance, cfg.dot_enhance_method)
+            cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
+            center = prev_center
+            if okL and okR:
+                pg = (cxL + cxR) / 2 + x_dots0
+                global_pos[i] = pg
+                if not first_shift:
+                    center, first_shift = pg, True
+                elif abs(pg - prev_center) < 50:
+                    center = pg
+            prev_center = center
+            tank_pos[i] = center
+            now_ = time.perf_counter(); t_dots += now_ - tick; tick = now_
 
-        mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
-        col_l = max(0, mid + cal.offset_l + cfg.margem_parede_px)
-        col_r = min(w - 1, mid + cal.offset_r - cfg.margem_parede_px)
-        if col_r - col_l < 10:
-            col_l = max(0, mid + cal.offset_l)
-            col_r = min(w - 1, mid + cal.offset_r)
+            mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
+            col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
+            col_r = min(w - 1, mid + cal.offset_r - cfg.wall_margin_px)
+            if col_r - col_l < 10:
+                col_l = max(0, mid + cal.offset_l)
+                col_r = min(w - 1, mid + cal.offset_r)
 
-        # --- PARTE 2: superfície ---
-        roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
-        perfil = detect_surface(roi_rgb, col_l, col_r, perfil_ant, cal.y_ref, ymb, sp)
-        now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
+            # --- PART 2: surface ---
+            roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
+            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, cal.y_ref, ymb, sp)
+            now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
 
-        # --- PARTE 3: filtragem espacial ---
-        perfil = postprocess_profile(perfil, perfil_ant if k > fi else None, col_l, col_r)
-        perfil_ant = perfil
+            # --- PART 3: spatial filtering ---
+            profile = postprocess_profile(profile, prev_profile if k > fs else None, col_l, col_r)
+            prev_profile = profile
 
-        # --- PARTE 4: CM, amplitudes, η ---
-        m = frame_metrics(perfil, cal.y_ref, mid, col_l, col_r, h_est_px, px)
-        cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
-        amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
-        crest[i], trough[i] = m.crest_px, m.trough_px
+            # --- PART 4: CM, amplitudes, η ---
+            m = frame_metrics(profile, cal.y_ref, mid, col_l, col_r, rest_depth_px, px)
+            cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
+            amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
+            crest[i], trough[i] = m.crest_px, m.trough_px
 
-        eta_roi = cfg.h_agua_mm + (cal.y_ref - perfil) * px
-        q = (center - roi.x0) + cal.offset_l + frac * largura
-        eta[:, k - fi] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
-        now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
+            eta_roi = cfg.water_depth_mm + (cal.y_ref - profile) * px
+            q = (center - roi.x0) + cal.offset_l + frac * width_px
+            eta[:, k - fs] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
+            now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
 
-        # --- PARTE 5: visualização (opcional) ---
-        if viewer is not None and viewer.ativo:
-            dx = x_dots0 - roi.x0          # roi_dots -> ROI da superfície
-            dy = cfg.roi_dots.y0 - roi.y0
-            dots_xy = [(cx + dx, cy + dy) for cx, cy, ok in ((cxL, cyL, okL), (cxR, cyR, okR))
-                       if ok and np.isfinite(cx)]
-            cm_x_px = mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
-            cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else cal.y_ref
-            viewer.mostrar(
-                freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], perfil=perfil,
-                y_max=ymb, y_ref=cal.y_ref, mid=mid, col_l=col_l, col_r=col_r,
-                parede_l=max(0, mid + cal.offset_l), parede_r=min(w - 1, mid + cal.offset_r),
-                centro_cal=cal.centro_global - roi.x0, dots_xy=dots_xy,
-                cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
-            )
-            now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
+            # --- PART 5: display (optional) ---
+            if viewer is not None and viewer.active:
+                dx = x_dots0 - roi.x0          # dot ROI -> surface ROI
+                dy = cfg.roi_dots.y0 - roi.y0
+                dots_xy = [(cx + dx, cy + dy) for cx, cy, ok in ((cxL, cyL, okL), (cxR, cyR, okR))
+                           if ok and np.isfinite(cx)]
+                cm_x_px = mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
+                cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else cal.y_ref
+                viewer.show(
+                    freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], profile=profile,
+                    y_max=ymb, y_ref=cal.y_ref, mid=mid, col_l=col_l, col_r=col_r,
+                    wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r),
+                    rest_center=cal.rest_center_x - roi.x0, dots_xy=dots_xy,
+                    cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
+                )
+                now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
 
-        if (k - fi) % 300 == 0:
-            el = time.perf_counter() - t0
-            log(f"    frame {k} ({k - fi + 1}/{ff - fi + 1}) — {(k - fi + 1) / el:.1f} frames/s")
+            if (k - fs) % 300 == 0:
+                el = time.perf_counter() - t0
+                log(f"    frame {k} ({k - fs + 1}/{fe - fs + 1}) — {(k - fs + 1) / el:.1f} frames/s")
+            if progress is not None:
+                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm)
+                tick = time.perf_counter()   # a pause in the interface is not reading time
+    finally:
+        vs.close()
 
-    vs.close()
-    n_proc = max(1, int(np.sum(~np.isnan(pos_tanque))))
+    n_proc = max(1, int(np.sum(~np.isnan(tank_pos))))
     timings = {
         "total_s": time.perf_counter() - t0,
-        "leitura_ms": 1e3 * t_read / n_proc,
+        "read_ms": 1e3 * t_read / n_proc,
         "dots_ms": 1e3 * t_dots / n_proc,
-        "superficie_ms": 1e3 * t_surf / n_proc,
-        "pos_proc_ms": 1e3 * t_post / n_proc,
-        "vis_ms": 1e3 * t_vis / n_proc,
+        "surface_ms": 1e3 * t_surf / n_proc,
+        "post_ms": 1e3 * t_post / n_proc,
+        "display_ms": 1e3 * t_vis / n_proc,
         "frames": n_proc,
     }
 
     fL, fR = tracker.health()
-    log(f"  Reconstrução de dots: L={fL:.0f}% R={fR:.0f}% dos frames")
+    log(f"  Dot reconstruction: L={fL:.0f}% R={fR:.0f}% of frames")
     if fL > 30 or fR > 30:
-        log("  AVISO: um dot foi reconstruído em >30% dos frames — recalibre a ROI dos dots.")
+        log("  WARNING: a dot was reconstructed in >30% of the frames — recalibrate the dot ROI.")
 
-    # --- BLOCO 4.5: remoção de DC ---
-    win = slice(fi - 1, ff)
-    tanque_mm = (pos_tanque - cal.centro_global) * px
-    tanque_mm = tanque_mm - np.nanmean(tanque_mm)
+    # --- BLOCK 4.5: DC removal ---
+    win = slice(fs - 1, fe)
+    tank_mm = (tank_pos - cal.rest_center_x) * px
+    tank_mm = tank_mm - np.nanmean(tank_mm)
     cm_xc = cm_x - np.nanmean(cm_x[win])
     cm_yc = cm_y - np.nanmean(cm_y[win])
 
     res = VideoResult(
-        freq=run.freq, fps=fps, n_frames=nF, frame_ini=fi, frame_fim=ff,
-        tempo=np.arange(1, nF + 1) / fps, cm_x=cm_xc, cm_y=cm_yc, tanque_mm=tanque_mm,
+        freq=run.freq, fps=fps, n_frames=nF, frame_start=fs, frame_end=fe,
+        time=np.arange(1, nF + 1) / fps, cm_x=cm_xc, cm_y=cm_yc, tank_mm=tank_mm,
         amp_left=amp_l - np.nanmean(amp_l), amp_right=amp_r - np.nanmean(amp_r),
-        crest_pct=np.empty(0), trough_pct=np.empty(0), eta=eta, xi_mm=xi_mm,
+        crest_series_pct=np.empty(0), trough_series_pct=np.empty(0), eta=eta, xi_mm=xi_mm,
         timings=timings, prev_anchor=tuple(tracker.prev_anchor),
     )
 
-    # --- BLOCO 4.6: fase (+ barra de erro por segmentos de 2 períodos) ---
-    tipo = cfg.tipo_erro
-    f_exc_hz = omega_adim(run.freq) * f1_hz
+    # --- BLOCK 4.6: phase (+ error bar from 2-period segments) ---
+    kind = cfg.error_type
+    f_exc_hz = omega_nondim(run.freq) * f1_hz
     omega = 2 * np.pi * f_exc_hz
-    idx = np.arange(fi - 1, ff)
-    idx = idx[~np.isnan(cm_xc[idx]) & ~np.isnan(tanque_mm[idx])]
+    idx = np.arange(fs - 1, fe)
+    idx = idx[~np.isnan(cm_xc[idx]) & ~np.isnan(tank_mm[idx])]
     if idx.size > round_half_away(2 * fps) and np.isfinite(omega):
         t_loc = (idx - idx[0]) / fps
-        d, pt, at, pc, ac = phase_fit(t_loc, tanque_mm[idx], cm_xc[idx], omega)
-        res.fase_graus = float(d)
-        dev = phase_segment_deviations(t_loc, tanque_mm[idx], cm_xc[idx], omega, f_exc_hz, fps, np.radians(d))
-        res.erro_fase_graus = erro_media(dev, tipo, dev.size)
-        res.n_segmentos_fase = int(dev.size)
-        log(f"  Fase: tanque={pt:.1f}° (amp={at:.2f}mm) | CM={pc:.1f}° (amp={ac:.2f}mm) | "
-            f"Δφ={d:.1f}° ± {res.erro_fase_graus:.1f}° ({tipo}, {dev.size} segmentos)")
+        d, pt, at, pc, ac = phase_fit(t_loc, tank_mm[idx], cm_xc[idx], omega)
+        res.phase_deg = float(d)
+        dev = phase_segment_deviations(t_loc, tank_mm[idx], cm_xc[idx], omega, f_exc_hz, fps, np.radians(d))
+        res.err_phase_deg = error_bar(dev, kind, dev.size)
+        res.n_phase_segments = int(dev.size)
+        log(f"  Phase: tank={pt:.1f}° (amp={at:.2f}mm) | CM={pc:.1f}° (amp={ac:.2f}mm) | "
+            f"Δφ={d:.1f}° ± {res.err_phase_deg:.1f}° ({kind}, {dev.size} segments)")
     else:
-        log("  Fase: insuficientes pontos válidos")
+        log("  Phase: not enough valid points")
 
-    # --- BLOCO 4.7 / 4.7-Y: amplitudes do CM (+ dispersão de picos e vales) ---
+    # --- BLOCK 4.7 / 4.7-Y: CM amplitudes (+ spread of peaks and troughs) ---
     xh, xs = semi_amplitude_samples(cm_xc[win])
     yh, ys = semi_amplitude_samples(cm_yc[win])
-    res.x_hat_pct = xh / cfg.w_tanque_mm * 100
-    res.y_hat_pct = yh / cfg.h_agua_mm * 100
-    res.erro_x_hat_pct = erro_media(xs, tipo, xs.size) / cfg.w_tanque_mm * 100
-    res.erro_y_hat_pct = erro_media(ys, tipo, ys.size) / cfg.h_agua_mm * 100
-    log(f"  X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.erro_x_hat_pct:.2f}% | "
-        f"Y_hat = {res.y_hat_pct:.2f}% ± {res.erro_y_hat_pct:.2f}%")
+    res.x_hat_pct = xh / cfg.tank_width_mm * 100
+    res.y_hat_pct = yh / cfg.water_depth_mm * 100
+    res.err_x_hat_pct = error_bar(xs, kind, xs.size) / cfg.tank_width_mm * 100
+    res.err_y_hat_pct = error_bar(ys, kind, ys.size) / cfg.water_depth_mm * 100
+    log(f"  X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.err_x_hat_pct:.2f}% | "
+        f"Y_hat = {res.y_hat_pct:.2f}% ± {res.err_y_hat_pct:.2f}%")
 
-    # --- BLOCO 4.8: cristas e vales — média de UM PICO POR CICLO ---
+    # --- BLOCK 4.8: crests and troughs — mean of ONE PEAK PER CYCLE ---
     crest_mm = clean_crest_series(crest * px)
     trough_mm = clean_crest_series(trough * px)
-    crista_mm, picos_c = picos_por_ciclo(crest_mm[win], fps, f_exc_hz)
-    vale_prof_mm, picos_v = picos_por_ciclo(-trough_mm[win], fps, f_exc_hz)
-    res.crista_mm = crista_mm
-    res.vale_mm = -vale_prof_mm  # negativo (abaixo do repouso), convenção do V12
-    res.altura_mm = res.crista_mm - res.vale_mm
-    res.n_ciclos_crista = int(picos_c.size)
-    res.erro_crista_pct = erro_media(picos_c, tipo, picos_c.size) / cfg.w_tanque_mm * 100
-    res.erro_vale_pct = erro_media(picos_v, tipo, picos_v.size) / cfg.w_tanque_mm * 100
-    res.media_desl_cm = float(np.nanmean(np.abs(cm_xc)))
-    res.media_desl_cm_y = float(np.nanmean(np.abs(cm_yc)))
-    res.crista_pct = res.crista_mm / cfg.w_tanque_mm * 100
-    res.vale_pct = -res.vale_mm / cfg.w_tanque_mm * 100
-    res.altura_pct = res.crista_pct + res.vale_pct
-    res.crest_pct = crest_mm / cfg.w_tanque_mm * 100
-    res.trough_pct = trough_mm / cfg.w_tanque_mm * 100
-    log(f"  ζ_crista/w = {res.crista_pct:.2f}% ± {res.erro_crista_pct:.2f}% | "
-        f"ζ_vale/w = {res.vale_pct:.2f}% ± {res.erro_vale_pct:.2f}% | ΔX CM médio = {res.media_desl_cm:.2f} mm")
+    crest_val_mm, crest_peaks = peaks_per_cycle(crest_mm[win], fps, f_exc_hz)
+    trough_depth_mm, trough_peaks = peaks_per_cycle(-trough_mm[win], fps, f_exc_hz)
+    res.crest_mm = crest_val_mm
+    res.trough_mm = -trough_depth_mm  # negative (below rest), V12 convention
+    res.wave_height_mm = res.crest_mm - res.trough_mm
+    res.n_crest_cycles = int(crest_peaks.size)
+    res.err_crest_pct = error_bar(crest_peaks, kind, crest_peaks.size) / cfg.tank_width_mm * 100
+    res.err_trough_pct = error_bar(trough_peaks, kind, trough_peaks.size) / cfg.tank_width_mm * 100
+    res.mean_abs_cm_x_mm = float(np.nanmean(np.abs(cm_xc)))
+    res.mean_abs_cm_y_mm = float(np.nanmean(np.abs(cm_yc)))
+    res.crest_pct = res.crest_mm / cfg.tank_width_mm * 100
+    res.trough_pct = -res.trough_mm / cfg.tank_width_mm * 100
+    res.wave_height_pct = res.crest_pct + res.trough_pct
+    res.crest_series_pct = crest_mm / cfg.tank_width_mm * 100
+    res.trough_series_pct = trough_mm / cfg.tank_width_mm * 100
+    log(f"  crest ζ/w = {res.crest_pct:.2f}% ± {res.err_crest_pct:.2f}% | "
+        f"trough ζ/w = {res.trough_pct:.2f}% ± {res.err_trough_pct:.2f}% | "
+        f"mean |ΔX| CM = {res.mean_abs_cm_x_mm:.2f} mm")
     t = timings
     log(
-        f"  Tempo: {t['total_s']:.1f} s para {t['frames']} frames — por frame: leitura {t['leitura_ms']:.1f} ms | "
-        f"dots {t['dots_ms']:.1f} ms | superfície {t['superficie_ms']:.1f} ms | pós {t['pos_proc_ms']:.1f} ms"
-        + (f" | visualização {t['vis_ms']:.1f} ms" if t["vis_ms"] > 0 else "")
+        f"  Time: {t['total_s']:.1f} s for {t['frames']} frames — per frame: read {t['read_ms']:.1f} ms | "
+        f"dots {t['dots_ms']:.1f} ms | surface {t['surface_ms']:.1f} ms | post {t['post_ms']:.1f} ms"
+        + (f" | display {t['display_ms']:.1f} ms" if t["display_ms"] > 0 else "")
     )
     return res
 
 
 def save_video_result(cfg: Config, r: VideoResult) -> None:
-    """Mesmos arquivos .dat do V12 (BLOCO 4.9) + um .npz com tudo."""
-    out = cfg.output_dat
+    """Per-video time series (BLOCK 4.9 of V12) + one .npz with everything."""
+    out = cfg.output_data
     out.mkdir(parents=True, exist_ok=True)
-    t = r.tempo
+    t = r.time
     f = r.freq
-    save_ascii(out / f"dados_movimento_cm_{f}.dat", np.column_stack([t, r.cm_x]))
-    save_ascii(out / f"dados_movimento_cm_y_{f}.dat", np.column_stack([t, r.cm_y]))
-    save_ascii(out / f"dados_movimento_tanque_{f}.dat", r.tanque_mm)
-    save_ascii(out / f"dados_amp_lr_{f}.dat", np.column_stack([t, r.amp_left, r.amp_right]))
-    save_ascii(out / f"dados_cristas_vales_{f}.dat", np.column_stack([t, r.crest_pct, r.trough_pct]))
-    if cfg.salvar_eta:
-        save_ascii(out / f"dados_eta_perfil_{f}.dat", r.eta)
+    save_ascii(out / series_name("cm_x", f), np.column_stack([t, r.cm_x]))
+    save_ascii(out / series_name("cm_y", f), np.column_stack([t, r.cm_y]))
+    save_ascii(out / series_name("tank", f), r.tank_mm)
+    save_ascii(out / series_name("amp_left_right", f), np.column_stack([t, r.amp_left, r.amp_right]))
+    save_ascii(out / series_name("crests_troughs", f), np.column_stack([t, r.crest_series_pct, r.trough_series_pct]))
+    if cfg.save_eta:
+        save_ascii(out / series_name("eta", f), r.eta)
     np.savez_compressed(
-        out / f"resultado_{f}.npz",
-        tempo=t, cm_x=r.cm_x, cm_y=r.cm_y, tanque_mm=r.tanque_mm,
-        amp_left=r.amp_left, amp_right=r.amp_right, crest_pct=r.crest_pct, trough_pct=r.trough_pct,
-        eta=r.eta.astype(np.float32), xi_mm=r.xi_mm, frame_ini=r.frame_ini, frame_fim=r.frame_fim,
-        fase_graus=r.fase_graus, x_hat_pct=r.x_hat_pct, y_hat_pct=r.y_hat_pct,
-        crista_pct=r.crista_pct, vale_pct=r.vale_pct,
-        erro_fase_graus=r.erro_fase_graus, erro_x_hat_pct=r.erro_x_hat_pct,
-        erro_y_hat_pct=r.erro_y_hat_pct, erro_crista_pct=r.erro_crista_pct, erro_vale_pct=r.erro_vale_pct,
-        tipo_erro=cfg.tipo_erro,
+        out / series_name("result", f),
+        time=t, cm_x=r.cm_x, cm_y=r.cm_y, tank_mm=r.tank_mm,
+        amp_left=r.amp_left, amp_right=r.amp_right,
+        crest_series_pct=r.crest_series_pct, trough_series_pct=r.trough_series_pct,
+        eta=r.eta.astype(np.float32), xi_mm=r.xi_mm, frame_start=r.frame_start, frame_end=r.frame_end,
+        phase_deg=r.phase_deg, x_hat_pct=r.x_hat_pct, y_hat_pct=r.y_hat_pct,
+        crest_pct=r.crest_pct, trough_pct=r.trough_pct,
+        err_phase_deg=r.err_phase_deg, err_x_hat_pct=r.err_x_hat_pct,
+        err_y_hat_pct=r.err_y_hat_pct, err_crest_pct=r.err_crest_pct, err_trough_pct=r.err_trough_pct,
+        error_type=cfg.error_type,
     )
 
 
 def save_summary(cfg: Config, results: list[VideoResult]) -> None:
-    """Arquivos agregados por frequência (BLOCO 6).
+    """Response-curve files, one row per frequency (BLOCK 6).
 
-    Como no V12, as colunas de ERRO ficam no fim: quem lê só as colunas 1–2
-    (ou 1–4 em ``dados_superficie_percent``) continua funcionando.
+    As in V12, the ERROR columns come last: readers that only use columns
+    1–2 (or 1–4 in the surface file) keep working.
     """
-    out = cfg.output_dat
+    for kind, table in _summary_tables(results).items():
+        save_ascii(cfg.output_data / response_name(kind), table)
+
+
+def _summary_tables(results: list[VideoResult]) -> dict[str, np.ndarray]:
+    """Rows of every response file (column 0 = Ω), one row per result."""
     om = np.array([omega_axis(r.freq) for r in results])
     col = lambda a: np.array([getattr(r, a) for r in results])  # noqa: E731
-    save_ascii(out / "dados_cm_total_percent.dat", np.column_stack([om, col("x_hat_pct"), col("erro_x_hat_pct")]))
-    save_ascii(out / "dados_cm_y_total_percent.dat", np.column_stack([om, col("y_hat_pct"), col("erro_y_hat_pct")]))
-    save_ascii(out / "dados_media_deslocamento_cm.dat", np.column_stack([om, col("media_desl_cm")]))
-    save_ascii(out / "dados_media_deslocamento_cm_y.dat", np.column_stack([om, col("media_desl_cm_y")]))
-    save_ascii(out / "dados_media_maior_menor.dat", np.column_stack([om, col("crista_mm"), col("vale_mm")]))
-    save_ascii(out / "dados_media_altura.dat", np.column_stack([om, col("altura_mm"), col("altura_pct")]))
-    save_ascii(out / "dados_superficie_percent.dat",
-               np.column_stack([om, col("crista_pct"), col("vale_pct"), col("altura_pct"),
-                                col("erro_crista_pct"), col("erro_vale_pct")]))
-    save_ascii(out / "dados_fase.dat", np.column_stack([om, col("fase_graus"), col("erro_fase_graus")]))
+    return {
+        "cm_x": np.column_stack([om, col("x_hat_pct"), col("err_x_hat_pct")]),
+        "cm_y": np.column_stack([om, col("y_hat_pct"), col("err_y_hat_pct")]),
+        "mean_abs_cm_x": np.column_stack([om, col("mean_abs_cm_x_mm")]),
+        "mean_abs_cm_y": np.column_stack([om, col("mean_abs_cm_y_mm")]),
+        "crest_trough_mm": np.column_stack([om, col("crest_mm"), col("trough_mm")]),
+        "wave_height": np.column_stack([om, col("wave_height_mm"), col("wave_height_pct")]),
+        "surface": np.column_stack([om, col("crest_pct"), col("trough_pct"), col("wave_height_pct"),
+                                    col("err_crest_pct"), col("err_trough_pct")]),
+        "phase": np.column_stack([om, col("phase_deg"), col("err_phase_deg")]),
+    }
+
+
+def merge_summary(cfg: Config, results: list[VideoResult], log=print) -> None:
+    """Like :func:`save_summary`, but keeps the rows of the OTHER frequencies
+    already present in the response files.
+
+    Used when only some videos of a series are (re)processed: the row of each
+    processed frequency is replaced in place, new frequencies are appended,
+    and every other row is kept as it was. With no previous file the result
+    is exactly the one of ``save_summary``. A previous file with a different
+    number of columns (e.g. an old file without error columns) is replaced,
+    with a note in the log.
+    """
+    out = cfg.output_data
+    out.mkdir(parents=True, exist_ok=True)
+    for kind, new in _summary_tables(results).items():
+        merged = new
+        old_path = find_response(out, kind)
+        if old_path is not None:
+            try:
+                old = np.loadtxt(old_path, ndmin=2)
+            except ValueError as e:
+                log(f"  Note: could not read {old_path.name} ({e}); it is rewritten.")
+                old = np.empty((0, new.shape[1]))
+            if old.size and old.shape[1] != new.shape[1]:
+                log(f"  Note: {old_path.name} has {old.shape[1]} columns instead of {new.shape[1]}; "
+                    "it is rewritten with the processed frequencies only.")
+            elif old.size:
+                rows = [r for r in old]
+                used = np.zeros(len(new), bool)
+                for i, r in enumerate(rows):
+                    j = np.flatnonzero(np.isclose(new[:, 0], r[0], rtol=0, atol=1e-9) & ~used)
+                    if j.size:
+                        rows[i] = new[j[0]]
+                        used[j[0]] = True
+                rows += [new[j] for j in np.flatnonzero(~used)]
+                merged = np.vstack(rows)
+        save_ascii(out / response_name(kind), merged)
 
 
 def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=print,
               viewer=None) -> list[VideoResult]:
-    """Processa a bateria em sequência, herdando a âncora dos dots entre vídeos (como o V12)."""
+    """Processes the series in order, passing the dot anchor from video to video (as in V12)."""
     results = []
     anchor = None
     for run in cfg.runs:
@@ -349,32 +409,32 @@ def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=pr
         anchor = r.prev_anchor
         save_video_result(cfg, r)
         results.append(r)
-        save_summary(cfg, results)  # incremental, como no V12
-        if cfg.salvar_graficos:
+        save_summary(cfg, results)  # incremental, as in V12
+        if cfg.save_figures:
             save_figures(cfg, r, results, log)
     return results
 
 
 def save_figures(cfg: Config, r: VideoResult, results: list[VideoResult], log=print) -> None:
-    """Gráficos do BLOCO 4.9 do V12: 6 figuras do vídeo + as 4 curvas de
-    resposta com todas as frequências processadas até agora (incremental).
-    Como no V12, uma falha de gráfico só gera aviso e o processamento segue."""
-    from . import plots  # Matplotlib só é carregado se houver gráficos
+    """Figures of BLOCK 4.9 of V12: the 6 per-video figures + the 4 response
+    curves with every frequency processed so far (incremental). As in V12, a
+    plotting failure only logs a warning and processing goes on."""
+    from . import plots  # Matplotlib is only loaded when figures are made
 
     try:
-        plots.figuras_video(
-            cfg.output_img, r.freq, r.tempo, r.cm_x, r.cm_y, r.tanque_mm,
-            r.amp_left, r.amp_right, r.crest_pct, r.trough_pct, prefixo=cfg.prefixo_figuras,
+        plots.video_figures(
+            cfg.output_figures, r.freq, r.time, r.cm_x, r.cm_y, r.tank_mm,
+            r.amp_left, r.amp_right, r.crest_series_pct, r.trough_series_pct, prefix=cfg.figure_prefix,
         )
-        f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
+        f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
         col = lambda a: np.array([getattr(x, a) for x in results])  # noqa: E731
-        plots.figuras_resposta(
-            cfg.output_img, f1_hz, np.array([omega_axis(x.freq) for x in results]),
-            crista_pct=col("crista_pct"), vale_pct=col("vale_pct"), fase_graus=col("fase_graus"),
+        plots.response_figures(
+            cfg.output_figures, f1_hz, np.array([omega_axis(x.freq) for x in results]),
+            crest_pct=col("crest_pct"), trough_pct=col("trough_pct"), phase_deg=col("phase_deg"),
             x_hat_pct=col("x_hat_pct"), y_hat_pct=col("y_hat_pct"),
-            erro_crista=col("erro_crista_pct"), erro_vale=col("erro_vale_pct"),
-            erro_fase=col("erro_fase_graus"), erro_x=col("erro_x_hat_pct"), erro_y=col("erro_y_hat_pct"),
+            err_crest=col("err_crest_pct"), err_trough=col("err_trough_pct"),
+            err_phase=col("err_phase_deg"), err_x=col("err_x_hat_pct"), err_y=col("err_y_hat_pct"),
         )
-        log(f"  Gráficos salvos em: {cfg.output_img}")
-    except Exception as e:  # noqa: BLE001 — gráfico nunca derruba o processamento
-        log(f"  AVISO: gráficos falharam ({e}) — continuando.")
+        log(f"  Figures saved in: {cfg.output_figures}")
+    except Exception as e:  # noqa: BLE001 — a figure never stops the processing
+        log(f"  WARNING: figures failed ({e}) — continuing.")

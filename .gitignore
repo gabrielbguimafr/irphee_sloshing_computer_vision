@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
-# dados e vídeos não vão para o repositório
+# data and videos do not go into the repository
 *.mp4
 *.avi
 *.mat

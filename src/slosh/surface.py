@@ -1,17 +1,17 @@
-"""Detecção da superfície livre (port de detectar_superficie.m + PARTE 3 do V12).
+"""Free-surface detection (port of detectar_superficie.m + PART 3 of V12).
 
-A versão MATLAB percorre as colunas uma a uma. Aqui a mesma conta é feita
-para todas as colunas de uma vez:
+The MATLAB version walks the columns one by one. Here the same computation is
+done for all columns at once:
 
-* ``movmean`` é aplicado à coluna inteira (recortada em ``y_max_busca``). Os
-  valores só diferem da versão "por janela" nos ``n_borda`` pixels de cada
-  ponta da janela, que o algoritmo original zera de qualquer forma — logo o
-  resultado é idêntico.
-* As linhas fora da janela de busca de cada coluna são zeradas, exatamente
-  como o MATLAB zera as bordas; ``argmin``/``argmax`` retornam o primeiro
-  índice, como ``min``/``max`` do MATLAB.
+* ``movmean`` is applied to the whole column (cropped at ``y_max_search``).
+  The values only differ from the "per window" version in the ``n_edge``
+  pixels at each end of the window, which the original algorithm zeroes
+  anyway — so the result is identical.
+* Rows outside each column's search window are zeroed, exactly as MATLAB
+  zeroes the edges; ``argmin``/``argmax`` return the first index, like
+  MATLAB ``min``/``max``.
 
-Coordenadas 0-based: ``perfil[c]`` é a linha (0-based) da ROI.
+0-based coordinates: ``profile[c]`` is the (0-based) ROI row of column ``c``.
 """
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ MODES = tuple(DEFAULT_THRESHOLDS)
 
 
 def detection_channel(roi_rgb: np.ndarray, mode: str) -> np.ndarray:
-    """Canal escalar usado na detecção. ``roi_rgb`` em ordem RGB, uint8 (H, W, 3)."""
-    if mode == "V_drop":  # V do HSV = max(R,G,B)
+    """Scalar channel used for detection. ``roi_rgb`` in RGB order, uint8 (H, W, 3)."""
+    if mode == "V_drop":  # HSV V = max(R,G,B)
         return roi_rgb.max(axis=2).astype(float) / 255.0
-    if mode == "S_rise":  # S do HSV = (max-min)/max
+    if mode == "S_rise":  # HSV S = (max-min)/max
         mx = roi_rgb.max(axis=2).astype(float)
         mn = roi_rgb.min(axis=2).astype(float)
         return (mx - mn) / np.maximum(mx, 1.0)
@@ -53,11 +53,11 @@ def detection_channel(roi_rgb: np.ndarray, mode: str) -> np.ndarray:
     if mode in ("M_rise", "M_zero_cross"):
         b = roi_rgb[..., 2].astype(float)
         return (r + b - 2.0 * g) / 255.0
-    raise ValueError(f"modo_filtro inválido: {mode!r}. Use um de {MODES}")
+    raise ValueError(f"invalid filter_mode: {mode!r}. Use one of {MODES}")
 
 
 def _channel_int(roi_rgb: np.ndarray, mode: str) -> np.ndarray | None:
-    """Mesmo canal de ``detection_channel`` multiplicado por 255, em inteiros (None se não for inteiro)."""
+    """Same channel as ``detection_channel`` times 255, as integers (None if not integer)."""
     if mode == "V_drop":
         return roi_rgb.max(axis=2).astype(np.int32)
     if mode == "RG_rise":
@@ -71,10 +71,10 @@ def _channel_int(roi_rgb: np.ndarray, mode: str) -> np.ndarray | None:
 @dataclass
 class SurfaceParams:
     mode: str = "V_drop"
-    janela_busca: int = 200
+    search_window: int = 200
     movmean_w: int = 9
     threshold: float | None = None
-    min_water_length: int = 50  # só M_zero_cross
+    min_water_length: int = 50  # M_zero_cross only
 
     def thr(self) -> float:
         return DEFAULT_THRESHOLDS[self.mode] if self.threshold is None else self.threshold
@@ -84,58 +84,59 @@ def detect_surface(
     roi_rgb: np.ndarray,
     col_l: int,
     col_r: int,
-    perfil_anterior: np.ndarray,
+    prev_profile: np.ndarray,
     y_ref: float,
-    y_max_busca: int,
+    y_max_search: int,
     p: SurfaceParams,
 ) -> np.ndarray:
-    """Perfil bruto da superfície (linha 0-based por coluna; NaN = sem detecção).
+    """Raw surface profile (0-based row per column; NaN = no detection).
 
-    Parâmetros espelham ``det_params`` do MATLAB:
-    ``col_l..col_r`` inclusivos (0-based); ``y_max_busca`` = nº de linhas da
-    ROI pesquisadas (mesmo número do MATLAB); ``y_ref`` 0-based.
+    Parameters mirror MATLAB's ``det_params``: ``col_l..col_r`` inclusive
+    (0-based); ``y_max_search`` = number of ROI rows searched (same number as
+    in MATLAB); ``y_ref`` 0-based.
     """
     h, w = roi_rgb.shape[:2]
-    ymb = min(int(y_max_busca), h)
-    perfil = np.full(w, np.nan)
+    ymb = min(int(y_max_search), h)
+    profile = np.full(w, np.nan)
     if col_r < col_l:
-        return perfil
+        return profile
 
     cols = np.arange(col_l, col_r + 1)
-    ref = perfil_anterior[cols]
+    ref = prev_profile[cols]
     ref = np.where(np.isnan(ref), y_ref, ref)
-    # Janela de busca (convertida de 1-based: y1 >= 5 -> 4 em 0-based)
-    y1 = np.maximum(4, round_half_away(ref - p.janela_busca))
-    y2 = np.minimum(ymb - 1, round_half_away(ref + p.janela_busca))
+    # Search window (converted from 1-based: y1 >= 5 -> 4 in 0-based)
+    y1 = np.maximum(4, round_half_away(ref - p.search_window))
+    y2 = np.minimum(ymb - 1, round_half_away(ref + p.search_window))
     ok = y2 > y1
 
-    # Só a faixa de linhas que alguma coluna pesquisa (+ folga do movmean).
-    # O MATLAB converte o canal na ROI inteira; o resultado é o mesmo.
+    # Only the band of rows that some column searches (+ movmean margin).
+    # MATLAB converts the channel on the whole ROI; the result is the same.
     pad = p.movmean_w
     r0 = max(0, int(y1.min()) - pad)
     r1 = min(ymb, int(y2.max()) + 1 + pad)
     y1 = y1 - r0
     y2 = y2 - r0
-    ymb_band = r1 - r0
+    band_rows = r1 - r0
 
     if p.mode == "M_zero_cross":
-        # TODO(paridade): o MATLAB aplica o movmean só dentro da janela de cada
-        # coluna; aqui é na coluna inteira (difere nos 4 px das pontas).
+        # TODO(parity): MATLAB applies movmean only inside each column's
+        # window; here it is applied to the whole column (differs in the
+        # 4 px at the window ends).
         C = detection_channel(roi_rgb[r0:r1, col_l : col_r + 1], p.mode)
         S = movmean_axis0(C, p.movmean_w)
         for j in np.nonzero(ok)[0]:
             v = _zero_cross_column(S[y1[j] : y2[j] + 1, j], ref[j] - y1[j], p.min_water_length)
             if v is not None:
-                perfil[cols[j]] = r0 + y1[j] + v
-        return perfil
+                profile[cols[j]] = r0 + y1[j] + v
+        return profile
 
-    # movmean + gradiente central em todas as colunas de uma vez.
-    # Nos canais inteiros (V, R-G, M) as somas da janela são feitas em
-    # inteiros (exatas): o gradiente vira num/den com num inteiro, então
-    # empates (comuns, pois os pixels são quantizados em 1/255) são
-    # resolvidos sempre pelo 1º índice, sem depender de arredondamento.
-    # Na região usada todas as janelas do movmean estão completas (as
-    # incompletas caem nas bordas zeradas), então o divisor é constante.
+    # movmean + central gradient on all columns at once.
+    # For the integer channels (V, R-G, M) the window sums are done in
+    # integers (exact): the gradient becomes num/den with an integer num, so
+    # ties (common, since pixels are quantised in 1/255) are always resolved
+    # by the first index, independently of rounding.
+    # In the region used, every movmean window is complete (the incomplete
+    # ones fall in the zeroed edges), so the divisor is constant.
     Ci = _channel_int(roi_rgb[r0:r1, col_l : col_r + 1], p.mode)
     if Ci is not None:
         kb, kf = (p.movmean_w - 1) // 2, p.movmean_w // 2
@@ -153,9 +154,9 @@ def detect_surface(
     num[1:-1] = S[2:] - S[:-2]
 
     length = y2 - y1 + 1
-    n_borda = np.minimum(5, length // 4)
-    rows = np.arange(ymb_band)[:, None]
-    inside = (rows >= (y1 + n_borda)[None, :]) & (rows <= (y2 - n_borda)[None, :])
+    n_edge = np.minimum(5, length // 4)
+    rows = np.arange(band_rows)[:, None]
+    inside = (rows >= (y1 + n_edge)[None, :]) & (rows <= (y2 - n_edge)[None, :])
     num = np.where(inside, num, 0)
 
     thr = p.thr()
@@ -168,12 +169,12 @@ def detect_surface(
         accept = num[idx, ar] / den > thr
 
     accept &= ok
-    perfil[cols[accept]] = r0 + idx[accept]
-    return perfil
+    profile[cols[accept]] = r0 + idx[accept]
+    return profile
 
 
 def _zero_cross_column(c_smooth: np.ndarray, ref_local: float, min_len: int):
-    """Cruzamento de zero do canal M (port literal do ramo M_zero_cross)."""
+    """Zero crossing of the M channel (literal port of the M_zero_cross branch)."""
     b = c_smooth >= 0
     d = np.diff(np.concatenate([[False], b, [False]]).astype(np.int8))
     starts = np.nonzero(d == 1)[0]
@@ -193,22 +194,22 @@ def _zero_cross_column(c_smooth: np.ndarray, ref_local: float, min_len: int):
 
 
 def postprocess_profile(
-    perfil: np.ndarray,
-    perfil_anterior: np.ndarray | None,
+    profile: np.ndarray,
+    prev_profile: np.ndarray | None,
     col_l: int,
     col_r: int,
     jump_threshold: float = 300.0,
     outlier_window: int = 25,
     median_window: int = 21,
 ) -> np.ndarray:
-    """PARTE 3 do V12: filloutliers -> fillmissing(pchip) -> movmedian -> checagem temporal -> máscara."""
-    p = filloutliers_linear_movmedian(perfil, outlier_window)
+    """PART 3 of V12: filloutliers -> fillmissing(pchip) -> movmedian -> temporal check -> mask."""
+    p = filloutliers_linear_movmedian(profile, outlier_window)
     p = fillmissing_pchip(p)
     p = movmedian(p, median_window)
-    if perfil_anterior is not None:
-        d = np.abs(p - perfil_anterior)
+    if prev_profile is not None:
+        d = np.abs(p - prev_profile)
         if np.any(~np.isnan(d)) and np.nanmax(d) > jump_threshold:
-            p = perfil_anterior.copy()
+            p = prev_profile.copy()
     p = p.copy()
     p[:col_l] = np.nan
     p[col_r + 1 :] = np.nan

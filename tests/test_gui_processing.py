@@ -1,0 +1,203 @@
+"""Processing page: queue, worker thread, live feedback, Stop (Qt offscreen).
+
+The video analysis itself is replaced by a fast fake (``analyze_video`` is
+covered by the other tests); everything else is the real code: worker thread,
+signals, queue states, saving and merging of the result files.
+"""
+
+import os
+import time
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from slosh.filenames import response_name, series_name  # noqa: E402
+from slosh.pipeline import VideoResult  # noqa: E402
+
+CONFIG = """
+name = "test"
+[paths]
+video = "videos/exp_{freq}.mp4"
+output_data = "out/data"
+output_figures = "out/figures"
+decay_calibration = "cal/calibracao_decaimento.mat"
+wall_offsets = "cal/offsets_paredes.mat"
+[roi]
+y_min = 1
+y_max = 40
+x_min = 1
+x_max = 60
+[roi_dots]
+y_min = 41
+y_max = 50
+x_min = 1
+x_max = 60
+[output]
+save_figures = false
+[runs]
+freq    = ["0900", "0950", "1000"]
+t_start = [1, 1, 1]
+t_end   = [2, 2, 2]
+"""
+N_FRAMES = 40
+
+
+@pytest.fixture(scope="module")
+def app():
+    QSettings.setDefaultFormat(QSettings.IniFormat)
+    yield QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def page(app, tmp_path, monkeypatch):
+    path = str(tmp_path / "cfg.ini")
+    monkeypatch.setattr("slosh.gui.processing._settings", lambda: QSettings(path, QSettings.IniFormat))
+    monkeypatch.setattr("slosh.gui.worker.load_matlab_calibration", lambda *a: _FakeCal())
+    monkeypatch.setattr("slosh.gui.worker.check_compatible", lambda *a: None)
+    monkeypatch.setattr("slosh.gui.worker.analyze_video", _fake_analyze)
+    monkeypatch.setattr("slosh.gui.worker.FRAME_INTERVAL_S", 0.0)
+
+    (tmp_path / "videos").mkdir()
+    for f in ("0900", "0950"):                     # 1000 has no video
+        (tmp_path / "videos" / f"exp_{f}.mp4").write_bytes(b"0")
+    (tmp_path / "test.toml").write_text(CONFIG, encoding="utf-8")
+
+    from slosh.gui.processing import ProcessingPage
+
+    p = ProcessingPage()
+    p.load_config(tmp_path / "test.toml")
+    yield p
+    p.stop_and_wait(5000)
+
+
+class _FakeCal:
+    y_ref = 10.0
+    rest_center_x = 30.0
+    px_to_mm = 0.5
+
+
+SLOW = {"sleep": 0.0}
+
+
+def _fake_analyze(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None):
+    n = min(N_FRAMES, max_frames or N_FRAMES)
+    if viewer is not None:
+        viewer.new_video()
+    for k in range(1, n + 1):
+        if viewer is not None and viewer.active:
+            viewer.show(freq=run.freq, k=k, fps=60.0, roi_rgb=np.zeros((40, 60, 3), np.uint8),
+                        profile=np.full(60, 10.0), y_max=35, y_ref=10.0, mid=30, col_l=5, col_r=55,
+                        wall_l=3, wall_r=57, rest_center=30.0, dots_xy=[(10.0, 45.0)],
+                        cm_xy=(30.0, 20.0), cm_mm=(0.1, 0.0))
+        progress(k, 1, n, 60.0, np.sin(k / 5), 0.1 * np.cos(k / 5))
+        time.sleep(SLOW["sleep"])
+    t = np.arange(1, n + 1) / 60.0
+    z = np.zeros(n)
+    om = float(run.freq) / 1000
+    return VideoResult(run.freq, 60.0, n, 1, n, t, z, z, z, z, z, z, z, np.zeros((3, n)), np.zeros(3),
+                       phase_deg=-100 * om, err_phase_deg=1.0, x_hat_pct=om, timings={"total_s": 0.1},
+                       prev_anchor=(1.0, 2.0, 3.0, 4.0))
+
+
+def _wait(app, page, timeout=10.0):
+    # page.worker becomes None in the slot of QThread.finished (after the last signals)
+    t0 = time.time()
+    while page.worker is not None and time.time() - t0 < timeout:
+        app.processEvents()
+        time.sleep(0.01)
+    assert page.worker is None, "the worker did not finish"
+
+
+def test_queue_runs_saves_and_reports(app, page, tmp_path):
+    q = page.queue
+    assert [j.state for j in q.jobs] == ["idle", "idle", "missing"]
+    assert not page.start_button.isEnabled()
+    page.all_button.click()
+    assert q.remaining() == 2 and page.start_button.text() == "Start (2)"
+
+    page.start()
+    assert page.is_running()
+    _wait(app, page)
+    assert [j.state for j in q.jobs] == ["done", "done", "missing"]
+    assert "Queue finished: 2 done" in page.info["state"].text()
+    assert "Δφ = -95.0° ± 1.0°" in page.info["last"].text()
+    assert page.frame_view.has_frame()                    # the animation received frames
+    assert len(page.trace_x.t) > 0                        # and the CM traces their samples
+
+    data = tmp_path / "out" / "data"
+    assert (data / series_name("cm_x", "0900")).is_file()
+    ph = np.loadtxt(data / response_name("phase"), ndmin=2)
+    np.testing.assert_allclose(ph[:, :2], [[0.90, -90.0], [0.95, -95.0]])
+
+    # redo only 0900: the 0950 row of the response files is kept
+    page.new_button.click()                               # nothing left without results
+    assert q.remaining() == 0
+    page.queue.set_checked(0, True)
+    page.start()
+    _wait(app, page)
+    ph = np.loadtxt(data / response_name("phase"), ndmin=2)
+    assert ph.shape[0] == 2
+
+
+def test_stop_interrupts_and_start_resumes(app, page):
+    SLOW["sleep"] = 0.01
+    try:
+        page.queue.set_checked(0, True)
+        page.queue.set_checked(1, True)
+        page.show_anim.setChecked(False)                 # animation can be off
+        page.start()
+        t0 = time.time()
+        while page._job_info.get("progress") is None and time.time() - t0 < 5:
+            app.processEvents()
+            time.sleep(0.01)
+        page.stop()
+        _wait(app, page)
+        assert page.queue.jobs[0].state == "stopped"
+        assert page.queue.jobs[1].state == "waiting"     # untouched
+        assert "Stopped" in page.info["state"].text()
+        assert not page.frame_view.has_frame()
+    finally:
+        SLOW["sleep"] = 0.0
+    page.start()
+    _wait(app, page)
+    assert [j.state for j in page.queue.jobs[:2]] == ["done", "done"]
+
+
+def test_pause_and_step(app, page):
+    SLOW["sleep"] = 0.005
+    try:
+        page.queue.set_checked(0, True)
+        page.start()
+        page.pause_button.setChecked(True)
+        t0 = time.time()
+        while not page.info["state"].text().startswith("Paused at") and time.time() - t0 < 5:
+            app.processEvents()
+            time.sleep(0.01)
+        k = page._job_info["progress"]["k"]
+        assert page.step_button.isEnabled()
+        page.step_button.click()
+        t0 = time.time()
+        while page._job_info["progress"]["k"] == k and time.time() - t0 < 5:
+            app.processEvents()
+            time.sleep(0.01)
+        assert page._job_info["progress"]["k"] == k + 1   # exactly one frame forward
+        assert page.is_running()
+    finally:
+        SLOW["sleep"] = 0.0
+        page.pause_button.setChecked(False)
+    _wait(app, page)
+    assert page.queue.jobs[0].state == "done"
+
+
+def test_bad_config_is_reported(app, page, tmp_path):
+    bad = tmp_path / "bad.toml"
+    bad.write_text("this is not toml = = =", encoding="utf-8")
+    page.load_config(bad)
+    assert page.cfg is None and len(page.queue) == 0
+    assert not page.start_button.isEnabled()

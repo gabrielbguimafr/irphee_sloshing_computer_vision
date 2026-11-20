@@ -1,4 +1,4 @@
-"""Ponto de entrada da interface: ``slosh-gui [pasta]`` ou ``slosh gui [pasta]``."""
+"""Interface entry point: ``slosh-gui [folder]`` or ``slosh gui [folder]``."""
 
 from __future__ import annotations
 
@@ -10,27 +10,27 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .tema import aplicar_tema, folha_de_estilo, tema_salvo  # noqa: F401 (folha_de_estilo: API pública)
+from .theme import apply_theme, saved_theme, stylesheet  # noqa: F401 (stylesheet: public API)
 
 
-def _instalar_aviso_de_erro():
-    """Mostra erros inesperados numa janela. Aberto pelo lançador (pythonw) não
-    há console, então sem isso um erro faria a interface sumir sem explicação."""
-    anterior = sys.excepthook
+def _install_error_dialog():
+    """Shows unexpected errors in a dialog. When started by the launcher
+    (pythonw) there is no console, so without this an error would make the
+    interface vanish without any explanation."""
+    previous = sys.excepthook
 
-    def gancho(tipo, valor, tb):
-        texto = "".join(traceback.format_exception(tipo, valor, tb))
+    def hook(etype, value, tb):
+        text = "".join(traceback.format_exception(etype, value, tb))
         try:
-            caixa = QMessageBox(QMessageBox.Critical, "slosh — erro inesperado",
-                                f"{tipo.__name__}: {valor}")
-            caixa.setInformativeText("A operação foi interrompida; o programa continua aberto.")
-            caixa.setDetailedText(texto)
-            caixa.exec()
+            box = QMessageBox(QMessageBox.Critical, "slosh — unexpected error", f"{etype.__name__}: {value}")
+            box.setInformativeText("The operation was interrupted; the program is still open.")
+            box.setDetailedText(text)
+            box.exec()
         except Exception:  # noqa: BLE001
             pass
-        anterior(tipo, valor, tb)
+        previous(etype, value, tb)
 
-    sys.excepthook = gancho
+    sys.excepthook = hook
 
 
 def main(argv=None) -> int:
@@ -39,24 +39,24 @@ def main(argv=None) -> int:
     app.setApplicationName("slosh")
     app.setOrganizationName("slosh")
     app.setStyle("Fusion")
-    aplicar_tema(app, tema_salvo())   # padrão: escuro
-    _instalar_aviso_de_erro()
+    apply_theme(app, saved_theme())   # default: dark
+    _install_error_dialog()
 
-    from .main_window import JanelaPrincipal  # depois do QApplication
+    from .main_window import MainWindow  # after QApplication exists
 
-    janela = JanelaPrincipal()
-    # pasta passada na linha de comando ou arrastada sobre o lançador;
-    # se for um arquivo (ex.: um vídeo), abre a pasta onde ele está
-    alvo = next((a for a in argv[1:] if not a.startswith("-")), None)
-    if alvo:
-        p = Path(alvo)
-        janela.inicio.abrir_pasta(p.parent if p.is_file() else p)
-    janela.show()
+    window = MainWindow()
+    # folder given on the command line or dropped on the launcher;
+    # if it is a file (e.g. a video), open the folder that contains it
+    target = next((a for a in argv[1:] if not a.startswith("-")), None)
+    if target:
+        p = Path(target)
+        window.home.open_folder(p.parent if p.is_file() else p)
+    window.show()
 
-    # só para testes automáticos dos lançadores: fecha sozinho após N ms
-    sair_ms = os.environ.get("SLOSH_GUI_TESTE_SAIR_MS")
-    if sair_ms:
-        QTimer.singleShot(int(sair_ms), app.quit)
+    # only for automated launcher tests: quit by itself after N ms
+    quit_ms = os.environ.get("SLOSH_GUI_TEST_QUIT_MS")
+    if quit_ms:
+        QTimer.singleShot(int(quit_ms), app.quit)
     return app.exec()
 
 

@@ -1,4 +1,4 @@
-"""Janela principal: barra lateral com as etapas + páginas."""
+"""Main window: sidebar with the workflow steps + pages."""
 
 from __future__ import annotations
 
@@ -20,133 +20,172 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from .home import PaginaInicial
-from .tema import TEMAS, aplicar_tema, salvar_tema, tema_salvo
+from .home import HomePage
+from .processing import ProcessingPage
+from .theme import THEMES, apply_theme, save_theme, saved_theme
 
-# Etapas do fluxo. Só "Início" existe por enquanto; as outras aparecem
-# desabilitadas para mostrar o caminho da integração.
-ETAPAS = [
-    ("Início", "Abrir a pasta do ensaio e ver os arquivos", True),
-    ("Configuração", "ROIs, frequências e janelas de tempo (em breve)", False),
-    ("Calibração", "Paredes, repouso e escala (em breve)", False),
-    ("Processamento", "Rodar a análise com acompanhamento (em breve)", False),
-    ("Resultados", "Curvas de resposta e gráficos (em breve)", False),
+# Workflow steps: (name, tooltip, page key or None). Steps without a page are
+# shown disabled to make the direction of the integration visible.
+STEPS = [
+    ("Home", "Open the experiment folder and browse its files", "home"),
+    ("Configuration", "ROIs, frequencies and time windows (coming soon)", None),
+    ("Calibration", "Walls, rest state and scale (coming soon)", None),
+    ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
+    ("Results", "Response curves and figures (coming soon)", None),
 ]
 
 
-class JanelaPrincipal(QMainWindow):
+class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.resize(1360, 820)
         self.setMinimumSize(980, 600)
 
-        self.inicio = PaginaInicial()
-        self.inicio.pasta_mudou.connect(self._pasta_mudou)
-        self.inicio.mensagem.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self.home = HomePage()
+        self.home.folder_changed.connect(self._folder_changed)
+        self.home.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
 
-        self.paginas = QStackedWidget()
-        self.paginas.addWidget(self.inicio)
+        self.processing = ProcessingPage()
+        self.processing.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.processing.running_changed.connect(self._running_changed)
 
-        self.lateral = QListWidget()
-        self.lateral.setObjectName("lateral")
-        self.lateral.setFixedWidth(200)
-        self.lateral.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for nome, dica, ativa in ETAPAS:
-            it = QListWidgetItem(nome)
-            it.setToolTip(dica)
-            if not ativa:
+        self.pages = QStackedWidget()
+        self._page_of_row: dict[int, QWidget] = {}
+        pages = {"home": self.home, "processing": self.processing}
+
+        self.sidebar = QListWidget()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(200)
+        self.sidebar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        for row, (name, tip, key) in enumerate(STEPS):
+            it = QListWidgetItem(name)
+            it.setToolTip(tip)
+            if key is None:
                 it.setFlags(it.flags() & ~Qt.ItemIsEnabled & ~Qt.ItemIsSelectable)
-            self.lateral.addItem(it)
-        self.lateral.setCurrentRow(0)
-        self.lateral.currentRowChanged.connect(lambda i: i == 0 and self.paginas.setCurrentIndex(0))
+            else:
+                self.pages.addWidget(pages[key])
+                self._page_of_row[row] = pages[key]
+            self.sidebar.addItem(it)
+        self.sidebar.setCurrentRow(0)
+        self.sidebar.currentRowChanged.connect(self._show_step)
 
-        marca = QLabel("slosh")
-        marca.setObjectName("marca")
-        aviso = QLabel("As etapas em cinza chegam nas próximas versões.")
-        aviso.setObjectName("textoSuave")
-        aviso.setWordWrap(True)
-        versao = QLabel(f"v{__version__}")
-        versao.setObjectName("textoSuave")
+        brand = QLabel("slosh")
+        brand.setObjectName("brand")
+        notice = QLabel("Greyed-out steps arrive in upcoming versions.")
+        notice.setObjectName("mutedText")
+        notice.setWordWrap(True)
+        version = QLabel(f"v{__version__}")
+        version.setObjectName("mutedText")
         col = QVBoxLayout()
         col.setContentsMargins(0, 14, 0, 10)
-        col.addWidget(marca)
-        col.addWidget(self.lateral, 1)
-        col.addWidget(aviso)
+        col.addWidget(brand)
+        col.addWidget(self.sidebar, 1)
+        col.addWidget(notice)
         col.addSpacing(6)
-        col.addWidget(versao)
-        painel = QWidget()
-        painel.setObjectName("painelLateral")
-        painel.setLayout(col)
+        col.addWidget(version)
+        panel = QWidget()
+        panel.setObjectName("sidebarPanel")
+        panel.setLayout(col)
 
-        centro = QWidget()
-        h = QHBoxLayout(centro)
+        center = QWidget()
+        h = QHBoxLayout(center)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
-        h.addWidget(painel)
-        h.addWidget(self.paginas, 1)
-        self.setCentralWidget(centro)
+        h.addWidget(panel)
+        h.addWidget(self.pages, 1)
+        self.setCentralWidget(center)
 
         self._menus()
-        self._pasta_mudou(None)
-        self.statusBar().showMessage("Pronto. Abra a pasta de um ensaio (Ctrl+O).")
+        self._folder_changed(None)
+        self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
 
     def _menus(self):
-        m = self.menuBar().addMenu("&Arquivo")
-        a = QAction("&Abrir pasta…", self, shortcut=QKeySequence.Open, triggered=self.inicio.escolher_pasta)
-        m.addAction(a)
-        m.addAction(QAction("A&tualizar", self, shortcut=QKeySequence.Refresh, triggered=self.inicio.atualizar))
+        m = self.menuBar().addMenu("&File")
+        m.addAction(QAction("&Open folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
+        m.addAction(QAction("&Refresh", self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
         m.addSeparator()
-        m.addAction(QAction("&Sair", self, shortcut=QKeySequence.Quit, triggered=self.close))
+        m.addAction(QAction("&Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))
 
-        ex = self.menuBar().addMenu("&Exibir")
-        mt = ex.addMenu("&Tema")
-        self._grupo_tema = QActionGroup(self)
-        self._grupo_tema.setExclusive(True)
-        atual = tema_salvo()
-        for chave, nome in TEMAS.items():
-            a = QAction(nome, self, checkable=True, checked=(chave == atual))
-            a.setData(chave)
-            self._grupo_tema.addAction(a)
+        v = self.menuBar().addMenu("&View")
+        mt = v.addMenu("&Theme")
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        current = saved_theme()
+        for key, name in THEMES.items():
+            a = QAction(name, self, checkable=True, checked=(key == current))
+            a.setData(key)
+            self._theme_group.addAction(a)
             mt.addAction(a)
-        self._grupo_tema.triggered.connect(lambda a: self.trocar_tema(a.data()))
-        # "Seguir o sistema" acompanha a troca de tema do Windows com a janela aberta
+        self._theme_group.triggered.connect(lambda a: self.set_theme(a.data()))
+        # "Follow the system" tracks a Windows theme change while the window is open
         hints = QApplication.styleHints()
         if hasattr(hints, "colorSchemeChanged"):
-            hints.colorSchemeChanged.connect(self._sistema_mudou_tema)
+            hints.colorSchemeChanged.connect(self._system_theme_changed)
 
-        aj = self.menuBar().addMenu("Aj&uda")
-        aj.addAction(QAction("&Sobre o slosh", self, triggered=self._sobre))
+        hm = self.menuBar().addMenu("&Help")
+        hm.addAction(QAction("&About slosh", self, triggered=self._about))
 
-    def trocar_tema(self, tema: str):
-        # salva ANTES de aplicar: aplicar dispara colorSchemeChanged, e o handler
-        # abaixo precisa já ver a escolha nova (senão voltaria ao tema do sistema)
-        salvar_tema(tema)
-        self._aplicando_tema = True
+    def set_theme(self, theme: str):
+        # save BEFORE applying: applying emits colorSchemeChanged, and the
+        # handler below must already see the new choice (otherwise it would
+        # switch back to the system theme)
+        save_theme(theme)
+        self._applying_theme = True
         try:
-            efetivo = aplicar_tema(QApplication.instance(), tema)
+            effective = apply_theme(QApplication.instance(), theme)
         finally:
-            self._aplicando_tema = False
-        self.statusBar().showMessage(f"Tema: {TEMAS[tema]}" + (f" ({efetivo})" if tema == "sistema" else ""), 4000)
+            self._applying_theme = False
+        self.statusBar().showMessage(f"Theme: {THEMES[theme]}" + (f" ({effective})" if theme == "system" else ""), 4000)
 
-    def _sistema_mudou_tema(self, *_):
-        if getattr(self, "_aplicando_tema", False) or tema_salvo() != "sistema":
+    def _system_theme_changed(self, *_):
+        if getattr(self, "_applying_theme", False) or saved_theme() != "system":
             return
-        self._aplicando_tema = True
+        self._applying_theme = True
         try:
-            aplicar_tema(QApplication.instance(), "sistema")
+            apply_theme(QApplication.instance(), "system")
         finally:
-            self._aplicando_tema = False
+            self._applying_theme = False
 
-    def _pasta_mudou(self, pasta: Path | None):
-        self.setWindowTitle(f"slosh — {pasta}" if pasta else "slosh")
-        if pasta:
-            self.statusBar().showMessage(str(pasta))
+    def _folder_changed(self, folder: Path | None):
+        self.setWindowTitle(f"slosh — {folder}" if folder else "slosh")
+        if folder:
+            self.statusBar().showMessage(str(folder))
+        self.processing.set_folder(folder)
 
-    def _sobre(self):
+    # ------------------------------------------------------------------ steps
+    def show_step(self, name: str):
+        """Selects a workflow step by name ("Home", "Processing"…)."""
+        for row, (n, _tip, _key) in enumerate(STEPS):
+            if n == name:
+                self.sidebar.setCurrentRow(row)
+
+    def _show_step(self, row: int):
+        page = self._page_of_row.get(row)
+        if page is not None:
+            self.pages.setCurrentWidget(page)
+
+    def _running_changed(self, running: bool):
+        row = next(r for r, s in enumerate(STEPS) if s[0] == "Processing")
+        self.sidebar.item(row).setText("Processing   ●" if running else "Processing")
+
+    def closeEvent(self, ev):  # noqa: N802 (Qt API)
+        if self.processing.is_running():
+            ans = QMessageBox.question(
+                self, "Processing is running",
+                "A video is being processed. Stop the processing and quit?\n\n"
+                "Videos already finished keep their results; the current one is not saved.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                ev.ignore()
+                return
+            self.processing.stop_and_wait()
+        super().closeEvent(ev)
+
+    def _about(self):
         QMessageBox.about(
-            self, "Sobre o slosh",
+            self, "About slosh",
             f"<b>slosh</b> v{__version__}<br><br>"
-            "Análise de sloshing por visão computacional: rastreamento do tanque, "
-            "detecção da superfície livre, centro de massa, fase e curvas de resposta.<br><br>"
-            "Metodologia: Bäuerlein &amp; Avila (2021), <i>J. Fluid Mech.</i> 925, A22.",
+            "Liquid sloshing analysis with computer vision: tank tracking, free-surface "
+            "detection, centre of mass, phase lag and response curves.<br><br>"
+            "Method: Bäuerlein &amp; Avila (2021), <i>J. Fluid Mech.</i> 925, A22.",
         )

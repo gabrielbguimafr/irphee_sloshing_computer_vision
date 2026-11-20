@@ -1,72 +1,115 @@
 # slosh
 
-Análise de *sloshing* por visão computacional. A partir de vídeos de um tanque
-retangular oscilado horizontalmente, o `slosh`:
+Liquid *sloshing* analysis with computer vision. From videos of a rectangular
+tank oscillated horizontally, `slosh`:
 
-- rastreia o movimento do tanque por dois marcadores (*dots*) na parede;
-- detecta a superfície livre do líquido coluna a coluna, em cada frame;
-- calcula o centro de massa (CM) do líquido, horizontal e vertical;
-- mede amplitudes de cristas e vales, a amplitude do CM e a defasagem
-  entre o CM e o forçamento, com barras de erro;
-- grava tudo em arquivos de texto (`.dat`) e em `.npz` (NumPy).
+- tracks the tank motion with two markers (*dots*) on the wall;
+- detects the liquid free surface column by column, in every frame;
+- computes the liquid centre of mass (CM), horizontal and vertical;
+- measures crest and trough amplitudes, the CM amplitude and the phase lag
+  between the CM and the forcing, with error bars;
+- writes everything to plain-text files (`.dat`), NumPy archives (`.npz`) and
+  figures (`.png`).
 
-A metodologia segue Bäuerlein & Avila (2021), *J. Fluid Mech.* 925, A22
-(referência no fim).
+The method follows Bäuerlein & Avila (2021), *J. Fluid Mech.* 925, A22
+(reference at the end).
 
 ---
 
-## Começo rápido: interface gráfica
+## Quick start: graphical interface
 
-**Você só precisa ter o [Python 3.10 ou mais novo](https://www.python.org/downloads/)
-instalado.** No Windows, marque a opção *"Add python.exe to PATH"* durante a
-instalação do Python.
+**All you need is [Python 3.10 or newer](https://www.python.org/downloads/).**
+On Windows, tick *"Add python.exe to PATH"* while installing Python.
 
-1. Baixe o projeto: botão verde **Code → Download ZIP** no GitHub (e extraia),
-   ou `git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git`.
-2. Abra a interface:
+1. Get the project: green **Code → Download ZIP** button on GitHub (then
+   extract it), or
+   `git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git`.
+2. Open the interface:
 
-   | Sistema | Como abrir |
+   | System | How to open |
    |---|---|
-   | **Windows** | dê **dois cliques em `INICIAR_INTERFACE.bat`** |
-   | **Linux / macOS** | no terminal, dentro da pasta do projeto: `bash iniciar_interface.sh` |
+   | **Windows** | **double-click `START_GUI.bat`** |
+   | **Linux / macOS** | in a terminal, inside the project folder: `bash start_gui.sh` |
 
-Na **primeira vez** o lançador prepara tudo sozinho: cria o ambiente Python
-(pasta `.venv`) e instala o programa e a interface. Isso leva alguns minutos e
-precisa de internet. **Nas vezes seguintes a janela abre direto**, em cerca de
-um segundo e sem janela de console.
+The **first time**, the launcher prepares everything by itself: it creates the
+Python environment (`.venv` folder) and installs the program and the
+interface. This takes a few minutes and needs internet. **Afterwards the
+window opens right away**, in about one second and without a console window.
 
-Dica: arraste a pasta de um ensaio **sobre o `INICIAR_INTERFACE.bat`** para a
-interface já abrir nela.
+Tip: drop an experiment folder **onto `START_GUI.bat`** and the interface
+opens directly in it.
 
-**O que a interface faz hoje:** a página inicial abre a pasta de um ensaio e
-mostra o que há nela — os vídeos de frequência (com Ω), o vídeo de decaimento,
-a calibração e os resultados —, com filtro por tipo, busca e pré-visualização
-(primeiro quadro e metadados do vídeo, valores da calibração, conteúdo dos
-`.dat`, figuras). As etapas seguintes (configuração, calibração, processamento
-e resultados) estão em desenvolvimento; até lá, o processamento é feito pela
-linha de comando (seções abaixo).
+**What the interface does today:**
 
-O tema padrão é o escuro; em **Exibir → Tema** dá para escolher claro ou
-seguir o tema do sistema (a escolha fica salva).
+- **Home** opens an experiment folder and shows what is inside — the
+  frequency videos (with Ω), the free-decay video, the calibration and the
+  results — with a type filter, search and a preview (first frame and
+  metadata of a video, calibration values, content of the `.dat` files,
+  figures).
+- **Processing** runs one or more videos with live feedback (details below).
 
-**Se algo der errado:**
+The Configuration, Calibration and Results steps are being developed; until
+then the `.toml` file is edited in a text editor (section 3) and the
+calibration comes from MATLAB (section 2).
 
-| Situação | Solução |
+### Processing page
+
+1. **Configuration** (top): pick the `.toml` of the series. The list offers
+   the configs of the open folder, the recently used ones and those in
+   `configs/`; the one whose videos are in the folder opened on Home is
+   selected automatically. The chips below say whether every video was found,
+   whether the calibration is usable and where the results go (click
+   *Output* to open that folder). *Open in editor* + the reload button let you
+   edit the file and read it again.
+2. **Queue** (left): every run of the config, with Ω and its state. Tick the
+   videos to process (*All*, *None* or *Not yet processed* help). States:
+   *Waiting #n*, *Running x %*, *Done*, *Failed*, *Stopped — will resume*,
+   *Video not found*. Videos can be ticked or unticked while the queue runs.
+   A finished video leaves the queue (tick it again to redo it). The log
+   below shows the same messages as `slosh run`.
+3. **Live view** (right):
+   - the frame animation (same drawing as MATLAB's `MOSTRAR_FRAMES`);
+   - the live traces of the centre of mass;
+   - the current file, the frame and how many are left, the speed, the
+     estimated time, the position in the queue, the last result and two
+     progress bars.
+4. **Bar** (bottom):
+   - *CM X motion*, *CM Y motion* and *Frame animation* choose what the live
+     view shows, and can be changed while processing. They do not change the
+     results: both CM components are always computed and saved.
+   - *Frames per video* limits a quick test (0, shown as "whole window" =
+     the whole time window of the config).
+   - *Start*, *Pause*/*Resume*, *Next frame* (while paused) and *Stop*.
+
+The files written are the same as with `slosh run`. There is one
+difference when only some frequencies are processed: the rows of the
+response curves (`response_*.dat`) are **merged**. The rows of the processed
+frequencies are replaced, the rows of the others are kept, and the
+response figures are redrawn from the merged files. *Stop* interrupts the
+current video without saving it; videos already finished keep their results.
+Closing the window while processing asks for confirmation first.
+
+The default theme is dark; **View → Theme** switches to light or to following
+the system theme (the choice is remembered).
+
+**If something goes wrong:**
+
+| Situation | Solution |
 |---|---|
-| "Não encontrei o Python 3.10 ou mais novo" | instale o Python (link acima) marcando *Add python.exe to PATH* |
-| Erro durante a primeira instalação | confira a internet, apague a pasta `.venv` e abra o lançador de novo |
-| Quer forçar uma reinstalação | apague a pasta `.venv` e abra o lançador |
-| Erro inesperado com a interface aberta | aparece numa janela com os detalhes; o programa continua aberto |
+| "Python 3.10 or newer was not found" | install Python (link above) ticking *Add python.exe to PATH* |
+| Error during the first installation | check the internet connection, delete the `.venv` folder and run the launcher again |
+| You want to force a reinstall | delete the `.venv` folder and run the launcher |
+| Unexpected error while the interface is open | it is shown in a dialog with the details; the program stays open |
 
 ---
 
-## Instalação manual (linha de comando)
+## Manual installation (command line)
 
-Para quem vai usar o processamento pela linha de comando ou desenvolver.
-Se você já usou o lançador acima, o ambiente `.venv` já existe: pule para
-"ative o ambiente virtual".
+For command-line processing or development. If you already used the launcher
+above, the `.venv` environment exists: skip to "activate the virtual
+environment".
 
-Requer **Python 3.10 ou mais recente**.
+Requires **Python 3.10 or newer**.
 
 ```bash
 git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
@@ -74,7 +117,7 @@ cd irphee_sloshing_computer_vision
 python -m venv .venv
 ```
 
-Ative o ambiente virtual:
+Activate the virtual environment:
 
 ```bash
 # Windows
@@ -83,362 +126,389 @@ Ative o ambiente virtual:
 source .venv/bin/activate
 ```
 
-Instale o pacote:
+Install the package:
 
 ```bash
 pip install -e .
 ```
 
-Isso instala as dependências (NumPy, SciPy, OpenCV, Matplotlib) e o comando
-`slosh`. Para conferir:
+This installs the dependencies (NumPy, SciPy, OpenCV, Matplotlib) and the
+`slosh` command. To check:
 
 ```bash
 slosh --help
 ```
 
-Para desenvolver, instale também o `pytest` e rode os testes. Eles usam imagens
-sintéticas e não precisam de vídeo:
+For development, also install `pytest` and run the tests. They use synthetic
+images and need no video:
 
 ```bash
 pip install -e ".[dev]"
 pytest
 ```
 
-A interface também pode ser instalada e aberta manualmente, com o ambiente
-ativado:
+The interface can also be installed and opened manually, with the environment
+activated:
 
 ```bash
 pip install -e ".[gui]"
 slosh-gui
 ```
 
-(ou `slosh gui <pasta>`, ou `python -m slosh.gui <pasta>`).
+(or `slosh gui <folder>`, or `python -m slosh.gui <folder>`).
 
 ---
 
-## Uso rápido
+## Command-line usage
 
 ```bash
-slosh run configs/meu_ensaio.toml                    # todas as frequências
-slosh run configs/meu_ensaio.toml --freq 0960 0970   # só algumas
-slosh run configs/meu_ensaio.toml --max-frames 300   # teste rápido
-slosh run configs/meu_ensaio.toml --mostrar-frames   # janela com a detecção frame a frame
-slosh plot configs/meu_ensaio.toml                   # refaz os gráficos a partir dos .dat, sem vídeo
+slosh run configs/my_test.toml                    # every frequency
+slosh run configs/my_test.toml --freq 0960 0970   # only some
+slosh run configs/my_test.toml --max-frames 300   # quick test
+slosh run configs/my_test.toml --show-frames      # window with the frame-by-frame detection
+slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 ```
 
-Com `--mostrar-frames` abre uma janela que acompanha a detecção: líquido em
-cor translúcida, perfil detectado (vermelho), linha de repouso (laranja),
-paredes, centro do tanque, dots rastreados e o centro de massa (ponto azul).
-Teclas: **espaço** pausa/continua, **→** avança um frame quando pausado,
-**q** fecha a janela (o processamento continua). Desenhar custa tempo; use
-`--passo-vis 3` para desenhar 1 a cada 3 frames.
+`--show-frames` opens a window that follows the detection: liquid in a
+translucent colour, detected profile (red), still-water line (orange), walls,
+tank centre, tracked dots and the centre of mass (blue dot). Keys: **space**
+pause/resume, **→** next frame while paused, **q** close the window (processing
+continues). Drawing takes time; use `--display-step 3` to draw 1 out of 3
+frames.
 
-Antes de rodar você precisa de três coisas, descritas nas seções abaixo:
+Before running you need three things, described below:
 
-1. os **vídeos** do ensaio;
-2. os **arquivos de calibração** do setup;
-3. um **arquivo de configuração** (`.toml`).
+1. the **videos** of the experiment;
+2. the **calibration files** of the setup;
+3. a **configuration file** (`.toml`).
 
 ---
 
-## 1. Vídeos
+## 1. Videos
 
-Um vídeo por frequência de excitação, com a frequência no nome do arquivo:
+One video per forcing frequency, with the frequency in the file name:
 
 ```
-ensaio/
+experiment/
 ├── 064_4000_0900.mp4
 ├── 064_4000_0910.mp4
 └── ...
 ```
 
-A frequência é escrita como **Ω × 1000** com 4 dígitos, onde Ω = f / f₁ é a
-frequência adimensional (`0950` → Ω = 0,950). A frequência natural f₁ é
-calculada pelo programa a partir da largura do tanque e da altura d'água.
+The frequency is written as **Ω × 1000** with 4 digits, where Ω = f / f₁ is the
+dimensionless frequency (`0950` → Ω = 0.950). The natural frequency f₁ is
+computed by the program from the tank width and the water depth. A trailing
+`d` (e.g. `064_4000_1000d.mp4`) marks a free-decay video.
 
-O setup de filmagem precisa ter:
+The recording setup needs:
 
-- câmera fixa, enquadrando o tanque de frente;
-- contraste entre o líquido e o ar (líquido colorido e/ou iluminação de fundo);
-- dois dots escuros na parede do tanque, visíveis durante todo o ensaio.
-
----
-
-## 2. Calibração
-
-A calibração diz ao programa onde ficam as paredes do tanque, onde está a
-linha d'água em repouso, qual é a escala (mm por pixel) e como são os dots.
-Ela é feita **uma vez por setup** e lida de dois arquivos:
-
-> **Limitação atual:** a calibração ainda é gerada pelas rotinas MATLAB
-> originais do projeto (`calibrar_paredes.m` e `calibrar_por_decaimento.m`).
-> O port para Python está no roadmap. Enquanto isso, qualquer ferramenta que
-> grave os campos abaixo num `.mat` funciona, por exemplo
-> `scipy.io.savemat`.
-
-**`offsets_paredes.mat`**
-
-| Campo | Significado |
-|---|---|
-| `offset_L_px` | distância (px) do centro do tanque até a parede interna **esquerda** (negativa) |
-| `offset_R_px` | distância (px) do centro até a parede interna **direita** (positiva) |
-
-**`calibracao_decaimento.mat`** (pixels em convenção 1-based, como no MATLAB)
-
-| Campo | Significado |
-|---|---|
-| `y_ref_local` | linha da superfície em repouso, dentro da ROI |
-| `ref_centro_global` | coluna global do centro do tanque em repouso |
-| `px_to_mm_calib` | escala (mm/px) |
-| `ref_cx_L_rest`, `ref_cy_L_rest`, `ref_cx_R_rest`, `ref_cy_R_rest` | posição dos dois dots em repouso, dentro da ROI dos dots |
-| `template_L`, `template_R` | recorte de imagem de cada dot, usado no *template matching* |
-| `cal_y_dot_min`, `cal_y_dot_max`, `cal_x_dot_min`, `cal_x_dot_max` | *(opcional)* ROI dos dots usada na calibração |
-| `cal_usar_realce_dot` | *(opcional)* se o realce dos dots estava ligado |
-
-Quando os campos opcionais existem, o programa confere se a ROI dos dots e o
-realce da configuração são os mesmos da calibração. Se não forem, ele para com
-um erro em vez de produzir resultados errados.
+- a fixed camera, facing the tank;
+- contrast between liquid and air (coloured liquid and/or backlighting);
+- two dark dots on the tank wall, visible during the whole test.
 
 ---
 
-## 3. Arquivo de configuração
+## 2. Calibration
 
-Cada série de ensaios tem um arquivo TOML. Copie o exemplo e edite:
+The calibration tells the program where the tank walls are, where the
+still-water line is, what the scale is (mm per pixel) and what the dots look
+like. It is done **once per setup** and read from two files:
+
+> **Current limitation:** the calibration is still produced by the project's
+> original MATLAB routines (`calibrar_paredes.m` and
+> `calibrar_por_decaimento.m`). Porting them to Python is on the roadmap. In
+> the meantime, any tool that writes the fields below into a `.mat` file
+> works, for example `scipy.io.savemat`. File and field names are the ones
+> used by the MATLAB code.
+
+**`offsets_paredes.mat`** (wall offsets)
+
+| Field | Meaning |
+|---|---|
+| `offset_L_px` | distance (px) from the tank centre to the **left** inner wall (negative) |
+| `offset_R_px` | distance (px) from the centre to the **right** inner wall (positive) |
+
+**`calibracao_decaimento.mat`** (rest / free-decay calibration; 1-based pixels, as in MATLAB)
+
+| Field | Meaning |
+|---|---|
+| `y_ref_local` | still-water surface row, inside the ROI |
+| `ref_centro_global` | global column of the tank centre at rest |
+| `px_to_mm_calib` | scale (mm/px) |
+| `ref_cx_L_rest`, `ref_cy_L_rest`, `ref_cx_R_rest`, `ref_cy_R_rest` | position of the two dots at rest, inside the dot ROI |
+| `template_L`, `template_R` | image patch of each dot, used for *template matching* |
+| `cal_y_dot_min`, `cal_y_dot_max`, `cal_x_dot_min`, `cal_x_dot_max` | *(optional)* dot ROI used during calibration |
+| `cal_usar_realce_dot` | *(optional)* whether dot enhancement was on |
+
+When the optional fields exist, the program checks that the dot ROI and the
+enhancement setting of the configuration match the calibration. If they do
+not, it stops with an error instead of producing wrong results.
+
+---
+
+## 3. Configuration file
+
+Every test series has one TOML file. Copy the example and edit it:
 
 ```bash
-cp configs/exemplo_064_4000.toml configs/meu_ensaio.toml
+cp configs/example_064_4000.toml configs/my_test.toml
 ```
 
-Caminhos relativos são resolvidos a partir da pasta do próprio `.toml`. As ROIs
-usam pixels **1-based e inclusivos**, a mesma convenção dos visualizadores de
-imagem e do MATLAB.
+Relative paths are resolved from the folder of the `.toml` itself. ROIs use
+**1-based, inclusive** pixels, the same convention as image viewers and
+MATLAB.
 
 ```toml
-nome = "meu_ensaio"
+name = "my_test"
 
-[caminhos]
-video                 = "../dados/064_4000_{freq}.mp4"   # {freq} é substituído por 0900, 0910...
-saida_dados           = "../dados/resultados"
-calibracao_decaimento = "../dados/calibracao_decaimento.mat"
-offsets_paredes       = "../dados/offsets_paredes.mat"
+[paths]
+video             = "../data/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0910...
+output_data       = "../data/results"
+decay_calibration = "../data/calibracao_decaimento.mat"
+wall_offsets      = "../data/offsets_paredes.mat"
 
-[tanque]
-largura_mm     = 500     # largura interna
-altura_agua_mm = 400     # altura d'água em repouso
+[tank]
+width_mm       = 500     # inner width
+water_depth_mm = 400     # still-water depth
 
-[roi]          # janela (px) que contém a superfície livre
+[roi]          # window (px) containing the free surface
 y_min = 990
 y_max = 2000
 x_min = 380
 x_max = 1580
 
-[roi_dots]     # faixa (px) que contém os dois dots
+[roi_dots]     # band (px) containing the two dots
 y_min = 1848
 y_max = 1951
 x_min = 380
 x_max = 1580
 
-[ensaios]      # uma entrada por vídeo, na mesma ordem nas três listas
-freq     = ["0900", "0910", "0920"]
-t_inicio = [  40,     40,     40  ]   # início do regime estacionário (s)
-t_final  = [  90,     90,     90  ]   # fim do regime estacionário (s)
+[runs]         # one entry per video, in the same order in the three lists
+freq    = ["0900", "0910", "0920"]
+t_start = [  40,     40,     40  ]   # start of the steady state (s)
+t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 ```
 
-### Opções
+### Options
 
-| Seção / chave | Padrão | O que faz |
+| Section / key | Default | What it does |
 |---|---|---|
-| `[deteccao] modo_filtro` | `"V_drop"` | critério de detecção da superfície (tabela abaixo) |
-| `[deteccao] janela_busca` | `200` | meia-altura (px) da busca em torno da superfície do frame anterior |
-| `[deteccao] y_max_busca` | `808` | linha (px, dentro da ROI) abaixo da qual não se procura a superfície; evita o fundo do tanque |
-| `[deteccao] margem_parede_px` | `2` | colunas ignoradas junto a cada parede (menisco) |
-| `[deteccao] usar_realce_dot` | `false` | realce dos dots para cenas de baixo contraste; precisa ser igual ao da calibração |
-| `[deteccao.y_max_busca_freq]` | — | `y_max_busca` específico por frequência, ex.: `"0950" = 555` |
-| `[roi_x_freq]` | — | ROI horizontal reduzida por frequência, ex.: `"0950" = [400, 1560]` |
-| `[leitura] modo` | `"seek"` | `"seek"` pula direto para `t_inicio` (rápido); `"sequencial"` decodifica desde o início |
-| `[saida] salvar_eta` | `true` | grava o perfil completo η(x, t) |
-| `[saida] tipo_erro` | `"std"` | barras de erro: `"std"` (dispersão ciclo a ciclo) ou `"sem"` (erro padrão da média) |
-| `[caminhos] saida_imagens` | = `saida_dados` | pasta de figuras |
-| `[saida] salvar_graficos` | `true` | gera as figuras `.png` (desligue com `--sem-graficos`) |
-| `[saida] prefixo_figuras` | `"064"` | entra no nome das figuras por vídeo, ex.: `movimento_cm_064_0960.png` |
-| `[visualizacao] mostrar_frames` | `false` | abre a janela frame a frame (o mesmo que `--mostrar-frames`) |
-| `[visualizacao] passo` | `1` | desenha 1 a cada N frames (o mesmo que `--passo-vis`) |
+| `[detection] filter_mode` | `"V_drop"` | surface detection criterion (table below) |
+| `[detection] search_window` | `200` | half-height (px) of the search around the previous frame's surface |
+| `[detection] y_max_search` | `808` | row (px, inside the ROI) below which the surface is not searched; avoids the tank bottom |
+| `[detection] wall_margin_px` | `2` | columns ignored next to each wall (meniscus) |
+| `[detection] dot_enhance` | `false` | dot enhancement for low-contrast scenes; must match the calibration |
+| `[detection] dot_enhance_method` | `"tophat"` | `"tophat"` or `"channel"` |
+| `[detection.y_max_search_freq]` | — | per-frequency `y_max_search`, e.g. `"0950" = 555` |
+| `[roi_x_freq]` | — | narrower horizontal ROI for some frequencies, e.g. `"0950" = [400, 1560]` |
+| `[reading] mode` | `"seek"` | `"seek"` jumps straight to `t_start` (fast); `"sequential"` decodes from the beginning |
+| `[paths] output_figures` | = `output_data` | figures folder |
+| `[output] save_eta` | `true` | writes the full profile η(x, t) |
+| `[output] error_type` | `"std"` | error bars: `"std"` (cycle-to-cycle spread) or `"sem"` (standard error of the mean) |
+| `[output] save_figures` | `true` | writes the `.png` figures (turn off with `--no-figures`) |
+| `[output] figure_prefix` | `""` | goes into per-video figure names, e.g. `"064"` → `cm_x_064_0960.png` |
+| `[display] show_frames` | `false` | opens the frame-by-frame window (same as `--show-frames`) |
+| `[display] step` | `1` | draws 1 out of N frames (same as `--display-step`) |
 
-**Modos de detecção da superfície**
+**Surface detection modes**
 
-| `modo_filtro` | Quando usar |
+| `filter_mode` | When to use |
 |---|---|
-| `V_drop` | líquido mais escuro que o ar (ex.: iluminação âmbar) |
-| `S_rise` | iluminação branca e líquido saturado (colorido) |
-| `RG_rise` | líquido magenta/púrpura sobre fundo cinza |
-| `M_rise` | líquido magenta sobre fundo creme |
-| `M_zero_cross` | igual ao `M_rise`, mais robusto com sloshing forte e *run-up* nas paredes |
+| `V_drop` | liquid darker than the air (e.g. amber lighting) |
+| `S_rise` | white lighting and a saturated (coloured) liquid |
+| `RG_rise` | magenta/purple liquid on a grey background |
+| `M_rise` | magenta liquid on a cream background |
+| `M_zero_cross` | like `M_rise`, more robust with strong sloshing and *run-up* at the walls |
 
-**Como escolher `t_inicio` e `t_final`:** use só o trecho em que a oscilação
-já está estável (sem o transitório de partida). Todas as médias e barras de
-erro são calculadas nessa janela.
+**Choosing `t_start` and `t_end`:** use only the part where the oscillation is
+already steady (no start-up transient). Every mean and error bar is computed
+inside this window.
 
 ---
 
-## 4. Saídas
+## 4. Outputs
 
-Tudo vai para `[caminhos] saida_dados`. Os `.dat` são texto puro (colunas
-separadas por espaço) e abrem com `numpy.loadtxt`, Excel, MATLAB etc.
+Everything goes to `[paths] output_data`. The `.dat` files are plain text
+(space-separated columns) and open with `numpy.loadtxt`, Excel, MATLAB etc.
 
-### Curvas de resposta (uma linha por frequência)
+### Response curves (one row per frequency)
 
-| Arquivo | Colunas |
+| File | Columns |
 |---|---|
-| `dados_cm_total_percent.dat` | Ω, X̂ (%), erro |
-| `dados_cm_y_total_percent.dat` | Ω, Ŷ (%), erro |
-| `dados_superficie_percent.dat` | Ω, crista, vale, altura da onda, erro da crista, erro do vale (% de w) |
-| `dados_fase.dat` | Ω, defasagem CM–tanque (°), erro |
-| `dados_media_maior_menor.dat` | Ω, crista (mm), vale (mm) |
-| `dados_media_altura.dat` | Ω, altura da onda (mm), altura da onda (% de w) |
-| `dados_media_deslocamento_cm.dat` / `_cm_y.dat` | Ω, deslocamento médio do CM (mm) |
+| `response_cm_x.dat` | Ω, X̂ (%), error |
+| `response_cm_y.dat` | Ω, Ŷ (%), error |
+| `response_surface.dat` | Ω, crest, trough, wave height, crest error, trough error (% of w) |
+| `response_phase.dat` | Ω, CM–tank phase lag (°), error |
+| `response_crest_trough_mm.dat` | Ω, crest (mm), trough (mm) |
+| `response_wave_height.dat` | Ω, wave height (mm), wave height (% of w) |
+| `response_mean_abs_cm_x.dat` / `_cm_y.dat` | Ω, mean absolute CM displacement (mm) |
 
-Convenções:
+Conventions:
 
-- **X̂**: semi-amplitude do CM horizontal dividida pela largura `w` do tanque.
-- **Ŷ**: semi-amplitude do CM vertical dividida pela altura d'água `h`.
-- **Crista / vale**: média do pico de cada ciclo de excitação, divididos por `w`.
-- **Defasagem**: ≈ 0° bem abaixo da ressonância, −90° na ressonância e
-  ≈ −180° bem acima.
-- **Erro**: conforme `tipo_erro`. `std` é a dispersão de ciclo para ciclo;
-  `sem` é a incerteza da média (`std / √N`, com N = número de ciclos).
+- **X̂**: semi-amplitude of the horizontal CM divided by the tank width `w`.
+- **Ŷ**: semi-amplitude of the vertical CM divided by the water depth `h`.
+- **Crest / trough**: mean of the peak of every forcing cycle, divided by `w`.
+- **Phase lag**: ≈ 0° well below resonance, −90° at resonance and ≈ −180° well
+  above.
+- **Error**: according to `error_type`. `std` is the cycle-to-cycle spread;
+  `sem` is the uncertainty of the mean (`std / √N`, N = number of cycles).
 
-### Séries temporais (um arquivo por frequência `<f>`)
+### Time series (one file per frequency `<f>`)
 
-| Arquivo | Colunas |
+| File | Columns |
 |---|---|
-| `dados_movimento_cm_<f>.dat` | tempo (s), CM horizontal (mm) |
-| `dados_movimento_cm_y_<f>.dat` | tempo (s), CM vertical (mm) |
-| `dados_movimento_tanque_<f>.dat` | posição do tanque (mm) |
-| `dados_amp_lr_<f>.dat` | tempo (s), elevação de maior módulo na metade esquerda e na direita do tanque (mm, com sinal) |
-| `dados_cristas_vales_<f>.dat` | tempo (s), crista (% de w), vale (% de w) |
-| `dados_eta_perfil_<f>.dat` | perfil completo η(x, t), veja abaixo |
-| `resultado_<f>.npz` | todas as séries e resultados acima, num único arquivo |
+| `cm_x_<f>.dat` | time (s), horizontal CM (mm) |
+| `cm_y_<f>.dat` | time (s), vertical CM (mm) |
+| `tank_<f>.dat` | tank position (mm) |
+| `amp_left_right_<f>.dat` | time (s), elevation of largest magnitude in the left and right halves of the tank (mm, signed) |
+| `crests_troughs_<f>.dat` | time (s), crest (% of w), trough (% of w) |
+| `eta_profile_<f>.dat` | full profile η(x, t), see below |
+| `result_<f>.npz` | every series and result above, in a single file |
 
-Fora da janela `[t_inicio, t_final]` as séries valem `NaN`.
+Outside the `[t_start, t_end]` window the series are `NaN`.
 
-**Perfil η(x, t)** — registrado no referencial do tanque, como se ele
-estivesse parado:
+**Profile η(x, t)** — recorded in the tank frame of reference, as if the tank
+were still:
 
-- cada **linha** é uma posição x, de 0 (parede esquerda) até a largura do
-  tanque (parede direita), com cerca de um ponto por pixel;
-- cada **coluna** é um frame da janela estacionária;
-- o valor é a altura total da água a partir do fundo (mm);
-- `NaN` onde não há detecção (menisco junto às paredes).
+- every **row** is a position x, from 0 (left wall) to the tank width (right
+  wall), with about one point per pixel;
+- every **column** is a frame of the steady-state window;
+- the value is the total water height above the bottom (mm);
+- `NaN` where nothing was detected (meniscus next to the walls).
 
-### Gráficos
+### Figures
 
-Gerados em `[caminhos] saida_imagens` ao fim de cada vídeo. As curvas de
-resposta são refeitas a cada frequência, então dá para acompanhá-las crescendo
-durante a bateria.
+Written to `[paths] output_figures` at the end of each video. The response
+curves are redrawn after every frequency, so they can be watched growing
+during the series.
 
-| Arquivo | Conteúdo |
+| File | Content |
 |---|---|
-| `amp_<p>_freq_<f>_picos.png` | elevação nas metades esquerda e direita × tempo |
-| `amp_<p>_freq_<f>_maior_menor.png` | cristas e vales (% de w) × tempo |
-| `movimento_cm_<p>_<f>.png` | CM horizontal × tempo |
-| `movimento_cm_y_<p>_<f>.png` | CM vertical × tempo |
-| `movimento_tanque_<p>_<f>.png` | posição do tanque × tempo |
-| `fase_ciclo_<p>_<f>.png` | ciclo CM × posição do tanque |
-| `amplitude_superficie_omega.png` | cristas e vales × Ω, com barras de erro |
-| `diagrama_fase_bode.png` | defasagem × Ω, com barras de erro |
-| `amplitude_cm_omega.png` | X̂ × Ω, com barras de erro |
-| `amplitude_cm_y_omega.png` | Ŷ × Ω, com barras de erro |
+| `amp_left_right_<p>_<f>.png` | elevation in the left and right halves × time |
+| `crests_troughs_<p>_<f>.png` | crests and troughs (% of w) × time |
+| `cm_x_<p>_<f>.png` | horizontal CM × time |
+| `cm_y_<p>_<f>.png` | vertical CM × time |
+| `tank_<p>_<f>.png` | tank position × time |
+| `hysteresis_<p>_<f>.png` | CM × tank position loop |
+| `response_surface.png` | crests and troughs × Ω, with error bars |
+| `response_phase.png` | phase lag × Ω, with error bars |
+| `response_cm_x.png` | X̂ × Ω, with error bars |
+| `response_cm_y.png` | Ŷ × Ω, with error bars |
 
-`<p>` é o `prefixo_figuras` e `<f>` a frequência.
+`<p>` is `figure_prefix` (left out when empty) and `<f>` the frequency.
 
-`slosh plot` refaz todas as figuras a partir dos `.dat` salvos, sem processar
-vídeo. Com `--dados PASTA` ele lê outra pasta de resultados (inclusive com os
-`.dat` sem colunas de erro); `--saida PASTA` muda o destino; `--freq` limita as
-figuras por vídeo; `--so-resposta` gera só as quatro curvas de resposta.
+`slosh plot` redraws every figure from the saved `.dat` files, without
+processing video. `--data FOLDER` reads another results folder (including
+legacy MATLAB folders, with or without error columns); `--out FOLDER` changes
+the destination; `--freq` limits the per-video figures; `--response-only`
+draws only the four response curves.
 
-As funções também podem ser usadas direto em Python, com quaisquer arrays:
+The functions can also be used directly from Python, with any arrays:
 
 ```python
 from slosh import plots
-plots.plot_curva_cm(omega, x_hat, f1_hz, "figuras/", erro=erro_x_hat)
+plots.plot_cm_x_response(omega, x_hat, f1_hz, "figures/", err=err_x_hat)
 ```
 
-### Lendo os resultados
+### Reading the results
 
 ```python
 import numpy as np
 
-r = np.load("resultados/resultado_0960.npz")
-print(r["fase_graus"], "±", r["erro_fase_graus"])
+r = np.load("results/result_0960.npz")
+print(r["phase_deg"], "±", r["err_phase_deg"])
 
-eta = r["eta"]        # [posição x, frame], mm
-x   = r["xi_mm"]      # eixo x (mm), 0 = parede esquerda
-t   = r["tempo"]      # s
+eta = r["eta"]        # [position x, frame], mm
+x   = r["xi_mm"]      # x axis (mm), 0 = left wall
+t   = r["time"]       # s
 ```
 
 ---
 
-## 5. Problemas comuns
+## 5. Compatibility with older results and configs
 
-| Sintoma | Causa provável / solução |
+Earlier versions of this project (and the original MATLAB code) used
+Portuguese names. They are still understood:
+
+- **Result folders** written by MATLAB (`dados_*.dat`, `resultado_*.npz`) are
+  read by `slosh plot`, by the analysis tools and by the interface. New runs
+  write the English names listed above, e.g. `dados_fase.dat` →
+  `response_phase.dat`, `dados_movimento_cm_<f>.dat` → `cm_x_<f>.dat`. The
+  full mapping is in `src/slosh/filenames.py`.
+- **Config files** with the old keys (`[caminhos]`, `saida_dados`, `[ensaios]`,
+  `t_inicio`, …) still load; `slosh run` prints which keys to rename. The full
+  mapping is in `src/slosh/config.py` (`LEGACY_SECTIONS`, `LEGACY_KEYS`).
+- **Interface preferences** (recent folders, theme) saved by earlier versions
+  are kept.
+
+---
+
+## 6. Troubleshooting
+
+| Symptom | Probable cause / solution |
 |---|---|
-| `Calibração INCOMPATÍVEL com a ROI dos dots` | `[roi_dots]` diferente da usada na calibração: corrija a ROI ou recalibre |
-| `Realce do dot INCOMPATÍVEL` | `usar_realce_dot` diferente do da calibração |
-| `ensaios.freq, t_inicio e t_final precisam ter o mesmo tamanho` | as três listas de `[ensaios]` têm tamanhos diferentes |
-| `TOMLDecodeError: Invalid statement (at line 1, column 1)` | o `.toml` foi salvo em UTF-8 **com BOM** (comum no PowerShell 5.1). Salve como UTF-8 sem BOM |
-| Superfície "mergulha" até o fundo do tanque | reduza `y_max_busca` ou defina `y_max_busca_freq` para aquela frequência |
-| Superfície errada junto às paredes | aumente `margem_parede_px` |
-| Vídeo não abre | confira o padrão `video` e o codec; o OpenCV precisa conseguir decodificar o arquivo |
-| Processamento lento | teste primeiro com `--max-frames 300` e uma frequência (`--freq`) |
+| `Calibration INCOMPATIBLE with the dot ROI` | `[roi_dots]` differs from the one used during calibration: fix the ROI or recalibrate |
+| `Dot enhancement INCOMPATIBLE` | `dot_enhance` differs from the calibration |
+| `runs.freq, runs.t_start and runs.t_end must have the same length` | the three lists of `[runs]` have different lengths |
+| `TOMLDecodeError: Invalid statement (at line 1, column 1)` | the `.toml` was saved as UTF-8 **with BOM** (common with PowerShell 5.1). Save it as UTF-8 without BOM |
+| The surface "dives" to the tank bottom | lower `y_max_search` or set `y_max_search_freq` for that frequency |
+| Wrong surface next to the walls | increase `wall_margin_px` |
+| The video does not open | check the `video` pattern and the codec; OpenCV must be able to decode the file |
+| Slow processing | test first with `--max-frames 300` and one frequency (`--freq`) |
 
 ---
 
-## Organização do código
+## Code layout
 
 ```
-INICIAR_INTERFACE.bat   lançador da interface no Windows (dois cliques)
-iniciar_interface.sh    lançador da interface no Linux / macOS
+START_GUI.bat       interface launcher for Windows (double-click)
+start_gui.sh        interface launcher for Linux / macOS
 src/slosh/
-  cli.py            comando `slosh`
-  config.py         leitura do arquivo .toml
-  calibration.py    leitura e validação da calibração
-  video.py          leitura dos vídeos
-  dots.py           rastreamento do tanque pelos dots (template matching)
-  surface.py        detecção e filtragem do perfil da superfície livre
-  physics.py        frequência natural, CM, amplitudes e defasagem
-  stats.py          barras de erro e picos por ciclo
-  pipeline.py       processamento de cada vídeo e gravação das saídas
-  viewer.py         janela de visualização frame a frame
-  plots.py          gráficos por vídeo e curvas de resposta
-  gui/              interface gráfica (PySide6): scan.py é a lógica, sem Qt
-  matlab_compat.py  equivalentes numéricos exatos de funções do MATLAB
-  analysis/         análises a partir dos .dat, sem vídeo
-tests/              testes com imagens sintéticas
-configs/            exemplos de configuração
+  cli.py            the `slosh` command
+  config.py         reading of the .toml file (+ legacy keys)
+  calibration.py    reading and checking of the calibration
+  video.py          video reading
+  dots.py           tank tracking with the dots (template matching)
+  surface.py        detection and filtering of the free-surface profile
+  physics.py        natural frequency, CM, amplitudes and phase lag
+  stats.py          error bars and per-cycle peaks
+  pipeline.py       processing of each video and writing of the outputs
+  filenames.py      output file names (+ legacy MATLAB names)
+  viewer.py         frame-by-frame display window
+  plots.py          per-video figures and response curves
+  gui/              graphical interface (PySide6)
+    home.py           Home page (scan.py: Qt-free folder logic)
+    processing.py     Processing page; worker.py runs the pipeline in a thread,
+                      jobs.py is the (Qt-free) queue, live.py the animation/traces
+  matlab_compat.py  exact numerical equivalents of MATLAB functions
+  analysis/         analyses on the .dat files, without video
+tests/              tests with synthetic images
+configs/            configuration examples
 ```
 
-Todo o pacote usa índices **0-based**. A conversão a partir da convenção 1-based
-das ROIs e da calibração acontece só em `config.py` e `calibration.py`.
+The whole package uses **0-based** indices. The conversion from the 1-based
+convention of the ROIs and of the calibration only happens in `config.py` and
+`calibration.py`.
 
 ---
 
 ## Roadmap
 
-- Calibração interativa em Python (fim da dependência do MATLAB).
-- Processamento de várias frequências em paralelo.
-- Precisão sub-pixel e suavização temporal na detecção da superfície.
-- Ajuste do modelo de Duffing às curvas de resposta.
-- Vídeo curto de exemplo e integração contínua rodando os testes.
+- Interactive calibration in Python (no more MATLAB dependency).
+- Processing several frequencies in parallel.
+- Sub-pixel precision and temporal smoothing in the surface detection.
+- Duffing model fit to the response curves.
+- Short example video and continuous integration running the tests.
 
-## Contribuindo
+## Contributing
 
-Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licença
+## License
 
 [MIT](LICENSE).
 
-## Referência
+## Reference
 
 Bäuerlein, B. & Avila, K. (2021). *Phase lag predicts nonlinear response maxima
 in liquid-sloshing experiments.* Journal of Fluid Mechanics, 925, A22.

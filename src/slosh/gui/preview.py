@@ -1,8 +1,8 @@
-"""Painel de pré-visualização do item selecionado na página inicial.
+"""Preview panel for the item selected on the home page.
 
-A leitura (``ler_previa``) não usa Qt e roda numa thread do ``QThreadPool``;
-o painel só monta a exibição quando o resultado chega, descartando respostas
-de seleções antigas.
+Reading (``read_preview``) uses no Qt and runs on a ``QThreadPool`` thread;
+the panel only builds the display when the result arrives, discarding answers
+that belong to an older selection.
 """
 
 from __future__ import annotations
@@ -24,20 +24,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .scan import CATEGORIAS, Entrada, listar, tamanho_legivel
+from .scan import CATEGORIES, Entry, human_size, list_folder
 
-MAX_LARGURA_QUADRO = 960       # px da miniatura do vídeo
-MAX_LINHAS_TEXTO = 60
-MAX_CHARS_LINHA = 240
+MAX_FRAME_WIDTH = 960      # px of the video thumbnail
+MAX_TEXT_LINES = 60
+MAX_LINE_CHARS = 240
 
 
 # =========================================================================
-# leitura (sem Qt, roda em thread)
+# reading (no Qt, runs on a worker thread)
 # =========================================================================
-def _duracao(seg: float) -> str:
-    if not np.isfinite(seg) or seg <= 0:
+def _duration(sec: float) -> str:
+    if not np.isfinite(sec) or sec <= 0:
         return "—"
-    m, s = divmod(seg, 60)
+    m, s = divmod(sec, 60)
     return f"{int(m)} min {s:04.1f} s" if m else f"{s:.1f} s"
 
 
@@ -46,7 +46,7 @@ def _video(p: Path, omega) -> dict:
 
     cap = cv2.VideoCapture(str(p))
     if not cap.isOpened():
-        return {"erro": "O OpenCV não conseguiu abrir este vídeo (codec não suportado?)."}
+        return {"error": "OpenCV could not open this video (unsupported codec?)."}
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or float("nan")
         n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -59,24 +59,24 @@ def _video(p: Path, omega) -> dict:
 
     img = None
     if ok and frame is not None:
-        esc = min(1.0, MAX_LARGURA_QUADRO / frame.shape[1])
-        if esc < 1:
-            frame = cv2.resize(frame, None, fx=esc, fy=esc, interpolation=cv2.INTER_AREA)
+        scale = min(1.0, MAX_FRAME_WIDTH / frame.shape[1])
+        if scale < 1:
+            frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         img = np.ascontiguousarray(frame[..., ::-1])  # BGR -> RGB
 
-    campos = [
-        ("Resolução", f"{w} × {h} px"),
-        ("Taxa de quadros", f"{fps:.2f} fps" if np.isfinite(fps) else "—"),
-        ("Quadros", f"{n:,}".replace(",", ".")),
-        ("Duração", _duracao(n / fps if fps else float("nan"))),
+    fields = [
+        ("Resolution", f"{w} × {h} px"),
+        ("Frame rate", f"{fps:.2f} fps" if np.isfinite(fps) else "—"),
+        ("Frames", f"{n:,}"),
+        ("Duration", _duration(n / fps if fps else float("nan"))),
         ("Codec", codec),
     ]
     if omega is not None:
-        campos.append(("Frequência", f"Ω = {omega:.3f}"))
-    return {"imagem": img, "campos": campos, "legenda": "Primeiro quadro do vídeo"}
+        fields.append(("Frequency", f"Ω = {omega:.3f}"))
+    return {"image": img, "fields": fields, "caption": "First frame of the video"}
 
 
-def _calibracao(p: Path) -> dict:
+def _calibration(p: Path) -> dict:
     from scipy.io import loadmat
 
     S = loadmat(p)
@@ -86,139 +86,138 @@ def _calibracao(p: Path) -> dict:
             return None
         return float(np.asarray(S[k]).ravel()[0])
 
-    campos = []
+    fields = []
     if p.name == "offsets_paredes.mat":
         L, R = v("offset_L_px"), v("offset_R_px")
         if L is not None and R is not None:
-            campos += [
-                ("Parede esquerda", f"{L:+.0f} px do centro"),
-                ("Parede direita", f"{R:+.0f} px do centro"),
-                ("Largura entre paredes", f"{R - L:.0f} px"),
+            fields += [
+                ("Left wall", f"{L:+.0f} px from the centre"),
+                ("Right wall", f"{R:+.0f} px from the centre"),
+                ("Distance between walls", f"{R - L:.0f} px"),
             ]
         tl = S.get("tpl_paredes_L")
         if tl is not None and np.asarray(tl).size:
-            campos.append(("Templates dos dots", "×".join(map(str, np.asarray(tl).shape)) + " px"))
-        dica = ("Gerado pelos 4 cliques da calibração interativa: as duas paredes "
-                "internas e os dois dots.")
+            fields.append(("Dot templates", "×".join(map(str, np.asarray(tl).shape)) + " px"))
+        note = "Produced by the 4 clicks of the interactive calibration: both inner walls and both dots."
     else:
         yref, cen, px = v("y_ref_local"), v("ref_centro_global"), v("px_to_mm_calib")
         if yref is not None:
-            campos.append(("Linha d'água em repouso", f"linha {yref:.0f} da ROI"))
+            fields.append(("Still-water line", f"row {yref:.0f} of the ROI"))
         if cen is not None:
-            campos.append(("Centro do tanque em repouso", f"coluna {cen:.1f}"))
+            fields.append(("Tank centre at rest", f"column {cen:.1f}"))
         if px is not None:
-            campos.append(("Escala", f"{px:.6f} mm/px"))
-        # escala implícita pelas paredes (mesma pasta), se houver
-        par = p.with_name("offsets_paredes.mat")
-        if px is not None and par.is_file():
-            P = loadmat(par)
+            fields.append(("Scale", f"{px:.6f} mm/px"))
+        # wall distance implied by this scale (same folder), if available
+        walls = p.with_name("offsets_paredes.mat")
+        if px is not None and walls.is_file():
+            P = loadmat(walls)
             try:
-                larg = float(np.ravel(P["offset_R_px"])[0] - np.ravel(P["offset_L_px"])[0])
-                campos.append(("Largura das paredes nessa escala", f"{larg * px:.1f} mm"))
+                width = float(np.ravel(P["offset_R_px"])[0] - np.ravel(P["offset_L_px"])[0])
+                fields.append(("Wall distance at this scale", f"{width * px:.1f} mm"))
             except (KeyError, IndexError):
                 pass
         if all(k in S for k in ("cal_y_dot_min", "cal_y_dot_max")):
-            campos.append(("ROI dos dots (y)", f"{v('cal_y_dot_min'):.0f} – {v('cal_y_dot_max'):.0f} px"))
-        realce = v("cal_usar_realce_dot")
-        campos.append(("Realce dos dots", "não registrado" if realce is None else ("sim" if realce else "não")))
-        dica = "Gerado a partir do vídeo de decaimento, com o líquido em repouso."
-    return {"campos": campos, "texto": dica}
+            fields.append(("Dot ROI (y)", f"{v('cal_y_dot_min'):.0f} – {v('cal_y_dot_max'):.0f} px"))
+        enh = v("cal_usar_realce_dot")
+        fields.append(("Dot enhancement", "not recorded" if enh is None else ("yes" if enh else "no")))
+        note = "Produced from the free-decay video, with the liquid at rest."
+    return {"fields": fields, "text": note}
 
 
-def _mat_generico(p: Path) -> dict:
+def _generic_mat(p: Path) -> dict:
     from scipy.io import whosmat
 
     try:
         vs = whosmat(p)
-    except Exception as e:  # noqa: BLE001 (ex.: .mat v7.3/HDF5)
-        return {"erro": f"Não foi possível ler as variáveis: {e}"}
-    linhas = [f"{n:<28s} {'×'.join(map(str, s)):>14s}  {c}" for n, s, c in vs]
-    return {"campos": [("Variáveis", str(len(vs)))], "texto": "\n".join(linhas)}
+    except Exception as e:  # noqa: BLE001 (e.g. v7.3/HDF5 .mat)
+        return {"error": f"Could not read the variables: {e}"}
+    lines = [f"{n:<28s} {'×'.join(map(str, s)):>14s}  {c}" for n, s, c in vs]
+    return {"fields": [("Variables", str(len(vs)))], "text": "\n".join(lines), "mono": True}
 
 
 def _npz(p: Path) -> dict:
     with np.load(p, allow_pickle=False) as z:
-        linhas = []
+        lines = []
         for k in z.files:
             a = z[k]
-            forma = "escalar" if a.ndim == 0 else "×".join(map(str, a.shape))
-            linhas.append(f"{k:<20s} {forma:>14s}  {a.dtype}")
-    return {"campos": [("Arrays", str(len(linhas)))], "texto": "\n".join(linhas)}
+            shape = "scalar" if a.ndim == 0 else "×".join(map(str, a.shape))
+            lines.append(f"{k:<20s} {shape:>14s}  {a.dtype}")
+    return {"fields": [("Arrays", str(len(lines)))], "text": "\n".join(lines), "mono": True}
 
 
-def _texto(p: Path, contar_dat: bool) -> dict:
-    linhas, n_linhas, n_col = [], 0, None
+def _text(p: Path, count_columns: bool) -> dict:
+    lines, n_lines, n_cols = [], 0, None
     with open(p, "r", encoding="utf-8", errors="replace") as fh:
-        for linha in fh:
-            if n_linhas < MAX_LINHAS_TEXTO:
-                s = linha.rstrip("\n")
-                linhas.append(s if len(s) <= MAX_CHARS_LINHA else s[:MAX_CHARS_LINHA] + " …")
-            if contar_dat and n_col is None and linha.strip():
-                n_col = len(linha.split())
-            n_linhas += 1
-    campos = [("Linhas", f"{n_linhas:,}".replace(",", "."))]
-    if contar_dat and n_col is not None:
-        campos.append(("Colunas", str(n_col)))
-        if p.name.startswith("dados_eta_perfil_"):
-            campos.append(("Conteúdo", "η(x, t): linhas = posição x, colunas = quadros"))
-    if n_linhas > MAX_LINHAS_TEXTO:
-        linhas.append(f"… ({n_linhas - MAX_LINHAS_TEXTO} linhas a mais)")
-    return {"campos": campos, "texto": "\n".join(linhas), "mono": True}
+        for line in fh:
+            if n_lines < MAX_TEXT_LINES:
+                s = line.rstrip("\n")
+                lines.append(s if len(s) <= MAX_LINE_CHARS else s[:MAX_LINE_CHARS] + " …")
+            if count_columns and n_cols is None and line.strip():
+                n_cols = len(line.split())
+            n_lines += 1
+    fields = [("Lines", f"{n_lines:,}")]
+    if count_columns and n_cols is not None:
+        fields.append(("Columns", str(n_cols)))
+        if p.name.startswith(("eta_profile_", "dados_eta_perfil_")):
+            fields.append(("Content", "η(x, t): rows = position x, columns = frames"))
+    if n_lines > MAX_TEXT_LINES:
+        lines.append(f"… ({n_lines - MAX_TEXT_LINES} more lines)")
+    return {"fields": fields, "text": "\n".join(lines), "mono": True}
 
 
-def _pasta(p: Path) -> dict:
-    itens = listar(p)
-    cont = {c: 0 for c in CATEGORIAS}
-    for it in itens:
-        cont[it.categoria] += 1
-    campos = [(c, str(n)) for c, n in cont.items() if n]
-    return {"campos": campos or [("Conteúdo", "pasta vazia")],
-            "texto": "Clique duas vezes para entrar na pasta."}
+def _folder(p: Path) -> dict:
+    items = list_folder(p)
+    count = {c: 0 for c in CATEGORIES}
+    for it in items:
+        count[it.category] += 1
+    fields = [(c, str(n)) for c, n in count.items() if n]
+    return {"fields": fields or [("Content", "empty folder")],
+            "text": "Double-click to open the folder."}
 
 
-def ler_previa(ent: Entrada) -> dict:
-    """Informações para exibir o item. Nunca levanta exceção: devolve {'erro': ...}."""
-    p = ent.caminho
+def read_preview(entry: Entry) -> dict:
+    """Information used to display the item. Never raises: returns {'error': ...}."""
+    p = entry.path
     try:
-        if ent.tipo == "pasta":
-            return _pasta(p)
-        if ent.tipo.startswith("video"):
-            return _video(p, ent.omega)
-        if ent.tipo == "imagem":
-            return {"arquivo_imagem": str(p)}
-        if ent.tipo == "calibracao":
-            return _calibracao(p)
+        if entry.kind == "folder":
+            return _folder(p)
+        if entry.kind.startswith("video"):
+            return _video(p, entry.omega)
+        if entry.kind == "image":
+            return {"image_file": str(p)}
+        if entry.kind == "calibration":
+            return _calibration(p)
         if p.suffix.lower() == ".mat":
-            return _mat_generico(p)
-        if ent.tipo == "npz":
+            return _generic_mat(p)
+        if p.suffix.lower() == ".npz":
             return _npz(p)
         if p.suffix.lower() == ".dat":
-            return _texto(p, contar_dat=True)
-        if ent.tipo in ("config", "texto"):
-            return _texto(p, contar_dat=False)
-        return {"texto": "Sem pré-visualização para este tipo de arquivo."}
+            return _text(p, count_columns=True)
+        if entry.kind in ("config", "text"):
+            return _text(p, count_columns=False)
+        return {"text": "No preview for this type of file."}
     except Exception as e:  # noqa: BLE001
-        return {"erro": f"{type(e).__name__}: {e}"}
+        return {"error": f"{type(e).__name__}: {e}"}
 
 
 # =========================================================================
 # widgets
 # =========================================================================
-class _Sinais(QObject):
-    pronto = Signal(int, object)
+class _Signals(QObject):
+    ready = Signal(int, object)
 
 
-class _Tarefa(QRunnable):
-    def __init__(self, ident: int, ent: Entrada, sinais: _Sinais):
+class _Task(QRunnable):
+    def __init__(self, ident: int, entry: Entry, signals: _Signals):
         super().__init__()
-        self.ident, self.ent, self.sinais = ident, ent, sinais
+        self.ident, self.entry, self.signals = ident, entry, signals
 
     def run(self):
-        self.sinais.pronto.emit(self.ident, ler_previa(self.ent))
+        self.signals.ready.emit(self.ident, read_preview(self.entry))
 
 
-class ImagemAjustavel(QLabel):
-    """QLabel que reescala a imagem para caber, mantendo a proporção."""
+class ScaledImage(QLabel):
+    """QLabel that rescales its image to fit, keeping the aspect ratio."""
 
     def __init__(self):
         super().__init__()
@@ -227,154 +226,154 @@ class ImagemAjustavel(QLabel):
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setMinimumHeight(120)
 
-    def definir(self, pix: QPixmap | None):
+    def set_image(self, pix: QPixmap | None):
         self._orig = pix
-        self._atualizar()
+        self._refresh()
 
-    def resizeEvent(self, ev):  # noqa: N802 (API Qt)
+    def resizeEvent(self, ev):  # noqa: N802 (Qt API)
         super().resizeEvent(ev)
-        self._atualizar()
+        self._refresh()
 
-    def _atualizar(self):
+    def _refresh(self):
         if self._orig is None or self._orig.isNull():
             self.clear()
             return
         self.setPixmap(self._orig.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
-class PainelPrevia(QWidget):
+class PreviewPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._ident = 0
-        self._ent: Entrada | None = None
-        self._sinais = _Sinais()
-        self._sinais.pronto.connect(self._receber)
+        self._entry: Entry | None = None
+        self._signals = _Signals()
+        self._signals.ready.connect(self._receive)
         self._pool = QThreadPool.globalInstance()
 
-        self.titulo = QLabel()
-        self.titulo.setObjectName("previaTitulo")
-        self.titulo.setWordWrap(True)
-        self.subtitulo = QLabel()
-        self.subtitulo.setObjectName("previaSubtitulo")
+        self.title = QLabel()
+        self.title.setObjectName("previewTitle")
+        self.title.setWordWrap(True)
+        self.subtitle = QLabel()
+        self.subtitle.setObjectName("previewSubtitle")
 
         self.stack = QStackedWidget()
-        vazio = QLabel("Selecione um arquivo para ver os detalhes.")
-        vazio.setAlignment(Qt.AlignCenter)
-        vazio.setObjectName("textoSuave")
-        self.stack.addWidget(vazio)
+        empty = QLabel("Select a file to see its details.")
+        empty.setAlignment(Qt.AlignCenter)
+        empty.setObjectName("mutedText")
+        self.stack.addWidget(empty)
 
         det = QWidget()
         dl = QVBoxLayout(det)
         dl.setContentsMargins(0, 0, 0, 0)
-        self.imagem = ImagemAjustavel()
-        self.legenda = QLabel()
-        self.legenda.setObjectName("textoSuave")
-        self.legenda.setAlignment(Qt.AlignCenter)
+        self.image = ScaledImage()
+        self.caption = QLabel()
+        self.caption.setObjectName("mutedText")
+        self.caption.setAlignment(Qt.AlignCenter)
         self.form = QFormLayout()
         self.form.setLabelAlignment(Qt.AlignRight)
-        self.dica = QLabel()          # observação curta (não ocupa a caixa de texto)
-        self.dica.setObjectName("textoSuave")
-        self.dica.setWordWrap(True)
-        self.texto = QPlainTextEdit()
-        self.texto.setReadOnly(True)
-        self.texto.setLineWrapMode(QPlainTextEdit.NoWrap)
-        dl.addWidget(self.imagem, 3)
-        dl.addWidget(self.legenda)
+        self.note = QLabel()          # short remark (does not take the text box)
+        self.note.setObjectName("mutedText")
+        self.note.setWordWrap(True)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
+        dl.addWidget(self.image, 3)
+        dl.addWidget(self.caption)
         dl.addLayout(self.form)
-        dl.addWidget(self.dica)
-        dl.addWidget(self.texto, 2)
+        dl.addWidget(self.note)
+        dl.addWidget(self.text, 2)
         dl.addStretch(0)
         self.stack.addWidget(det)
 
-        self.bt_abrir = QPushButton("Abrir com o programa padrão")
-        self.bt_abrir.clicked.connect(self._abrir_externo)
-        self.bt_abrir.setEnabled(False)
-        bts = QHBoxLayout()
-        bts.addStretch(1)
-        bts.addWidget(self.bt_abrir)
+        self.open_button = QPushButton("Open with the default program")
+        self.open_button.clicked.connect(self._open_external)
+        self.open_button.setEnabled(False)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(self.open_button)
 
         lay = QVBoxLayout(self)
-        lay.addWidget(self.titulo)
-        lay.addWidget(self.subtitulo)
+        lay.addWidget(self.title)
+        lay.addWidget(self.subtitle)
         lay.addWidget(self.stack, 1)
-        lay.addLayout(bts)
-        self.limpar()
+        lay.addLayout(buttons)
+        self.clear()
 
     # ------------------------------------------------------------------
-    def limpar(self):
+    def clear(self):
         self._ident += 1
-        self._ent = None
-        self.titulo.setText("Pré-visualização")
-        self.subtitulo.setText("")
+        self._entry = None
+        self.title.setText("Preview")
+        self.subtitle.setText("")
         self.stack.setCurrentIndex(0)
-        self.bt_abrir.setEnabled(False)
+        self.open_button.setEnabled(False)
 
-    def mostrar(self, ent: Entrada):
+    def show_entry(self, entry: Entry):
         self._ident += 1
-        self._ent = ent
-        self.titulo.setText(ent.nome)
-        info = [ent.rotulo]
-        if ent.tamanho is not None:
-            info.append(tamanho_legivel(ent.tamanho))
-        self.subtitulo.setText(" · ".join(info) + " · carregando…")
-        self.bt_abrir.setEnabled(not ent.eh_pasta)
-        self._pool.start(_Tarefa(self._ident, ent, self._sinais))
+        self._entry = entry
+        self.title.setText(entry.name)
+        info = [entry.label]
+        if entry.size is not None:
+            info.append(human_size(entry.size))
+        self.subtitle.setText(" · ".join(info) + " · loading…")
+        self.open_button.setEnabled(not entry.is_folder)
+        self._pool.start(_Task(self._ident, entry, self._signals))
 
-    def _receber(self, ident: int, dados: dict):
-        if ident != self._ident or self._ent is None:
-            return  # resposta de uma seleção antiga
-        self.subtitulo.setText(self.subtitulo.text().replace(" · carregando…", ""))
-        self._limpar_form()
+    def _receive(self, ident: int, data: dict):
+        if ident != self._ident or self._entry is None:
+            return  # answer to an older selection
+        self.subtitle.setText(self.subtitle.text().replace(" · loading…", ""))
+        self._clear_form()
 
         pix = None
-        if dados.get("imagem") is not None:
-            a = dados["imagem"]
+        if data.get("image") is not None:
+            a = data["image"]
             qimg = QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QImage.Format_RGB888).copy()
             pix = QPixmap.fromImage(qimg)
-        elif dados.get("arquivo_imagem"):
-            pix = QPixmap(dados["arquivo_imagem"])
+        elif data.get("image_file"):
+            pix = QPixmap(data["image_file"])
             if not pix.isNull():
-                self.form.addRow("Dimensões:", QLabel(f"{pix.width()} × {pix.height()} px"))
-        self.imagem.definir(pix)
-        self.imagem.setVisible(pix is not None)
-        self.legenda.setText(dados.get("legenda", ""))
-        self.legenda.setVisible(bool(dados.get("legenda")) and pix is not None)
+                self.form.addRow("Size:", QLabel(f"{pix.width()} × {pix.height()} px"))
+        self.image.set_image(pix)
+        self.image.setVisible(pix is not None)
+        self.caption.setText(data.get("caption", ""))
+        self.caption.setVisible(bool(data.get("caption")) and pix is not None)
 
-        if "erro" in dados:
-            rot = QLabel(dados["erro"])
-            rot.setWordWrap(True)
-            rot.setObjectName("textoErro")
-            self.form.addRow(rot)
-        for chave, valor in dados.get("campos", []):
-            v = QLabel(valor)
+        if "error" in data:
+            lbl = QLabel(data["error"])
+            lbl.setWordWrap(True)
+            lbl.setObjectName("errorText")
+            self.form.addRow(lbl)
+        for key, value in data.get("fields", []):
+            v = QLabel(value)
             v.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.form.addRow(f"{chave}:", v)
+            self.form.addRow(f"{key}:", v)
 
-        txt = dados.get("texto")
-        curto = bool(txt) and not dados.get("mono") and "\n" not in txt and len(txt) < 300
-        self.dica.setText(txt if curto else "")
-        self.dica.setVisible(curto)
-        if curto:
+        txt = data.get("text")
+        short = bool(txt) and not data.get("mono") and "\n" not in txt and len(txt) < 300
+        self.note.setText(txt if short else "")
+        self.note.setVisible(short)
+        if short:
             txt = None
-        self.texto.setVisible(bool(txt))
-        # sem caixa de texto, um espaço elástico mantém o formulário no topo
-        self.layout_detalhe_elastico(not txt and pix is None)
+        self.text.setVisible(bool(txt))
+        # without the text box, an elastic space keeps the form at the top
+        self._set_elastic_bottom(not txt and pix is None)
         if txt:
-            f = QFont("Consolas" if dados.get("mono") else self.font().family())
-            f.setStyleHint(QFont.Monospace if dados.get("mono") else QFont.AnyStyle)
-            self.texto.setFont(f)
-            self.texto.setPlainText(txt)
-            self.texto.setLineWrapMode(QPlainTextEdit.NoWrap if dados.get("mono") else QPlainTextEdit.WidgetWidth)
+            f = QFont("Consolas" if data.get("mono") else self.font().family())
+            f.setStyleHint(QFont.Monospace if data.get("mono") else QFont.AnyStyle)
+            self.text.setFont(f)
+            self.text.setPlainText(txt)
+            self.text.setLineWrapMode(QPlainTextEdit.NoWrap if data.get("mono") else QPlainTextEdit.WidgetWidth)
         self.stack.setCurrentIndex(1)
 
-    def layout_detalhe_elastico(self, ativo: bool):
+    def _set_elastic_bottom(self, on: bool):
         lay = self.stack.widget(1).layout()
-        lay.setStretch(lay.count() - 1, 1 if ativo else 0)
+        lay.setStretch(lay.count() - 1, 1 if on else 0)
 
-    def _limpar_form(self):
+    def _clear_form(self):
         while self.form.rowCount():
             self.form.removeRow(0)
 
-    def _abrir_externo(self):
-        if self._ent is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._ent.caminho)))
+    def _open_external(self):
+        if self._entry is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._entry.path)))

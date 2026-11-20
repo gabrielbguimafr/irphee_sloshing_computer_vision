@@ -1,63 +1,63 @@
 @echo off
 REM ======================================================================
-REM  slosh - INICIA A INTERFACE GRAFICA (Windows)
+REM  slosh - STARTS THE GRAPHICAL INTERFACE (Windows)
 REM
-REM  Uso: de dois cliques neste arquivo.
-REM       Tambem da para arrastar a pasta de um ensaio sobre ele: a
-REM       interface ja abre nessa pasta.
+REM  Usage: double-click this file.
+REM         You can also drop an experiment folder onto it: the interface
+REM         then opens directly in that folder.
 REM
-REM  Na primeira vez ele prepara o ambiente sozinho (cria a pasta .venv e
-REM  instala o programa com a interface). Isso leva alguns minutos e
-REM  precisa de internet. Nas vezes seguintes a janela abre direto.
+REM  The first time, it prepares everything by itself (creates the .venv
+REM  folder and installs the program with the interface). This takes a few
+REM  minutes and needs internet. Afterwards the window opens right away.
 REM
-REM  Requisito: Python 3.10 ou mais novo (https://www.python.org/downloads/)
+REM  Requirement: Python 3.10 or newer (https://www.python.org/downloads/)
 REM ======================================================================
 setlocal
 chcp 65001 >nul
-title slosh - interface gráfica
+title slosh - graphical interface
 cd /d "%~dp0"
 
 set "VENV_PY=.venv\Scripts\python.exe"
 set "VENV_PYW=.venv\Scripts\pythonw.exe"
 
-if exist "%VENV_PY%" goto verificar
+if exist "%VENV_PY%" goto check
 
 echo ==============================================================
-echo  slosh - primeira execução: preparando o ambiente
-echo  Isso só acontece uma vez e pode levar alguns minutos.
+echo  slosh - first run: preparing the environment
+echo  This only happens once and may take a few minutes.
 echo ==============================================================
 echo.
 
-REM --- procura um Python 3.10+ (lançador "py" ou "python" no PATH) ---
+REM --- look for Python 3.10+ ("py" launcher or "python" on the PATH) ---
 set "PY="
 where py >nul 2>nul && py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul && set "PY=py -3"
 if not defined PY (
     where python >nul 2>nul && python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul && set "PY=python"
 )
-if not defined PY goto sem_python
+if not defined PY goto no_python
 
-echo [1/2] Criando o ambiente Python em .venv ...
+echo [1/2] Creating the Python environment in .venv ...
 %PY% -m venv .venv
-if errorlevel 1 goto erro
+if errorlevel 1 goto failed
 
-:verificar
-REM --- o ambiente tem tudo o que a interface precisa? ---
+:check
+REM --- does the environment have everything the interface needs? ---
 "%VENV_PY%" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib" >nul 2>nul
-if not errorlevel 1 goto abrir
+if not errorlevel 1 goto open
 
-echo [2/2] Instalando o slosh e as dependências da interface ...
+echo [2/2] Installing slosh and the interface dependencies ...
 echo       (OpenCV, NumPy, SciPy, Matplotlib, PySide6)
 echo.
 "%VENV_PY%" -m pip install --upgrade pip --quiet
 "%VENV_PY%" -m pip install -e ".[gui]"
-if errorlevel 1 goto erro
+if errorlevel 1 goto failed
 "%VENV_PY%" -c "import slosh.gui.app" >nul 2>nul
-if errorlevel 1 goto erro
+if errorlevel 1 goto failed
 echo.
-echo Pronto! Abrindo a interface...
+echo Done! Opening the interface...
 
-:abrir
-REM pythonw = sem janela de console; o "start" libera esta janela na hora
+:open
+REM pythonw = no console window; "start" releases this window immediately
 if exist "%VENV_PYW%" (
     start "" "%VENV_PYW%" -m slosh.gui %*
 ) else (
@@ -65,22 +65,23 @@ if exist "%VENV_PYW%" (
 )
 exit /b 0
 
-:sem_python
-echo Não encontrei o Python 3.10 ou mais novo neste computador.
+:no_python
+echo Python 3.10 or newer was not found on this computer.
 echo.
-echo  1. Instale pelo site https://www.python.org/downloads/
-echo  2. Na instalação, marque "Add python.exe to PATH".
-echo  3. Depois, dê dois cliques neste arquivo de novo.
+echo  1. Install it from https://www.python.org/downloads/
+echo  2. During the installation, tick "Add python.exe to PATH".
+echo  3. Then double-click this file again.
 echo.
 pause
 exit /b 1
 
-:erro
+:failed
 echo.
 echo ==============================================================
-echo  Algo deu errado ao preparar o ambiente (veja as mensagens acima).
-echo  Verifique a conexão com a internet e tente de novo.
-echo  Se continuar, apague a pasta .venv e rode este arquivo outra vez.
+echo  Something went wrong while preparing the environment
+echo  (see the messages above). Check the internet connection and
+echo  try again. If it keeps failing, delete the .venv folder and
+echo  run this file once more.
 echo ==============================================================
 pause
 exit /b 1

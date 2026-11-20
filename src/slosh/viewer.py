@@ -1,182 +1,182 @@
-"""Visualização frame a frame da detecção (equivalente ao MOSTRAR_FRAMES do V12).
+"""Frame-by-frame detection display (equivalent to V12's MOSTRAR_FRAMES).
 
-Desenha, sobre a ROI da superfície, o mesmo que a PARTE 5 do COD_IRPHE_V12.m:
+Draws over the surface ROI the same elements as PART 5 of COD_IRPHE_V12.m:
 
-- líquido pintado em cor translúcida, do perfil detectado até ``y_max_busca``;
-- parede interna calibrada (azul-claro) e limite da detecção com a margem do
-  menisco (ciano);
-- perfil final da superfície (vermelho);
-- linha d'água em repouso ``y_ref`` (laranja tracejado);
-- centro do tanque no frame (verde tracejado), meio da ROI (cinza pontilhado)
-  e centro calibrado em repouso (magenta pontilhado);
-- dots rastreados (círculos verdes);
-- centro de massa do líquido (ponto azul): x pelo CM horizontal, y pelo CM
-  vertical, então o ponto oscila nas duas direções.
+- the liquid painted in a translucent colour, from the detected profile down
+  to ``y_max_search``;
+- the calibrated inner wall (light blue) and the detection limit including
+  the meniscus margin (cyan);
+- the final surface profile (red);
+- the still-water line ``y_ref`` (dashed orange);
+- the tank centre in this frame (dashed green), the ROI middle (dotted grey)
+  and the calibrated rest centre (dotted magenta);
+- the tracked dots (green circles);
+- the liquid centre of mass (blue dot): x from the horizontal CM, y from the
+  vertical CM, so the point moves in both directions.
 
-Usa Matplotlib (o OpenCV do pacote é a versão *headless*, sem janelas).
-Teclas na janela: ``espaço`` pausa/continua, ``→`` avança um frame quando
-pausado, ``q``/``Esc`` fecha a visualização (o processamento continua).
+Uses Matplotlib (the package's OpenCV is the *headless* build, without windows).
+Keys in the window: ``space`` pause/resume, ``→`` next frame while paused,
+``q``/``Esc`` close the display (processing continues).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-# Cor do líquido por modo de detecção (R, G, B), igual ao BLOCO 0 do V12.
-COR_LIQUIDO = {"V_drop": (255, 180, 0)}  # âmbar
-COR_PADRAO = (200, 50, 200)              # púrpura (S_rise, RG_rise, M_rise, M_zero_cross)
+# Liquid colour per detection mode (R, G, B), as in BLOCK 0 of V12.
+LIQUID_COLOR = {"V_drop": (255, 180, 0)}   # amber
+DEFAULT_COLOR = (200, 50, 200)             # purple (S_rise, RG_rise, M_rise, M_zero_cross)
 
-AZUL_PAREDE = (80 / 255, 180 / 255, 1.0)
-CIANO = (0.0, 220 / 255, 220 / 255)
-LARANJA = (1.0, 0.5, 0.0)
+WALL_BLUE = (80 / 255, 180 / 255, 1.0)
+CYAN = (0.0, 220 / 255, 220 / 255)
+ORANGE = (1.0, 0.5, 0.0)
 
 
-def overlay_liquido(roi_rgb: np.ndarray, perfil: np.ndarray, y_max: int, cor, alpha: float = 0.55) -> np.ndarray:
-    """Pinta o líquido em cor translúcida sobre a ROI.
+def liquid_overlay(roi_rgb: np.ndarray, profile: np.ndarray, y_max: int, color, alpha: float = 0.55) -> np.ndarray:
+    """Paints the liquid in a translucent colour over the ROI.
 
-    Em cada coluna com perfil válido, pinta as linhas de ``round(perfil[col])``
-    até ``y_max`` (exclusivo), misturando ``alpha·cor + (1−alpha)·imagem``.
-    Colunas com perfil NaN (fora das paredes) ficam intactas.
+    In every column with a valid profile, rows ``round(profile[col])`` up to
+    ``y_max`` (exclusive) are blended as ``alpha·color + (1−alpha)·image``.
+    Columns where the profile is NaN (outside the walls) are left untouched.
 
-    roi_rgb : imagem (H, W, 3) uint8
-    perfil  : (W,) linha da superfície em px (0-based), NaN onde não há detecção
+    roi_rgb : (H, W, 3) uint8 image
+    profile : (W,) surface row in px (0-based), NaN where nothing was detected
     """
-    img = roi_rgb.astype(np.float32)  # cópia
+    img = roi_rgb.astype(np.float32)  # copy
     h, w = img.shape[:2]
     y_max = int(min(max(y_max, 0), h))
-    topo = np.full(w, y_max, dtype=np.int64)  # topo = y_max -> nada pintado
-    ok = np.isfinite(perfil)
-    topo[ok] = np.clip(np.floor(perfil[ok] + 0.5).astype(np.int64), 0, y_max)
-    linhas = np.arange(h)[:, None]
-    mask = (linhas >= topo[None, :]) & (linhas < y_max)
-    img[mask] = alpha * np.asarray(cor, np.float32) + (1.0 - alpha) * img[mask]
+    top = np.full(w, y_max, dtype=np.int64)  # top = y_max -> nothing painted
+    ok = np.isfinite(profile)
+    top[ok] = np.clip(np.floor(profile[ok] + 0.5).astype(np.int64), 0, y_max)
+    rows = np.arange(h)[:, None]
+    mask = (rows >= top[None, :]) & (rows < y_max)
+    img[mask] = alpha * np.asarray(color, np.float32) + (1.0 - alpha) * img[mask]
     return img.astype(np.uint8)
 
 
 class FrameViewer:
-    """Janela que acompanha a detecção frame a frame."""
+    """Window that follows the detection frame by frame."""
 
-    def __init__(self, modo_filtro: str = "V_drop", passo: int = 1, alpha: float = 0.55):
-        import matplotlib.pyplot as plt  # import tardio: o resto do pacote não precisa de GUI
+    def __init__(self, filter_mode: str = "V_drop", step: int = 1, alpha: float = 0.55):
+        import matplotlib.pyplot as plt  # late import: the rest of the package needs no GUI
 
         self.plt = plt
-        self.cor = COR_LIQUIDO.get(modo_filtro, COR_PADRAO)
-        self.modo = modo_filtro
-        self.passo = max(1, int(passo))
+        self.color = LIQUID_COLOR.get(filter_mode, DEFAULT_COLOR)
+        self.mode = filter_mode
+        self.step = max(1, int(step))
         self.alpha = alpha
-        self.ativo = True
-        self.pausado = False
-        self._avancar = False
+        self.active = True
+        self.paused = False
+        self._advance = False
         self._n = 0
-        self._a = None  # artistas reaproveitados entre frames
+        self._a = None  # artists reused between frames
+        self._title = ""
 
         plt.ion()
         self.fig, self.ax = plt.subplots(figsize=(11, 8))
         try:
-            self.fig.canvas.manager.set_window_title("slosh — detecção frame a frame")
+            self.fig.canvas.manager.set_window_title("slosh — frame-by-frame detection")
         except AttributeError:
             pass
-        self.fig.canvas.mpl_connect("key_press_event", self._tecla)
-        self.fig.canvas.mpl_connect("close_event", lambda _ev: self._desativar())
-        print("  [visualização] espaço = pausa/continua | → = próximo frame (pausado) | q = fecha a janela")
+        self.fig.canvas.mpl_connect("key_press_event", self._key)
+        self.fig.canvas.mpl_connect("close_event", lambda _ev: self._deactivate())
+        print("  [display] space = pause/resume | → = next frame (while paused) | q = close the window")
 
-    # ------------------------------------------------------------------ teclas
-    def _tecla(self, ev):
+    # ------------------------------------------------------------------ keys
+    def _key(self, ev):
         if ev.key == " ":
-            self.pausado = not self.pausado
-            self._atualizar_titulo()
+            self.paused = not self.paused
+            self._update_title()
             self.fig.canvas.draw_idle()
         elif ev.key in ("right", "n"):
-            self._avancar = True
+            self._advance = True
         elif ev.key in ("q", "escape"):
-            self.fechar()
+            self.close()
 
-    def _desativar(self):
-        self.ativo = False
+    def _deactivate(self):
+        self.active = False
 
-    def fechar(self):
-        if self.ativo:
-            self.ativo = False
+    def close(self):
+        if self.active:
+            self.active = False
             self.plt.close(self.fig)
 
-    # ------------------------------------------------------------------ vídeo
-    def novo_video(self):
-        """Recria os artistas (a largura da ROI pode mudar entre frequências)."""
+    # ------------------------------------------------------------------ video
+    def new_video(self):
+        """Rebuilds the artists (the ROI width may change between frequencies)."""
         self._n = 0
-        if self.ativo:
+        if self.active:
             self.ax.clear()
         self._a = None
 
-    def _criar(self, img, w):
+    def _create(self, img, w):
         ax = self.ax
         a = {}
         a["im"] = ax.imshow(img, interpolation="nearest")
-        a["parede_l"] = ax.axvline(0, color=AZUL_PAREDE, lw=1.2)
-        a["parede_r"] = ax.axvline(0, color=AZUL_PAREDE, lw=1.2)
-        a["det_l"] = ax.axvline(0, color=CIANO, lw=1.2)
-        a["det_r"] = ax.axvline(0, color=CIANO, lw=1.2)
-        a["perfil"], = ax.plot(np.arange(w), np.full(w, np.nan), "r", lw=2)
-        a["yref"] = ax.axhline(0, color=LARANJA, ls="--", lw=2)
-        a["meio"] = ax.axvline(0, color=(0, 1, 0), ls="--", lw=1.5)
-        a["meio_roi"] = ax.axvline(w / 2, color=(0.5, 0.5, 0.5), ls=":")
-        a["centro_cal"] = ax.axvline(0, color=(1, 0.5, 1), ls=":", lw=0.8)
+        a["wall_l"] = ax.axvline(0, color=WALL_BLUE, lw=1.2)
+        a["wall_r"] = ax.axvline(0, color=WALL_BLUE, lw=1.2)
+        a["det_l"] = ax.axvline(0, color=CYAN, lw=1.2)
+        a["det_r"] = ax.axvline(0, color=CYAN, lw=1.2)
+        a["profile"], = ax.plot(np.arange(w), np.full(w, np.nan), "r", lw=2)
+        a["yref"] = ax.axhline(0, color=ORANGE, ls="--", lw=2)
+        a["mid"] = ax.axvline(0, color=(0, 1, 0), ls="--", lw=1.5)
+        a["roi_mid"] = ax.axvline(w / 2, color=(0.5, 0.5, 0.5), ls=":")
+        a["rest_center"] = ax.axvline(0, color=(1, 0.5, 1), ls=":", lw=0.8)
         a["dots"], = ax.plot([], [], "o", mfc="none", mec=(0, 1, 0), ms=6, mew=2)
         a["cm"], = ax.plot([], [], "o", color="b", mfc="b", ms=7)
         ax.set_xlim(-0.5, w - 0.5)
         ax.set_ylim(img.shape[0] - 0.5, -0.5)
         ax.set_axis_off()
-        # margem fixa em cima para o título de duas linhas (tight_layout cortava)
+        # fixed top margin for the two-line title (tight_layout cut it off)
         self.fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.92)
         self._a = a
 
-    def _atualizar_titulo(self):
-        if self.ativo and getattr(self, "_titulo", None):
-            self.ax.set_title(self._titulo + ("    [PAUSADO]" if self.pausado else ""), fontsize=10)
+    def _update_title(self):
+        if self.active and self._title:
+            self.ax.set_title(self._title + ("    [PAUSED]" if self.paused else ""), fontsize=10)
 
     @staticmethod
-    def _vx(linha, x):
-        linha.set_xdata([x, x])
+    def _vx(line, x):
+        line.set_xdata([x, x])
 
     # ------------------------------------------------------------------ frame
-    def mostrar(self, *, freq, k, fps, roi_rgb, perfil, y_max, y_ref, mid, col_l, col_r,
-                parede_l, parede_r, centro_cal, dots_xy, cm_xy, cm_mm):
-        """Desenha um frame. Coordenadas em px 0-based da ROI da superfície."""
-        if not self.ativo:
+    def show(self, *, freq, k, fps, roi_rgb, profile, y_max, y_ref, mid, col_l, col_r,
+             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm):
+        """Draws one frame. Coordinates in 0-based px of the surface ROI."""
+        if not self.active:
             return
         self._n += 1
-        if (self._n - 1) % self.passo:
+        if (self._n - 1) % self.step:
             return
 
-        img = overlay_liquido(roi_rgb, perfil, y_max, self.cor, self.alpha)
+        img = liquid_overlay(roi_rgb, profile, y_max, self.color, self.alpha)
         w = img.shape[1]
         if self._a is None:
-            self._criar(img, w)
+            self._create(img, w)
         a = self._a
         a["im"].set_data(img)
-        a["perfil"].set_ydata(perfil)
+        a["profile"].set_ydata(profile)
         a["yref"].set_ydata([y_ref, y_ref])
-        for nome, x in (("parede_l", parede_l), ("parede_r", parede_r), ("det_l", col_l),
-                        ("det_r", col_r), ("meio", mid), ("centro_cal", centro_cal)):
-            self._vx(a[nome], x)
-        xs = [p[0] for p in dots_xy]
-        ys = [p[1] for p in dots_xy]
-        a["dots"].set_data(xs, ys)
+        for name, x in (("wall_l", wall_l), ("wall_r", wall_r), ("det_l", col_l),
+                        ("det_r", col_r), ("mid", mid), ("rest_center", rest_center)):
+            self._vx(a[name], x)
+        a["dots"].set_data([p[0] for p in dots_xy], [p[1] for p in dots_xy])
         if np.all(np.isfinite(cm_xy)):
             a["cm"].set_data([cm_xy[0]], [cm_xy[1]])
         else:
             a["cm"].set_data([], [])
 
-        # Título com valores 1-based, como na tela do MATLAB
-        self._titulo = (
+        # Title with 1-based values, as on the MATLAB screen
+        self._title = (
             f"{freq} | frame {k} | t = {k / fps:.2f} s | y_ref = {y_ref + 1:.0f} | "
-            f"L = {col_l + 1} R = {col_r + 1} | {self.modo}\n"
+            f"L = {col_l + 1} R = {col_r + 1} | {self.mode}\n"
             f"CM: x = {cm_mm[0]:+.2f} mm   y = {cm_mm[1]:+.2f} mm"
         )
-        self._atualizar_titulo()
+        self._update_title()
         self.fig.canvas.draw_idle()
         self.plt.pause(0.001)
 
-        # Pausa: espera continuar, avançar um frame ou fechar
-        while self.ativo and self.pausado and not self._avancar:
+        # Paused: wait for resume, one-frame advance or close
+        while self.active and self.paused and not self._advance:
             self.plt.pause(0.05)
-        self._avancar = False
+        self._advance = False

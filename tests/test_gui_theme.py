@@ -1,4 +1,4 @@
-"""Temas da interface (Qt offscreen)."""
+"""Interface themes (Qt offscreen)."""
 
 import os
 
@@ -20,51 +20,58 @@ def app():
 
 
 @pytest.fixture
-def ajustes(tmp_path, monkeypatch):
-    ini = str(tmp_path / "cfg.ini")
-    f = lambda: QSettings(ini, QSettings.IniFormat)  # noqa: E731
-    monkeypatch.setattr("slosh.gui.tema._ajustes", f)
-    monkeypatch.setattr("slosh.gui.home._configuracoes", f)
+def ini(tmp_path, monkeypatch):
+    path = str(tmp_path / "cfg.ini")
+    f = lambda: QSettings(path, QSettings.IniFormat)  # noqa: E731
+    monkeypatch.setattr("slosh.gui.theme._settings", f)
+    monkeypatch.setattr("slosh.gui.home._settings", f)
     return f
 
 
-def _escura(app):
+def _is_dark(app):
     return app.palette().color(QPalette.Window).lightness() < 128
 
 
-def test_paletas_e_folha_de_estilo(app):
-    from slosh.gui.tema import aplicar_tema
+def test_palettes_and_stylesheet(app):
+    from slosh.gui.theme import apply_theme
 
-    assert aplicar_tema(app, "escuro") == "escuro" and _escura(app)
-    assert "#6cc070" in app.styleSheet()          # verde do tema escuro
-    assert aplicar_tema(app, "claro") == "claro" and not _escura(app)
-    assert "#1e7d32" in app.styleSheet()          # verde do tema claro
-    assert aplicar_tema(app, "sistema") in ("escuro", "claro")
-    assert aplicar_tema(app, "inexistente") == "escuro"   # cai no padrão
-
-
-def test_padrao_e_escuro_e_preferencia_e_lembrada(app, ajustes):
-    from slosh.gui.tema import salvar_tema, tema_salvo
-
-    assert tema_salvo() == "escuro"
-    salvar_tema("claro")
-    assert tema_salvo() == "claro"
+    assert apply_theme(app, "dark") == "dark" and _is_dark(app)
+    assert "#6cc070" in app.styleSheet()          # green of the dark theme
+    assert apply_theme(app, "light") == "light" and not _is_dark(app)
+    assert "#1e7d32" in app.styleSheet()          # green of the light theme
+    assert apply_theme(app, "system") in ("dark", "light")
+    assert apply_theme(app, "nonexistent") == "dark"   # falls back to the default
 
 
-def test_menu_troca_o_tema(app, ajustes):
-    from slosh.gui.main_window import JanelaPrincipal
-    from slosh.gui.tema import aplicar_tema, tema_salvo
+def test_default_is_dark_and_choice_is_remembered(app, ini):
+    from slosh.gui.theme import save_theme, saved_theme
 
-    aplicar_tema(app, tema_salvo())
-    j = JanelaPrincipal()
-    marcada = next(a for a in j._grupo_tema.actions() if a.isChecked())
-    assert marcada.data() == "escuro" and _escura(app)
+    assert saved_theme() == "dark"
+    save_theme("light")
+    assert saved_theme() == "light"
 
-    j.trocar_tema("claro")
-    assert tema_salvo() == "claro" and not _escura(app)
-    # trocar de "sistema" para "escuro" não pode ser desfeito pelo aviso do sistema
-    j.trocar_tema("sistema")
-    j.trocar_tema("escuro")
-    j._sistema_mudou_tema()
-    assert tema_salvo() == "escuro" and _escura(app)
-    j.close()
+
+def test_theme_saved_by_earlier_versions_is_kept(app, ini):
+    from slosh.gui.theme import saved_theme
+
+    ini().setValue("tema", "claro")   # key/value written by earlier (Portuguese) versions
+    assert saved_theme() == "light"
+
+
+def test_menu_switches_theme(app, ini):
+    from slosh.gui.main_window import MainWindow
+    from slosh.gui.theme import apply_theme, saved_theme
+
+    apply_theme(app, saved_theme())
+    w = MainWindow()
+    checked = next(a for a in w._theme_group.actions() if a.isChecked())
+    assert checked.data() == "dark" and _is_dark(app)
+
+    w.set_theme("light")
+    assert saved_theme() == "light" and not _is_dark(app)
+    # switching from "system" to "dark" must not be undone by the system notification
+    w.set_theme("system")
+    w.set_theme("dark")
+    w._system_theme_changed()
+    assert saved_theme() == "dark" and _is_dark(app)
+    w.close()

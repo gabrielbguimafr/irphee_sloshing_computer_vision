@@ -1,4 +1,4 @@
-"""Testes com dados sintéticos — rodam sem vídeo: ``pytest``."""
+"""Tests on synthetic data — they run without video: ``pytest``."""
 
 import numpy as np
 import pytest
@@ -55,7 +55,7 @@ def test_fillmissing_pchip_extrapolates():
 
 
 def _synthetic_frame(surface_rows, h=600, w=300):
-    """Ar claro em cima, água escura embaixo (setup âmbar, V_drop)."""
+    """Bright air above, dark water below (amber setup, V_drop)."""
     rows = np.arange(h)[:, None]
     img = (160 - 70 * np.tanh((rows - surface_rows[None, :]) / 3.0)).astype(np.uint8)
     return np.repeat(img[..., None], 3, axis=2)
@@ -65,11 +65,11 @@ def test_detect_surface_finds_step():
     w = 300
     surf = (300 + 40 * np.sin(np.linspace(0, 2 * np.pi, w))).astype(int)
     img = _synthetic_frame(surf, w=w)
-    p = SurfaceParams(mode="V_drop", janela_busca=200)
-    perfil = detect_surface(img, 10, w - 11, np.full(w, np.nan), 300.0, 550, p)
-    det = perfil[10 : w - 10]
+    p = SurfaceParams(mode="V_drop", search_window=200)
+    profile = detect_surface(img, 10, w - 11, np.full(w, np.nan), 300.0, 550, p)
+    det = profile[10 : w - 10]
     assert np.nanmax(np.abs(det - surf[10 : w - 10])) <= 1.0
-    out = postprocess_profile(perfil, None, 10, w - 11)
+    out = postprocess_profile(profile, None, 10, w - 11)
     assert np.isnan(out[:10]).all() and np.isnan(out[w - 10 :]).all()
 
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "slosh"
 version = "0.1.0.dev0"
-description = "Análise de sloshing por visão computacional (port Python do COD_IRPHE V12)"
+description = "Liquid sloshing analysis with computer vision (Python port of COD_IRPHE V12)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -31,6 +31,9 @@ slosh-gui = "slosh.gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"slosh.gui" = ["icons/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

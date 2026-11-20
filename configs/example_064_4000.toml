@@ -1,59 +1,61 @@
-# Série 0.64% — altura 4000 (equivalente aos BLOCOS 0–2 do COD_IRPHE_V12.m)
-# Caminhos relativos são resolvidos a partir DESTE arquivo.
-# ROIs usam a convenção do MATLAB (pixels 1-based, inclusivos).
+# 0.64% series — water depth 400 mm (equivalent to BLOCKS 0–2 of COD_IRPHE_V12.m)
+# Relative paths are resolved from THIS file's folder.
+# ROIs use the MATLAB convention (1-based, inclusive pixels).
 
-nome = "064_4000"
+name = "064_4000"
 
-[caminhos]
-video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"
-saida_dados = "../../0_64_por_cento/4000/dados_python"
-saida_imagens = "../../0_64_por_cento/4000/imagens_python"
-# Por enquanto reaproveita as calibrações feitas no MATLAB:
-calibracao_decaimento = "../../0_64_por_cento/4000/dados_brutos/calibracao_decaimento.mat"
-offsets_paredes = "../../0_64_por_cento/4000/dados_brutos/offsets_paredes.mat"
+[paths]
+video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0905...
+output_data = "../../0_64_por_cento/4000/dados_python"
+output_figures = "../../0_64_por_cento/4000/imagens_python"
+# For now the calibrations made in MATLAB are reused:
+decay_calibration = "../../0_64_por_cento/4000/dados_brutos/calibracao_decaimento.mat"
+wall_offsets = "../../0_64_por_cento/4000/dados_brutos/offsets_paredes.mat"
 
-[tanque]
-largura_mm = 500
-altura_agua_mm = 400
+[tank]
+width_mm = 500
+water_depth_mm = 400
 
-[roi]          # janela da superfície livre
+[roi]          # window containing the free surface
 y_min = 990
 y_max = 2000
 x_min = 380
 x_max = 1580
 
-[roi_dots]     # faixa com os pontos de rastreamento
+[roi_dots]     # band containing the two tracking dots
 y_min = 1848
 y_max = 1951
 x_min = 380
 x_max = 1580
 
-[deteccao]
-modo_filtro = "V_drop"     # V_drop | S_rise | RG_rise | M_rise | M_zero_cross
-janela_busca = 200
-y_max_busca = 808
-margem_parede_px = 2
-usar_realce_dot = false
-metodo_realce_dot = "tophat"
+[detection]
+filter_mode = "V_drop"     # V_drop | S_rise | RG_rise | M_rise | M_zero_cross
+search_window = 200
+y_max_search = 808
+wall_margin_px = 2
+dot_enhance = false
+dot_enhance_method = "tophat"   # "tophat" | "channel"
 
-[deteccao.y_max_busca_freq]   # sobrescreve y_max_busca por frequência
+[detection.y_max_search_freq]   # overrides y_max_search for some frequencies
 # "0950" = 555
 
-[roi_x_freq]   # ROI horizontal reduzida por frequência: "freq" = [x_min, x_max]
+[roi_x_freq]   # narrower horizontal ROI for some frequencies: "freq" = [x_min, x_max]
 # "0950" = [400, 1560]
 
-[leitura]
-modo = "seek"   # "seek" (pula direto para t_inicio) | "sequencial" (paridade estrita com o MATLAB)
+[reading]
+mode = "seek"   # "seek" (jump straight to t_start) | "sequential" (strict parity with MATLAB)
 
-[saida]
-salvar_eta = true
-tipo_erro = "std"   # barras de erro: "std" (dispersão ciclo a ciclo) | "sem" (std/sqrt(nº de ciclos))
+[output]
+save_eta = true
+error_type = "std"      # error bars: "std" (cycle-to-cycle spread) | "sem" (std/sqrt(number of cycles))
+save_figures = true
+figure_prefix = "064"   # figure names like cm_x_064_0960.png ("" for cm_x_0960.png)
 
-[visualizacao]
-mostrar_frames = false   # true abre a janela frame a frame (ou use --mostrar-frames na linha de comando)
-passo = 1                # desenha 1 a cada N frames; todos continuam sendo processados
+[display]
+show_frames = false   # true opens the frame-by-frame window (or use --show-frames)
+step = 1              # draw 1 out of N frames; all frames are still processed
 
-[ensaios]
-freq     = ["0900","0905","0910","0915","0920","0925","0930","0935","0940","0945","0950","0955","0960","0970","0980","0990","1000","1010"]
-t_inicio = [  90,    90,    60,    50,    50,    50,    50,    60,    50,    60,    90,    60,    50,    40,    40,    40,    40,    40 ]
-t_final  = [ 140,   140,   110,    90,    90,    95,    95,    95,    80,    80,   140,   100,    80,    60,    60,    65,    70,    65 ]
+[runs]
+freq    = ["0900","0905","0910","0915","0920","0925","0930","0935","0940","0945","0950","0955","0960","0970","0980","0990","1000","1010"]
+t_start = [  90,    90,    60,    50,    50,    50,    50,    60,    50,    60,    90,    60,    50,    40,    40,    40,    40,    40 ]
+t_end   = [ 140,   140,   110,    90,    90,    95,    95,    95,    80,    80,   140,   100,    80,    60,    60,    65,    70,    65 ]

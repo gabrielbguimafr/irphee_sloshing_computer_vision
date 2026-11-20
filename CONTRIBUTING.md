@@ -1,26 +1,33 @@
-# Contribuindo com o slosh-python
+# Contributing to slosh
 
-## Fluxo
+## Workflow
 
-1. Crie um branch a partir de `main`.
-2. Rode `pytest` antes e depois da sua mudança.
-3. Se a mudança afeta resultados numéricos, rode a bateria de referência e
-   anexe ao pull request a saída de
-   `python tools/compare_matlab.py <dados_antes> <dados_depois> <freqs>`.
-4. Descreva no PR o que mudou fisicamente (o que mede, em que unidade, com que convenção de sinal).
+1. Create a branch from `main`.
+2. Run `pytest` before and after your change.
+3. If the change affects numerical results, run the reference series and
+   attach to the pull request the output of
+   `python tools/compare_matlab.py <data_before> <data_after> <freqs>`
+   (it works for any pair of result folders).
+4. Describe in the PR what changed physically (what is measured, in which
+   unit, with which sign convention).
 
-## Regras de código
+## Code rules
 
-- Índices **0-based** em todo o pacote. Converta valores do MATLAB só em `config.py`/`calibration.py`.
-- Posições em px ficam em variáveis com sufixo `_px` ou dentro de ROI explícita; mm com `_mm`.
-- Nada de `np.round` em índices: use `matlab_compat.round_half_away`.
-- Algoritmos novos de detecção entram como **novo modo** (ex.: `modo_filtro = "novo"`),
-  sem substituir o existente, até serem validados.
-- Funções puras (sem I/O) em `surface.py`, `dots.py` e `physics.py`. Leitura e escrita ficam em `pipeline.py`/`video.py`.
-- Comentários e docstrings em português.
+- Code, comments, docstrings, messages and the interface are in **English**.
+- **0-based** indices across the package. Convert MATLAB values only in
+  `config.py`/`calibration.py`.
+- Pixel positions live in variables with the `_px` suffix or inside an explicit
+  ROI; millimetres with `_mm`.
+- No `np.round` on indices: use `matlab_compat.round_half_away`.
+- New detection algorithms come in as a **new mode** (e.g.
+  `filter_mode = "new"`), without replacing the existing one, until validated.
+- Pure functions (no I/O) in `surface.py`, `dots.py` and `physics.py`. Reading
+  and writing stay in `pipeline.py`/`video.py`.
+- Output file names are defined only in `filenames.py`, together with their
+  legacy names, so that older result folders keep working.
 
-## Testes
+## Tests
 
-- `tests/` usa imagens sintéticas e roda em segundos. Toda função nova de
-  `surface`/`dots`/`physics` deve ganhar um teste.
-- Testes com vídeo real ficam fora do CI. Use `--max-frames` para iterar rápido.
+- `tests/` uses synthetic images and runs in seconds. Every new function in
+  `surface`/`dots`/`physics` must get a test.
+- Tests with real video stay out of CI. Use `--max-frames` to iterate quickly.
