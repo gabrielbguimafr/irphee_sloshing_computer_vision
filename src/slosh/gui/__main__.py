@@ -1,16 +1,16 @@
-"""``python -m slosh.gui [pasta]`` — abre a interface (usado pelos lançadores).
+"""``python -m slosh.gui [folder]`` — opens the interface (used by the launchers).
 
-Com ``pythonw`` (Windows, sem console) ``sys.stdout``/``sys.stderr`` são
-``None``; qualquer ``print`` de uma biblioteca derrubaria o programa, então
-eles são redirecionados para o nada.
+With ``pythonw`` (Windows, no console) ``sys.stdout``/``sys.stderr`` are
+``None``; any ``print`` from a library would crash the program, so they are
+redirected to the null device.
 """
 
 import os
 import sys
 
-for _nome in ("stdout", "stderr"):
-    if getattr(sys, _nome) is None:
-        setattr(sys, _nome, open(os.devnull, "w", encoding="utf-8"))
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
 
 from .app import main  # noqa: E402
 

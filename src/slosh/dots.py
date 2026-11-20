@@ -1,12 +1,12 @@
-"""Rastreamento dos dots do tanque (port de detectar_dots_template.m, realce_dot.m
-e da PARTE 1 do loop do V12).
+"""Tank tracking with the two wall dots (port of detectar_dots_template.m,
+realce_dot.m and PART 1 of the V12 frame loop).
 
-``normxcorr2`` do MATLAB é substituído por ``cv2.matchTemplate`` com
-``TM_CCOEFF_NORMED`` — mesma fórmula (correlação cruzada normalizada), só que
-calculada apenas nas posições de sobreposição total ('valid'). É bem mais
-rápido e evita os picos espúrios de borda da saída 'full'.
+MATLAB's ``normxcorr2`` is replaced by ``cv2.matchTemplate`` with
+``TM_CCOEFF_NORMED`` — the same formula (normalised cross-correlation), only
+computed at full-overlap positions ('valid'). It is much faster and avoids
+the spurious edge peaks of the 'full' output.
 
-Coordenadas 0-based dentro da ROI dos dots.
+0-based coordinates inside the dot ROI.
 """
 
 from __future__ import annotations
@@ -20,27 +20,30 @@ from .matlab_compat import round_half_away
 
 
 # ---------------------------------------------------------------------------
-# Realce (realce_dot.m)
+# Enhancement (realce_dot.m)
 # ---------------------------------------------------------------------------
 def enhance_dot(rgb: np.ndarray, use: bool = False, method: str = "tophat") -> np.ndarray:
-    """Imagem 2D usada no template matching. ``rgb`` em ordem RGB.
+    """2-D image used for template matching. ``rgb`` in RGB order.
 
-    ``use=False`` -> canal vermelho (comportamento legado do V12).
-    Obs.: ``strel('disk',12)`` do MATLAB é uma aproximação por linhas; aqui
-    usamos o disco elíptico exato do OpenCV. Recalibre ao trocar o realce.
+    ``use=False`` -> red channel (legacy V12 behaviour).
+    ``method``: ``"tophat"`` (projection + local enhancement) or ``"channel"``
+    (projection only; the legacy name ``"canal"`` is also accepted).
+    Note: MATLAB ``strel('disk',12)`` is a line-based approximation; here the
+    exact elliptical disk from OpenCV is used. Recalibrate when switching the
+    enhancement on.
     """
     if not use:
         return rgb[..., 0]
     base = np.maximum(rgb[..., 0], rgb[..., 2])
-    if method == "canal":
+    if method in ("channel", "canal"):
         return base
     se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
-    fundo = cv2.morphologyEx(base, cv2.MORPH_CLOSE, se)
-    return 255 - (fundo - base)
+    background = cv2.morphologyEx(base, cv2.MORPH_CLOSE, se)
+    return 255 - (background - base)
 
 
 # ---------------------------------------------------------------------------
-# Template matching de um dot
+# Template matching of one dot
 # ---------------------------------------------------------------------------
 def _parabolic(cm, c0, cp):
     den = cm - 2 * c0 + cp
@@ -52,7 +55,7 @@ def _parabolic(cm, c0, cp):
 
 
 def match_template_local(img, tpl, last_cx, last_cy, sr_x, sr_y, score_min):
-    """Retorna (cx, cy, score, ok) — centro sub-pixel do dot em ``img``."""
+    """Returns (cx, cy, score, ok) — sub-pixel centre of the dot in ``img``."""
     if tpl is None or tpl.size == 0:
         return np.nan, np.nan, 0.0, False
     H, W = img.shape
@@ -86,7 +89,7 @@ def match_template_local(img, tpl, last_cx, last_cy, sr_x, sr_y, score_min):
 
 
 def detect_dots_template(roi, tpl_l, tpl_r, last, sr_x=30, sr_y=20, score_min=0.5):
-    """Port de detectar_dots_template.m. ``last`` = (cxL, cyL, cxR, cyR)."""
+    """Port of detectar_dots_template.m. ``last`` = (cxL, cyL, cxR, cyR)."""
     hw = roi.shape[1] // 2
     cxL, cyL, cxR, cyR = last
     xl, yl, sl, okl = match_template_local(roi[:, :hw], tpl_l, cxL, cyL, sr_x, sr_y, score_min)
@@ -98,15 +101,15 @@ def detect_dots_template(roi, tpl_l, tpl_r, last, sr_x=30, sr_y=20, score_min=0.
 
 
 # ---------------------------------------------------------------------------
-# Rastreador com estado (PARTE 1 do loop de frames do V12)
+# Stateful tracker (PART 1 of the V12 frame loop)
 # ---------------------------------------------------------------------------
 @dataclass
 class TrackerParams:
     search_radius_x: int = 25
     search_radius_y: int = 20
     score_min: float = 0.6
-    max_dot_jump: float = 20.0  # vs. repouso do vídeo
-    max_dot_step: float = 10.0  # entre frames consecutivos
+    max_dot_jump: float = 20.0  # vs. the video's rest position
+    max_dot_step: float = 10.0  # between consecutive frames
     acq_radius_x: int = 70
     acq_radius_y: int = 45
     acq_score_min: float = 0.45
@@ -116,10 +119,11 @@ class TrackerParams:
 
 @dataclass
 class DotTracker:
-    """Máquina de estados do tracking dos dots, idêntica ao V12.
+    """Dot-tracking state machine, identical to V12.
 
-    rest_*: posição de repouso da calibração (ref_*_rest, 0-based).
-    prev_anchor: âncora herdada do vídeo anterior (busca-alvo da aquisição).
+    rest: rest position from the calibration (ref_*_rest, 0-based).
+    prev_anchor: anchor inherited from the previous video (targeted search of
+    the acquisition step).
     """
 
     tpl_l: np.ndarray | None
@@ -144,20 +148,20 @@ class DotTracker:
         self.n_frames = 0
         self.n_recon = [0, 0]
         if (self.tpl_l is None or self.tpl_l.size == 0) or (self.tpl_r is None or self.tpl_r.size == 0):
-            # TODO(port): detectar_dots.m (método morfológico) para o lado sem template
+            # TODO(port): detectar_dots.m (morphological method) for the side without a template
             raise NotImplementedError(
-                "Template de dot ausente na calibração. O método morfológico "
-                "(detectar_dots.m) ainda não foi portado — recalibre no MATLAB."
+                "Dot template missing from the calibration. The morphological method "
+                "(detectar_dots.m) has not been ported yet — recalibrate in MATLAB."
             )
 
-    # -- aquisição no 1º frame do vídeo -----------------------------------
+    # -- acquisition on the first frame of the video ------------------------
     def _acquire(self, roi, label=""):
         p = self.p
         (xl, yl, okl, sl), (xr, yr, okr, sr) = detect_dots_template(
             roi, self.tpl_l, self.tpl_r, tuple(self.prev_anchor),
             p.acq_radius_x, p.acq_radius_y, p.acq_score_min,
         )
-        modo = "alvo"
+        mode = "target"
         if not okl or not okr:
             (wxl, wyl, wokl, wsl), (wxr, wyr, wokr, wsr) = detect_dots_template(
                 roi, self.tpl_l, self.tpl_r, (np.nan,) * 4, score_min=p.acq_score_min,
@@ -166,7 +170,7 @@ class DotTracker:
                 xl, yl, okl, sl = wxl, wyl, wokl, wsl
             if not okr and wokr:
                 xr, yr, okr, sr = wxr, wyr, wokr, wsr
-            modo = "amplo"
+            mode = "wide"
         rcxL, rcyL, rcxR, rcyR = self.rest
         if okl and abs(xl - rcxL) < p.acq_max_dx and abs(yl - rcyL) < p.acq_max_dy:
             self.vid_anchor[0:2] = [xl, yl]
@@ -176,14 +180,14 @@ class DotTracker:
             self.prev_anchor = (self.prev_anchor[0], self.prev_anchor[1], xr, yr)
         a = self.vid_anchor
         self.log(
-            f"  Aquisição dots [{label}|{modo}]: L NCC={sl:.3f}@({a[0]:.0f},{a[1]:.0f}) ok={int(okl)} | "
+            f"  Dot acquisition [{label}|{mode}]: L NCC={sl:.3f}@({a[0]:.0f},{a[1]:.0f}) ok={int(okl)} | "
             f"R NCC={sr:.3f}@({a[2]:.0f},{a[3]:.0f}) ok={int(okr)}"
         )
         self.reacquired = True
 
-    # -- um frame ----------------------------------------------------------
+    # -- one frame ------------------------------------------------------------
     def update(self, roi, label="") -> tuple[float, float, float, float, bool, bool]:
-        """Processa um frame. Retorna (cxL, cyL, cxR, cyR, okL, okR) após gates/reconstrução."""
+        """Processes one frame. Returns (cxL, cyL, cxR, cyR, okL, okR) after gates/reconstruction."""
         p = self.p
         if not self.reacquired:
             self._acquire(roi, label)
@@ -206,10 +210,10 @@ class DotTracker:
 
         for side in (0, 1):
             i = 2 * side
-            # gate de PASSO (só rastreando)
+            # STEP gate (only while tracking)
             if self.ok_prev[side] and ok[side] and not np.isnan(self.last[i]) and abs(now[i] - self.last[i]) > p.max_dot_step:
                 ok[side] = False
-            # gate de SALTO vs repouso do vídeo
+            # JUMP gate vs. the video's rest position
             if ok[side] and not np.isnan(self.vid_anchor[i]) and abs(now[i] - self.vid_anchor[i]) > p.max_dot_jump:
                 ok[side] = False
 
@@ -229,7 +233,7 @@ class DotTracker:
             if ok[side]:
                 self.last[2 * side : 2 * side + 2] = now[2 * side : 2 * side + 2]
 
-        # refino da âncora: média das detecções genuínas no 1º período
+        # anchor refinement: mean of genuine detections during the first period
         if not self.anchor_refined and ok[0] and ok[1] and not any(recon):
             self.acc += np.array(now)
             self.n_acc += 1
@@ -238,7 +242,7 @@ class DotTracker:
                 self.anchor_refined = True
                 a = self.vid_anchor
                 self.log(
-                    f"  Âncora do vídeo refinada (média de {self.n_acc} frames): "
+                    f"  Video anchor refined (mean of {self.n_acc} frames): "
                     f"L=({a[0]:.1f},{a[1]:.1f}) R=({a[2]:.1f},{a[3]:.1f})"
                 )
 
@@ -246,6 +250,7 @@ class DotTracker:
         return (*self.last, ok[0], ok[1])
 
     def health(self) -> tuple[float, float]:
+        """Percentage of frames in which the left/right dot had to be reconstructed."""
         if self.n_frames == 0:
             return 0.0, 0.0
         return 100 * self.n_recon[0] / self.n_frames, 100 * self.n_recon[1] / self.n_frames

@@ -1,8 +1,8 @@
-"""Equivalentes NumPy/SciPy das funções do MATLAB usadas no V12.
+"""NumPy/SciPy equivalents of the MATLAB functions used by V12.
 
-Cada função documenta a semântica MATLAB que replica. Elas existem para que
-o port reproduza os resultados do V12 antes de qualquer "melhoria" — mudanças
-de algoritmo devem vir depois, com a validação contra o MATLAB já passando.
+Each function documents the MATLAB semantics it reproduces. They exist so
+that the port reproduces the V12 results before any "improvement": algorithm
+changes must come afterwards, once the validation against MATLAB passes.
 """
 
 from __future__ import annotations
@@ -12,15 +12,15 @@ import warnings
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-# c = -1/(sqrt(2)*erfcinv(3/2)) — fator do MAD escalado do MATLAB (isoutlier)
+# c = -1/(sqrt(2)*erfcinv(3/2)) — MATLAB scaled-MAD factor (isoutlier)
 _MAD_SCALE = 1.482602218505602
 
 
 def round_half_away(x):
-    """``round`` do MATLAB (meio arredonda para longe do zero).
+    """MATLAB ``round`` (halves are rounded away from zero).
 
-    ``np.round`` arredonda meio para o par (0.5 -> 0), o que muda colunas em
-    empates — por isso nunca usamos ``np.round`` em índices.
+    ``np.round`` rounds halves to even (0.5 -> 0), which changes columns on
+    ties — this is why ``np.round`` is never used for indices.
     """
     x = np.asarray(x, dtype=float)
     out = np.sign(x) * np.floor(np.abs(x) + 0.5)
@@ -28,14 +28,14 @@ def round_half_away(x):
 
 
 def _window_halves(k: int) -> tuple[int, int]:
-    """Meias-janelas (antes, depois) usadas por movmean/movmedian do MATLAB."""
+    """Half-windows (before, after) used by MATLAB movmean/movmedian."""
     if k % 2:
         return (k - 1) // 2, (k - 1) // 2
     return k // 2, k // 2 - 1
 
 
 def movmean_axis0(a: np.ndarray, k: int) -> np.ndarray:
-    """``movmean(a, k)`` ao longo das linhas (dim 1 do MATLAB), endpoints 'shrink'."""
+    """``movmean(a, k)`` along rows (MATLAB dim 1), 'shrink' endpoints."""
     a = np.asarray(a, dtype=float)
     n = a.shape[0]
     kb, kf = _window_halves(k)
@@ -48,14 +48,14 @@ def movmean_axis0(a: np.ndarray, k: int) -> np.ndarray:
 
 
 def _sliding(x: np.ndarray, k: int) -> np.ndarray:
-    """Janelas deslizantes (n, k) com padding NaN = endpoints 'shrink' + omitnan."""
+    """Sliding windows (n, k) padded with NaN = 'shrink' endpoints + omitnan."""
     kb, kf = _window_halves(k)
     xp = np.concatenate([np.full(kb, np.nan), x, np.full(kf, np.nan)])
     return np.lib.stride_tricks.sliding_window_view(xp, k)
 
 
 def movmedian(x: np.ndarray, k: int) -> np.ndarray:
-    """``movmedian(x, k)`` (vetor). Ignora NaN (equivale ao MATLAB quando não há NaN)."""
+    """``movmedian(x, k)`` (vector). Ignores NaN (same as MATLAB when there is none)."""
     x = np.asarray(x, dtype=float)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -65,8 +65,8 @@ def movmedian(x: np.ndarray, k: int) -> np.ndarray:
 def isoutlier_movmedian(x: np.ndarray, k: int, threshold: float = 3.0) -> np.ndarray:
     """``isoutlier(x, 'movmedian', k, 'ThresholdFactor', threshold)``.
 
-    Outlier = mais de ``threshold`` MADs escalados da mediana local. NaN nunca
-    é outlier e é ignorado nas estatísticas locais.
+    Outlier = more than ``threshold`` scaled MADs from the local median. NaN
+    is never an outlier and is ignored in the local statistics.
     """
     x = np.asarray(x, dtype=float)
     w = _sliding(x, k)
@@ -81,7 +81,7 @@ def isoutlier_movmedian(x: np.ndarray, k: int, threshold: float = 3.0) -> np.nda
 
 
 def _interp_linear_extrap(xk, yk, xq):
-    """Interpolação linear com extrapolação linear nas pontas (EndValues='extrap')."""
+    """Linear interpolation with linear extrapolation at the ends (EndValues='extrap')."""
     yq = np.interp(xq, xk, yk)
     if len(xk) >= 2:
         lo = xq < xk[0]
@@ -110,7 +110,7 @@ def filloutliers_linear_movmedian(x: np.ndarray, k: int, threshold: float = 3.0)
 
 
 def fillmissing_pchip(x: np.ndarray) -> np.ndarray:
-    """``fillmissing(x, 'pchip')`` com extrapolação nas pontas (padrão do MATLAB)."""
+    """``fillmissing(x, 'pchip')`` with extrapolation at the ends (MATLAB default)."""
     x = np.asarray(x, dtype=float)
     nan = np.isnan(x)
     if not nan.any() or (~nan).sum() < 2:
@@ -123,9 +123,9 @@ def fillmissing_pchip(x: np.ndarray) -> np.ndarray:
 
 
 def fillmissing_linear_interior(x: np.ndarray) -> np.ndarray:
-    """``fillmissing(x, 'linear', 'EndValues', 'none')``: só lacunas internas.
+    """``fillmissing(x, 'linear', 'EndValues', 'none')``: interior gaps only.
 
-    NaN antes do primeiro e depois do último valor válido continuam NaN.
+    NaNs before the first and after the last valid value stay NaN.
     """
     x = np.asarray(x, dtype=float).copy()
     ok = ~np.isnan(x)
@@ -139,9 +139,9 @@ def fillmissing_linear_interior(x: np.ndarray) -> np.ndarray:
 
 
 def _local_maxima_matlab(y: np.ndarray) -> np.ndarray:
-    """Índices dos máximos locais como o ``findLocalMaxima`` do ``findpeaks``.
+    """Local-maximum indices as computed by ``findLocalMaxima`` inside ``findpeaks``.
 
-    Platôs contam uma vez, no PRIMEIRO índice; as pontas nunca são picos.
+    Plateaus count once, at their FIRST index; the end points are never peaks.
     """
     yt = np.concatenate([[np.nan], np.asarray(y, dtype=float), [np.nan]])
     it = np.arange(yt.size)
@@ -156,34 +156,34 @@ def _local_maxima_matlab(y: np.ndarray) -> np.ndarray:
 
 
 def findpeaks(x: np.ndarray, min_peak_distance: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """``[pks, locs] = findpeaks(x)`` ou ``findpeaks(x, 'MinPeakDistance', d)``.
+    """``[pks, locs] = findpeaks(x)`` or ``findpeaks(x, 'MinPeakDistance', d)``.
 
-    ``locs`` 0-based. Com distância: ordena os picos do maior para o menor
-    (ordenação estável, como ``sort(...,'descend')``) e descarta todo pico a
-    distância ``<= d`` de um pico maior já mantido — igual ao MATLAB (o
-    ``distance`` do SciPy usa ``< d``, por isso não é usado aqui).
+    ``locs`` is 0-based. With a distance: peaks are sorted from highest to
+    lowest (stable sort, like ``sort(...,'descend')``) and every peak at a
+    distance ``<= d`` from a higher kept peak is dropped — exactly like MATLAB
+    (SciPy's ``distance`` uses ``< d``, which is why it is not used here).
     """
     y = np.asarray(x, dtype=float)
     locs = _local_maxima_matlab(y)
     if locs.size and min_peak_distance:
         order = np.argsort(-y[locs], kind="stable")
         lt = locs[order]
-        dele = np.zeros(lt.size, dtype=bool)
+        drop = np.zeros(lt.size, dtype=bool)
         for i in range(lt.size):
-            if not dele[i]:
-                dele |= (lt >= lt[i] - min_peak_distance) & (lt <= lt[i] + min_peak_distance)
-                dele[i] = False
-        locs = np.sort(lt[~dele])
+            if not drop[i]:
+                drop |= (lt >= lt[i] - min_peak_distance) & (lt <= lt[i] + min_peak_distance)
+                drop[i] = False
+        locs = np.sort(lt[~drop])
     return y[locs], locs
 
 
 def prctile(x: np.ndarray, p: float) -> float:
-    """``prctile`` do MATLAB = método 'hazen' do NumPy."""
+    """MATLAB ``prctile`` = NumPy's 'hazen' method."""
     return float(np.percentile(x, p, method="hazen"))
 
 
 def nan_argmax_abs(x: np.ndarray) -> int | None:
-    """``[~, idx] = max(abs(x))`` ignorando NaN; ``None`` se tudo NaN."""
+    """``[~, idx] = max(abs(x))`` ignoring NaN; ``None`` if everything is NaN."""
     a = np.abs(x)
     if np.all(np.isnan(a)):
         return None
@@ -191,10 +191,10 @@ def nan_argmax_abs(x: np.ndarray) -> int | None:
 
 
 def save_ascii(path, data) -> None:
-    """``save(path, 'var', '-ascii')`` — mesmo formato de texto do MATLAB.
+    """``save(path, 'var', '-ascii')`` — same text format as MATLAB.
 
-    Mantém compatibilidade com os scripts de plot/Duffing que fazem ``load``
-    dos .dat. Formato: '   %.7e' por valor, NaN como 'NaN'.
+    Keeps the files loadable by MATLAB scripts (``load``) and by
+    ``numpy.loadtxt``. Format: '   %.7e' per value, NaN written as 'NaN'.
     """
     data = np.atleast_1d(np.asarray(data, dtype=float))
     if data.ndim == 1:

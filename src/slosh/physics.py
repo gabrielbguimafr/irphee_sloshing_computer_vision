@@ -1,5 +1,5 @@
-"""Grandezas físicas: frequência natural, centro de massa, fase e amplitudes
-(port das PARTES 4 do loop e dos BLOCOS 4.5–4.8 do V12)."""
+"""Physical quantities: natural frequency, centre of mass, phase and amplitudes
+(port of PART 4 of the frame loop and BLOCKS 4.5–4.8 of V12)."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ from scipy.signal import detrend, find_peaks
 from .matlab_compat import filloutliers_linear_movmedian, nan_argmax_abs, prctile, round_half_away
 
 
-def natural_frequency(w_tanque_mm: float, h_agua_mm: float, g: float = 9.81) -> tuple[float, float]:
-    """Modo 1 de um tanque retangular: retorna (f1 [Hz], omega1 [rad/s])."""
-    w = w_tanque_mm / 1000
-    h = h_agua_mm / 1000
+def natural_frequency(tank_width_mm: float, water_depth_mm: float, g: float = 9.81) -> tuple[float, float]:
+    """First sloshing mode of a rectangular tank: returns (f1 [Hz], omega1 [rad/s])."""
+    w = tank_width_mm / 1000
+    h = water_depth_mm / 1000
     omega1 = np.sqrt(g * (np.pi / w) * np.tanh(np.pi * h / w))
     return omega1 / (2 * np.pi), omega1
 
@@ -30,26 +30,30 @@ class FrameMetrics:
     y_cm_row: float = np.nan
 
 
-def frame_metrics(perfil, y_ref, mid_col, col_l, col_r, h_est_px, px_to_mm) -> FrameMetrics:
-    """CM horizontal (eq. 7.1 de Bäuerlein & Avila 2021), CM vertical, amplitudes."""
+def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm) -> FrameMetrics:
+    """Horizontal CM (eq. 7.1 of Bäuerlein & Avila 2021), vertical CM and amplitudes.
+
+    ``profile`` is the surface row per column (0-based, NaN outside the
+    walls); ``rest_depth_px`` is the still-water depth in pixels.
+    """
     m = FrameMetrics()
-    w = perfil.size
-    delta_h = y_ref - perfil  # ζ em px (+ = crista)
+    w = profile.size
+    delta_h = y_ref - profile  # ζ in px (+ = crest)
 
     x_rel = np.arange(w) - mid_col
-    coluna = np.fmax(0.0, h_est_px + delta_h)  # fmax ignora NaN como o max do MATLAB
-    valid = ~np.isnan(coluna)
+    column = np.fmax(0.0, rest_depth_px + delta_h)  # fmax ignores NaN, like MATLAB max
+    valid = ~np.isnan(column)
     valid[:col_l] = False
     valid[col_r + 1 :] = False
     if valid.any():
         n = valid.sum()
-        m.cm_x_mm = float(np.sum(x_rel[valid] * coluna[valid]) / (n * h_est_px) * px_to_mm)
-        fundo = y_ref + h_est_px
-        yc = fundo - coluna / 2
-        area = coluna[valid].sum()
+        m.cm_x_mm = float(np.sum(x_rel[valid] * column[valid]) / (n * rest_depth_px) * px_to_mm)
+        bottom = y_ref + rest_depth_px
+        yc = bottom - column / 2
+        area = column[valid].sum()
         if area > 0:
-            ycm = np.sum(coluna[valid] * yc[valid]) / area
-            m.cm_y_mm = float(((y_ref + h_est_px / 2) - ycm) * px_to_mm)
+            ycm = np.sum(column[valid] * yc[valid]) / area
+            m.cm_y_mm = float(((y_ref + rest_depth_px / 2) - ycm) * px_to_mm)
             m.y_cm_row = float(ycm)
 
     if 0 < mid_col < w - 1:
@@ -69,10 +73,13 @@ def frame_metrics(perfil, y_ref, mid_col, col_l, col_r, h_est_px, px_to_mm) -> F
     return m
 
 
-def phase_fit(t, tanque, cm, omega):
-    """Fit duplo em cos/sin (BLOCO 4.6). Retorna (Δφ [graus], φ_tanque, amp_tanque, φ_cm, amp_cm)."""
+def phase_fit(t, tank, cm, omega):
+    """Joint cos/sin fit (BLOCK 4.6).
+
+    Returns (Δφ [deg], φ_tank [deg], tank amplitude, φ_cm [deg], CM amplitude).
+    """
     C = np.column_stack([np.cos(omega * t), np.sin(omega * t)])
-    (At, Bt), *_ = np.linalg.lstsq(C, detrend(tanque), rcond=None)
+    (At, Bt), *_ = np.linalg.lstsq(C, detrend(tank), rcond=None)
     (Ac, Bc), *_ = np.linalg.lstsq(C, detrend(cm), rcond=None)
     phi_t = np.arctan2(-Bt, At)
     phi_c = np.arctan2(-Bc, Ac)
@@ -81,11 +88,11 @@ def phase_fit(t, tanque, cm, omega):
 
 
 def semi_amplitude_samples(x: np.ndarray) -> tuple[float, np.ndarray]:
-    """Semi-amplitude média por picos e vales (BLOCO 4.7, findpeaks + MinPeakProminence).
+    """Mean semi-amplitude from peaks and troughs (BLOCK 4.7, findpeaks + MinPeakProminence).
 
-    Retorna ``(semi-amplitude, amostras)``: as amostras são os picos e as
-    profundidades dos vales (cada uma é a semi-amplitude de um meio-ciclo) e
-    alimentam a barra de erro do X̂/Ŷ.
+    Returns ``(semi-amplitude, samples)``: the samples are the peaks and the
+    trough depths (each one is the semi-amplitude of a half cycle) and feed
+    the X̂/Ŷ error bars.
     """
     x = x[~np.isnan(x)]
     if x.size <= 10:
@@ -93,23 +100,23 @@ def semi_amplitude_samples(x: np.ndarray) -> tuple[float, np.ndarray]:
     est = (x.max() - x.min()) / 2
     prom = max(0.05, 0.10 * est)
     pk, _ = find_peaks(x, prominence=prom)
-    vl, _ = find_peaks(-x, prominence=prom)
+    tr, _ = find_peaks(-x, prominence=prom)
     pks = x[pk] if pk.size else np.array([x.max()])
-    vls = -x[vl] if vl.size else np.array([-x.min()])
-    return float((pks.mean() + vls.mean()) / 2), np.concatenate([pks, vls])
+    trs = -x[tr] if tr.size else np.array([-x.min()])
+    return float((pks.mean() + trs.mean()) / 2), np.concatenate([pks, trs])
 
 
 def semi_amplitude(x: np.ndarray) -> float:
-    """Só o valor de ``semi_amplitude_samples``."""
+    """Just the value of ``semi_amplitude_samples``."""
     return semi_amplitude_samples(x)[0]
 
 
-def phase_segment_deviations(t, tanque, cm, omega, f_exc_hz, fps, delta_phi_rad, n_per_seg=2):
-    """Desvios de Δφ por segmento (BLOCO 4.6, barra de erro da fase), em GRAUS.
+def phase_segment_deviations(t, tank, cm, omega, f_exc_hz, fps, delta_phi_rad, n_per_seg=2):
+    """Per-segment Δφ deviations (BLOCK 4.6, phase error bar), in DEGREES.
 
-    Repete o fit duplo de ``phase_fit`` em segmentos de ``n_per_seg``
-    períodos e devolve, para cada segmento, Δφ_seg − Δφ_global embrulhado em
-    (−180°, 180°]. ``t`` é o tempo local da janela (s, começa em 0).
+    Repeats the joint fit of ``phase_fit`` on segments of ``n_per_seg``
+    periods and returns, for every segment, Δφ_seg − Δφ_global wrapped to
+    (−180°, 180°]. ``t`` is the local window time (s, starting at 0).
     """
     T = n_per_seg / f_exc_hz if f_exc_hz else np.nan
     if not (np.isfinite(T) and T > 0) or t.size == 0:
@@ -124,7 +131,7 @@ def phase_segment_deviations(t, tanque, cm, omega, f_exc_hz, fps, delta_phi_rad,
         m = (t >= t0) & (t < t0 + T)
         if m.sum() < n_min:
             continue
-        (As, Bs), *_ = np.linalg.lstsq(C[m], detrend(tanque[m]), rcond=None)
+        (As, Bs), *_ = np.linalg.lstsq(C[m], detrend(tank[m]), rcond=None)
         (Ac, Bc), *_ = np.linalg.lstsq(C[m], detrend(cm[m]), rcond=None)
         d = np.arctan2(-Bc, Ac) - np.arctan2(-Bs, As)
         dev.append(np.mod(d - delta_phi_rad + np.pi, 2 * np.pi) - np.pi)
@@ -132,5 +139,5 @@ def phase_segment_deviations(t, tanque, cm, omega, f_exc_hz, fps, delta_phi_rad,
 
 
 def clean_crest_series(series_mm: np.ndarray) -> np.ndarray:
-    """filloutliers temporal (movmedian 5, 3σ) das séries de crista/vale."""
+    """Temporal filloutliers (movmedian 5, 3σ) of the crest/trough series."""
     return filloutliers_linear_movmedian(series_mm, 5, 3.0)

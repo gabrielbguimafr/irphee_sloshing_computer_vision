@@ -1,267 +1,281 @@
-# Paridade MATLAB → Python
+# MATLAB → Python parity
 
-Levantamento de 14/11/2026, comparando `códigos/COD_IRPHE_V12.m` (versão de
-06/11/2026) e as 40 funções/scripts `.m` da pasta `códigos/` com o
-`slosh-python` (commit `d52e229`).
+Survey of 2026-11-14 comparing `códigos/COD_IRPHE_V12.m` (version of
+2026-11-06) and the 40 `.m` functions/scripts of the `códigos/` folder with
+`slosh` (commit `d52e229`), updated afterwards (see the dated updates at the
+end). Since 2026-11-20 the Python code is in English; MATLAB names (which stay
+in Portuguese) are quoted as they are.
 
-**Resumo:** o núcleo do V12 está portado: tracking, superfície, CM, fase e os
-`.dat`. As mudanças de novembro (cristas/vales por pico por ciclo e barras de
-erro) foram portadas em 14/11/2026 e validadas (ver "Atualização de 14/11"
-no fim). Fora do V12 ficam as calibrações, os gráficos e quase toda a análise
-(amortecimento, Duffing, fase teórica), que ainda não foram portados.
+**Summary:** the core of V12 is ported: tracking, surface, CM, phase, the
+`.dat` files, the frame-by-frame display and the figures. The November changes
+(per-cycle crests/troughs and error bars) were ported and validated on
+2026-11-14. Outside V12, the calibrations and almost all of the analysis
+(damping, Duffing, theoretical phase) are not ported yet.
 
-Legenda: ✅ portado · ⚠️ portado mas desatualizado ou diferente · ❌ falta · 🗑️ não portar (legado)
+Legend: ✅ ported · ⚠️ ported but outdated or different · ❌ missing · 🗑️ do not port (legacy)
 
 ---
 
-## 1. `COD_IRPHE_V12.m`, bloco a bloco
+## 1. `COD_IRPHE_V12.m`, block by block
 
-| Bloco V12 | O que faz | Python | Status |
+| V12 block | What it does | Python | Status |
 |---|---|---|---|
-| BLOCO 0–2 | parâmetros, ROIs, caminhos, janelas temporais | `config.py` + TOML | ✅ (só existe o TOML da altura 4000) |
-| BLOCO 0 `TIPO_ERRO` | `'std'` ou `'sem'` para as barras de erro | `[saida].tipo_erro` | ✅ |
-| BLOCO 0 `MODO_DETECCAO='canny'` | detecção por Canny (fallback) | — | ❌ |
-| BLOCO 0 `METODO_DOTS='morfologico'` | dots por blob (`detectar_dots.m`) | `NotImplementedError` | ❌ |
-| BLOCO 0 `offset_*_default` | paredes default sem `.mat` | — | ❌ (exige o `.mat`) |
-| BLOCO 3 | f₁ do modo 1 | `physics.natural_frequency` | ✅ |
-| BLOCO 3.5 | calibração das paredes (`calibrar_paredes.m`) | só **lê** `offsets_paredes.mat` | ⚠️ |
-| BLOCO 3.7 | calibração por decaimento + validações | só **lê** o `.mat`; validações ✅ | ⚠️ |
-| BLOCO 4.0 | ROI x por freq., `y_max_busca` por freq. | `Config.roi_for`, `y_max_for` | ✅ |
-| BLOCO 4.1 | px_to_mm por `dist_dots_mm` | — | 🗑️ código morto no V12: o 4.2 sobrescreve |
-| BLOCO 4.35 + PARTE 1 | aquisição em 2 estágios, âncora adaptativa, gates, reconstrução | `dots.DotTracker` | ✅ |
-| PARTE 2 | `detectar_superficie` (5 modos) | `surface.detect_surface` | ✅ (`M_zero_cross` com TODO de paridade nas bordas) |
-| PARTE 3 | filloutliers → pchip → movmedian → salto global → máscara | `surface.postprocess_profile` | ✅ |
-| PARTE 4 | CM x/y, amp. L/R, crista/vale P99/P1, η(x,t) | `physics.frame_metrics` + `pipeline` | ✅ |
-| PARTE 5 | visualização frame a frame (`MOSTRAR_FRAMES`) | `viewer.FrameViewer` (`--mostrar-frames`) | ✅ (18/11) |
-| BLOCO 4.5 | remoção de DC | `pipeline` | ✅ |
-| BLOCO 4.6 | fase Δφ (fit duplo) | `physics.phase_fit` | ✅ |
-| BLOCO 4.6 | erro da fase (fit em segmentos de 2 períodos) | `physics.phase_segment_deviations` | ✅ |
-| BLOCO 4.7 / 4.7-Y | X̂, Ŷ | `physics.semi_amplitude` | ✅ |
-| BLOCO 4.7 / 4.7-Y | erro de X̂ e Ŷ (dispersão de picos + vales) | `physics.semi_amplitude_samples` | ✅ |
-| BLOCO 4.8 | crista/vale = média de 1 pico por ciclo (`picos_por_ciclo`) | `stats.picos_por_ciclo` | ✅ |
-| BLOCO 4.8 | erro de crista e vale | `stats.erro_media` | ✅ |
-| BLOCO 4.9 | 6 `.dat` por vídeo | `save_video_result` (+ `.npz`) | ✅ menos `dados_amplitudes_<f>.dat` (ver nota) |
-| BLOCO 4.9 | gráficos por vídeo (F2, F3, F5, F5-Y, tanque, F8) | `plots.figuras_video` | ✅ (19/11) |
-| BLOCO 4.9/5 | curvas de resposta incrementais (F4, F9, F10, F10-Y) | `plots.figuras_resposta` | ✅ (19/11) |
-| BLOCO 6 | 8 `.dat` agregados (com colunas de erro) | `save_summary` | ✅ |
+| BLOCKS 0–2 | parameters, ROIs, paths, time windows | `config.py` + TOML | ✅ (only the TOML of depth 4000 exists) |
+| BLOCK 0 `TIPO_ERRO` | `'std'` or `'sem'` for the error bars | `[output] error_type` | ✅ |
+| BLOCK 0 `MODO_DETECCAO='canny'` | Canny detection (fallback) | — | ❌ |
+| BLOCK 0 `METODO_DOTS='morfologico'` | blob-based dots (`detectar_dots.m`) | `NotImplementedError` | ❌ |
+| BLOCK 0 `offset_*_default` | default walls without a `.mat` | — | ❌ (the `.mat` is required) |
+| BLOCK 3 | natural frequency f₁ of mode 1 | `physics.natural_frequency` | ✅ |
+| BLOCK 3.5 | wall calibration (`calibrar_paredes.m`) | only **reads** `offsets_paredes.mat` | ⚠️ |
+| BLOCK 3.7 | free-decay calibration + checks | only **reads** the `.mat`; checks ✅ | ⚠️ |
+| BLOCK 4.0 | per-frequency x ROI and `y_max_busca` | `Config.roi_for`, `y_max_for` | ✅ |
+| BLOCK 4.1 | px_to_mm from `dist_dots_mm` | — | 🗑️ dead code in V12: overwritten by 4.2 |
+| BLOCK 4.35 + PART 1 | two-stage acquisition, adaptive anchor, gates, reconstruction | `dots.DotTracker` | ✅ |
+| PART 2 | `detectar_superficie` (5 modes) | `surface.detect_surface` | ✅ (`M_zero_cross` with a parity TODO at the window ends) |
+| PART 3 | filloutliers → pchip → movmedian → global jump → mask | `surface.postprocess_profile` | ✅ |
+| PART 4 | CM x/y, L/R amplitudes, crest/trough P99/P1, η(x,t) | `physics.frame_metrics` + `pipeline` | ✅ |
+| PART 5 | frame-by-frame display (`MOSTRAR_FRAMES`) | `viewer.FrameViewer` (`--show-frames`) | ✅ (2026-11-18) |
+| BLOCK 4.5 | DC removal | `pipeline` | ✅ |
+| BLOCK 4.6 | phase Δφ (joint fit) | `physics.phase_fit` | ✅ |
+| BLOCK 4.6 | phase error (fit on 2-period segments) | `physics.phase_segment_deviations` | ✅ |
+| BLOCK 4.7 / 4.7-Y | X̂, Ŷ | `physics.semi_amplitude` | ✅ |
+| BLOCK 4.7 / 4.7-Y | X̂ and Ŷ errors (spread of peaks + troughs) | `physics.semi_amplitude_samples` | ✅ |
+| BLOCK 4.8 | crest/trough = mean of 1 peak per cycle (`picos_por_ciclo`) | `stats.peaks_per_cycle` | ✅ |
+| BLOCK 4.8 | crest and trough errors | `stats.error_bar` | ✅ |
+| BLOCK 4.9 | 6 `.dat` files per video | `save_video_result` (+ `.npz`) | ✅ except `dados_amplitudes_<f>.dat` (see note) |
+| BLOCK 4.9 | per-video figures (F2, F3, F5, F5-Y, tank, F8) | `plots.video_figures` | ✅ (2026-11-19) |
+| BLOCK 4.9/5 | incremental response curves (F4, F9, F10, F10-Y) | `plots.response_figures` | ✅ (2026-11-19) |
+| BLOCK 6 | 8 response `.dat` files (with error columns) | `save_summary` | ✅ |
 
-### Formato dos `.dat` agregados (V12 atual × Python)
+### Output file names
 
-| Arquivo | V12 (nov/2026) | Python antes de 14/11 |
-|---|---|---|
-| `dados_cm_total_percent.dat` | Ω, X̂ %, **erro X̂** | Ω, X̂ % |
-| `dados_cm_y_total_percent.dat` | Ω, Ŷ %, **erro Ŷ** | Ω, Ŷ % |
-| `dados_fase.dat` | Ω, Δφ °, **erro Δφ** | Ω, Δφ ° |
-| `dados_superficie_percent.dat` | Ω, crista, vale, altura, **erro crista, erro vale** | Ω, crista, vale, altura |
-| demais (`media_*`) | iguais | iguais |
+Python writes English names and reads both (see `slosh/filenames.py`):
 
-As colunas de erro ficam no fim, então quem lê `D(:,1)`/`D(:,2)` continua funcionando.
+| V12 (MATLAB) | slosh |
+|---|---|
+| `dados_movimento_cm_<f>.dat` | `cm_x_<f>.dat` |
+| `dados_movimento_cm_y_<f>.dat` | `cm_y_<f>.dat` |
+| `dados_movimento_tanque_<f>.dat` | `tank_<f>.dat` |
+| `dados_amp_lr_<f>.dat` | `amp_left_right_<f>.dat` |
+| `dados_cristas_vales_<f>.dat` | `crests_troughs_<f>.dat` |
+| `dados_eta_perfil_<f>.dat` | `eta_profile_<f>.dat` |
+| `dados_cm_total_percent.dat` | `response_cm_x.dat` |
+| `dados_cm_y_total_percent.dat` | `response_cm_y.dat` |
+| `dados_superficie_percent.dat` | `response_surface.dat` |
+| `dados_fase.dat` | `response_phase.dat` |
+| `dados_media_maior_menor.dat` | `response_crest_trough_mm.dat` |
+| `dados_media_altura.dat` | `response_wave_height.dat` |
+| `dados_media_deslocamento_cm(_y).dat` | `response_mean_abs_cm_x/y.dat` |
 
-**Nota sobre `dados_amplitudes_<f>.dat`:** o V12 grava nele o vetor
-`media_maior_amp_mm_array` **inteiro** (todas as frequências até a atual), não
-um valor da frequência. Parece resto de versões antigas, e nenhum script da
-pasta lê esse arquivo. A sugestão é não portar e anotar a decisão aqui.
+The error columns come last, so readers that use only `D(:,1)`/`D(:,2)` keep
+working. The file contents (columns and the `%.7e` text format) are the same
+as in V12.
 
-### Sobre os dados de referência
+**Note on `dados_amplitudes_<f>.dat`:** V12 writes the WHOLE
+`media_maior_amp_mm_array` vector (all frequencies up to the current one) into
+it, not one value per frequency. It looks like a leftover of older versions,
+and no script in the folder reads it. Decision: not ported.
 
-Nenhum `.dat` em `0_64_por_cento/*/dados_brutos` foi gerado pelo V12 de
-novembro: todos são de junho e têm o formato antigo (2 colunas). As barras de
-erro "novas" existem só nos `dados_barras_erro_<tipo>.dat` e nos
-`resumo_barras_erro_*.csv`, gerados **offline** por
-`calcular_barras_erro_alturas.m` a partir das séries de junho. Isso facilita a
-validação: as funções novas do Python podem ser conferidas contra esses
-arquivos **sem rodar nenhum vídeo**.
+### About the reference data
+
+None of the `.dat` files in `0_64_por_cento/*/dados_brutos` was produced by the
+November V12: they are all from June and have the old format (2 columns). The
+"new" error bars exist only in `dados_barras_erro_<type>.dat` and in
+`resumo_barras_erro_*.csv`, produced **offline** by
+`calcular_barras_erro_alturas.m` from the June series. This makes validation
+easy: the Python functions can be checked against those files **without
+running any video** (`tools/validate_error_bars.py`).
 
 ---
 
-## 2. Funções e scripts fora do V12
+## 2. Functions and scripts outside V12
 
-### Usados pelo V12
+### Used by V12
 
 | `.m` | Python | Status |
 |---|---|---|
 | `detectar_superficie.m` | `surface.py` | ✅ |
 | `detectar_dots_template.m` | `dots.match_template_local`, `detect_dots_template` | ✅ |
-| `realce_dot.m` | `dots.enhance_dot` | ⚠️ `strel('disk',12)` × elipse 25×25 do OpenCV (recalibrar se usar o realce) |
+| `realce_dot.m` | `dots.enhance_dot` | ⚠️ `strel('disk',12)` × OpenCV 25×25 ellipse (recalibrate if the enhancement is used) |
 | `obter_roi_adaptativa.m`, `obter_y_max_busca.m` | `Config` | ✅ |
-| `picos_por_ciclo.m` | `stats.picos_por_ciclo` (+ `matlab_compat.findpeaks`) | ✅ |
-| `erro_media.m` | `stats.erro_media` | ✅ |
-| `detectar_dots.m` (morfológico) | — | ❌ |
-| `calibrar_paredes.m` (4 cliques + templates) | — | ❌ |
+| `picos_por_ciclo.m` | `stats.peaks_per_cycle` (+ `matlab_compat.findpeaks`) | ✅ |
+| `erro_media.m` | `stats.error_bar` | ✅ |
+| `detectar_dots.m` (morphological) | — | ❌ |
+| `calibrar_paredes.m` (4 clicks + templates) | — | ❌ |
 | `extrair_template_dot.m` | — | ❌ |
 | `calibrar_por_decaimento.m` (22 kB) | — | ❌ |
-| `plot_amp_lr`, `plot_cristas_vales`, `plot_cm`, `plot_cm_y`, `plot_tanque`, `plot_histerese` | `plots.plot_*` (mesmos nomes) | ✅ |
-| `plot_curva_resposta`, `plot_diagrama_fase`, `plot_curva_cm`, `plot_curva_cm_y` (com barras de erro) | `plots.plot_*` (mesmos nomes) | ✅ |
+| `plot_amp_lr`, `plot_cristas_vales`, `plot_cm`, `plot_cm_y`, `plot_tanque`, `plot_histerese` | `plots.plot_amp_left_right`, `plot_crests_troughs`, `plot_cm_x`, `plot_cm_y`, `plot_tank`, `plot_hysteresis` | ✅ |
+| `plot_curva_resposta`, `plot_diagrama_fase`, `plot_curva_cm`, `plot_curva_cm_y` (with error bars) | `plots.plot_surface_response`, `plot_phase_response`, `plot_cm_x_response`, `plot_cm_y_response` | ✅ |
 
-### Análise e pós-processamento (rodam sobre os `.dat`)
+### Analysis and post-processing (run on the `.dat` files)
 
-| `.m` | O que faz | Status |
+| `.m` | What it does | Status |
 |---|---|---|
-| `calcular_barras_erro_alturas.m` | barras de erro offline para todas as alturas, valida contra os agregados, gera `dados_barras_erro_<tipo>.dat`, figuras e CSV | ⚠️ o cálculo está em `analysis/error_bars.py`; faltam figuras, CSV-resumo e comando na CLI |
-| `AMORTECIMENTO_064.m` | δ₁ pelo envelope exponencial do decaimento livre | ❌ |
-| `ajustar_duffing.m` + `duffing_raizes.m` | ajuste [ε, γ₁] com resíduo implícito e multistart | ❌ |
-| `DUFFING_FIT_V4.m` | Duffing em lote por altura, tabela + gráfico ε × h | ❌ |
-| `FIT_EPS_ALTURAS.m` | ε por altura com critérios de validade e IC95 % (`nlparci`) | ❌ |
-| `plot_fase_teorica.m` | fase teórica (eq. 4.8) × fase medida | ❌ |
-| `ver_perfis_eta.m` | visualizador de η(x,t) | ❌ (fácil, lê o `.npz`; pode reaproveitar `viewer.py`) |
-| `FIGURA_INTERFACE_4000.m` | figura do artigo (frames + superfície detectada) | ❌ |
-| `plot_comparacao_paper_400.m` | X̂ da série 400 mm × dados do artigo (valores digitados no código) | ❌ |
-| `OBTER_ROI_COMPLETO.m` | escolha interativa das ROIs e de y_ref | ❌ (útil para setups novos) |
+| `calcular_barras_erro_alturas.m` | offline error bars for every depth, checks against the response files, writes `dados_barras_erro_<type>.dat`, figures and CSV | ⚠️ the computation is in `analysis/error_bars.py`; figures, CSV summary and a CLI command are missing |
+| `AMORTECIMENTO_064.m` | δ₁ from the exponential envelope of the free decay | ❌ |
+| `ajustar_duffing.m` + `duffing_raizes.m` | [ε, γ₁] fit with implicit residual and multistart | ❌ |
+| `DUFFING_FIT_V4.m` | batch Duffing fit per depth, table + ε × h plot | ❌ |
+| `FIT_EPS_ALTURAS.m` | ε per depth with validity criteria and 95 % CI | ❌ |
+| `plot_fase_teorica.m` | theoretical phase (eq. 4.8) × measured phase | ❌ |
+| `ver_perfis_eta.m` | η(x,t) viewer | ❌ (easy: reads the `.npz`; can reuse `viewer.py`) |
+| `FIGURA_INTERFACE_4000.m` | paper figure (frames + detected surface) | ❌ |
+| `plot_comparacao_paper_400.m` | X̂ of the 400 mm series × paper data (values typed in the code) | ❌ |
+| `OBTER_ROI_COMPLETO.m` | interactive choice of the ROIs and of y_ref | ❌ (useful for new setups) |
 
-### Legado: não portar
+### Legacy: do not port
 
-| `.m` | Motivo |
+| `.m` | Reason |
 |---|---|
-| `COD_IRPHE_V1_LEGACY.m`, `COD_IRPHE_V10_9.m`, `COD_IRPHE_V10_9_integ.m` | versões antigas do V12 |
-| `DUFFING_FIT_V3.m`, `duffing_amplitude.m`, `calc_residuo.m` | substituídos por `ajustar_duffing` + `duffing_raizes` (V4) |
-| `obter a roi.m` | substituído por `OBTER_ROI_COMPLETO.m` |
-| `y_ref_override` (V12) | declarado e nunca usado |
+| `COD_IRPHE_V1_LEGACY.m`, `COD_IRPHE_V10_9.m`, `COD_IRPHE_V10_9_integ.m` | older versions of V12 |
+| `DUFFING_FIT_V3.m`, `duffing_amplitude.m`, `calc_residuo.m` | replaced by `ajustar_duffing` + `duffing_raizes` (V4) |
+| `obter a roi.m` | replaced by `OBTER_ROI_COMPLETO.m` |
+| `y_ref_override` (V12) | declared and never used |
 
 ---
 
-## 3. Estrutura proposta para o pacote
+## 3. Proposed package layout
 
-O desenho atual (funções puras em `surface`/`dots`/`physics`, I/O em
-`pipeline`/`video`, 0-based em tudo) é bom e deve ser mantido. Os módulos
-novos entram assim:
+The current design (pure functions in `surface`/`dots`/`physics`, I/O in
+`pipeline`/`video`, 0-based everywhere) is good and should be kept. New
+modules come in as:
 
 ```
 src/slosh/
-  config.py          (+ tipo_erro; um TOML por altura em configs/)
-  video.py
-  matlab_compat.py
-  dots.py            (+ detect_dots_morph: detectar_dots.m)
-  surface.py         (+ modo "canny", opcional)
-  physics.py
-  stats.py           NOVO: erro_media, picos_por_ciclo, phase_error_segments
-  io.py              NOVO: gravação dos .dat/.npz (sai de pipeline.py) + leitura dos .dat
-  pipeline.py        só orquestra o loop
-  calibration/       NOVO pacote
-    matlab.py        leitura dos .mat (o calibration.py atual)
-    walls.py         calibrar_paredes + extrair_template_dot (cliques no matplotlib)
+  config.py          (one TOML per depth in configs/)
+  calibration/       NEW package
+    matlab.py        reading of the .mat files (the current calibration.py)
+    walls.py         calibrar_paredes + extrair_template_dot (clicks in the GUI)
     decay.py         calibrar_por_decaimento
-    store.py         calibração em JSON/NPZ próprio, com carimbo de ROI e realce
-  plots/             NOVO
-    per_video.py     F2, F3, F5, F5-Y, tanque, F8
-    response.py      F4, F9, F10, F10-Y (com barras de erro)
-    frame_view.py    MOSTRAR_FRAMES
-    eta_viewer.py    ver_perfis_eta
-  analysis/          NOVO: só lê .dat/.npz, nunca vídeo
+    store.py         own calibration file (JSON/NPZ) with ROI and enhancement stamp
+  analysis/          only reads .dat/.npz, never video
     damping.py       AMORTECIMENTO_064
-    duffing.py       ajustar_duffing, duffing_raizes, lote por altura, IC95 %
+    duffing.py       ajustar_duffing, duffing_raizes, batch per depth, 95 % CI
     phase_theory.py  plot_fase_teorica
     error_bars.py    calcular_barras_erro_alturas
-  cli.py             slosh run | calibrar | plot | barras-erro | amortecimento | duffing
+  cli.py             slosh run | plot | gui | calibrate | error-bars | damping | duffing
 configs/
   064_0900.toml  064_1150.toml  064_1250.toml  064_1350.toml  064_1465.toml  064_4000.toml
 ```
 
-Os parâmetros das outras alturas (listas de frequência e janelas t_inicio/t_final)
-hoje só existem como blocos comentados no V12 e devem ir para esses TOML.
+The parameters of the other depths (frequency lists and t_inicio/t_final
+windows) only exist as commented blocks in V12 and should go into those TOML
+files.
 
 ---
 
-## 4. Ordem sugerida
+## 4. Suggested order
 
-1. ✅ (14/11) **Paridade com o V12 atual** (sem vídeo): `stats.py` (`erro_media`,
-   `picos_por_ciclo`, erro da fase por segmentos), crista/vale por ciclo,
-   colunas de erro nos `.dat`, `tipo_erro` no TOML. Validar contra
-   `dados_barras_erro_std.dat`/`_sem.dat` e testar em `tests/`.
-2. **TOML de todas as alturas** e a bateria completa de cada uma, comparada
-   com `dados_brutos` (`tools/compare_matlab.py`).
-3. **Gráficos** (`plots/`): é o que hoje obriga a voltar ao MATLAB depois de cada rodada.
-4. **Análise** (`analysis/`): barras de erro offline, amortecimento, Duffing, fase teórica.
-5. **Calibrações próprias** (`calibration/walls.py`, `decay.py`): é a última
-   dependência do MATLAB. Validar regerando os `.mat` atuais.
-6. **Fallbacks e ferramentas:** dots morfológicos, Canny, escolha de ROI,
-   figura do artigo. (A visualização frame a frame foi feita em 18/11.)
-
-## 5. Situação do ambiente
-
-- (14/11) Criado `.venv` com `pip install -e ".[dev]"`; 20 testes passando.
+1. ✅ (2026-11-14) **Parity with the current V12** (no video).
+2. **TOML for every depth** and the full series of each one, compared with
+   `dados_brutos` (`tools/compare_matlab.py`).
+3. ✅ (2026-11-19) **Figures.**
+4. **Analysis** (`analysis/`): offline error bars, damping, Duffing, theoretical phase.
+5. **Own calibrations** (`calibration/walls.py`, `decay.py`): the last MATLAB
+   dependency. Validate by regenerating the current `.mat` files.
+6. **Fallbacks and tools:** morphological dots, Canny, ROI picking, paper
+   figure. (The frame-by-frame display was done on 2026-11-18.)
 
 ---
 
-## Atualização de 14/11/2026: paridade com o V12 de novembro
+## Update of 2026-11-14: parity with the November V12
 
-Feito: `stats.py` (`erro_media`, `picos_por_ciclo`),
-`matlab_compat.findpeaks` (mesma regra de platô e de `MinPeakDistance` do
-MATLAB, que descarta distâncias `<= d`; o `distance` do SciPy usa `< d`),
-`physics.phase_segment_deviations`, `physics.semi_amplitude_samples`, crista/vale
-por ciclo no pipeline, colunas de erro nos `.dat` agregados, `tipo_erro` no TOML
-e `analysis/error_bars.py` + `tools/validar_barras_erro.py`.
+Done: `stats.py` (error bar, per-cycle peaks), `matlab_compat.findpeaks` (same
+plateau rule and same `MinPeakDistance` rule as MATLAB, which drops distances
+`<= d`; SciPy's `distance` uses `< d`), `physics.phase_segment_deviations`,
+`physics.semi_amplitude_samples`, per-cycle crests/troughs in the pipeline,
+error columns in the response files, error type in the TOML and
+`analysis/error_bars.py` + `tools/validate_error_bars.py`.
 
-Validação:
+Validation:
 
-- **Sem vídeo, 6 alturas, 98 frequências, `std` e `sem`:** as barras
-  recalculadas a partir das séries `.dat` do MATLAB batem com os
-  `dados_barras_erro_*.dat` até a precisão do arquivo (máx. 5e-6° na fase,
-  < 5e-7 p.p. no resto).
-- **Com vídeo, 0960 completo:** os valores ficam a ≤ 0.03 p.p. do MATLAB. As
-  barras de erro ficam a ≤ 0.018 p.p.; a maior diferença relativa é a do erro
-  de X̂ (0.036 × 0.049), que depende de quais picos passam na proeminência.
-- **Processamento por frame inalterado:** o código antigo e o novo dão séries
-  idênticas nos mesmos frames, a menos da constante de DC.
+- **Without video, 6 depths, 98 frequencies, `std` and `sem`:** the bars
+  recomputed from the MATLAB `.dat` series match `dados_barras_erro_*.dat` to
+  the file precision (max. 5e-6° on the phase, < 5e-7 p.p. elsewhere).
+- **With video, full 0960:** the values are within ≤ 0.03 p.p. of MATLAB. The
+  error bars are within ≤ 0.018 p.p.; the largest relative difference is the
+  X̂ error (0.036 × 0.049), which depends on which peaks pass the prominence test.
+- **Per-frame processing unchanged:** old and new code give identical series on
+  the same frames, up to the DC constant.
 
-Achados:
+Findings:
 
-- **Dependência do ambiente.** O mesmo código, rodado num ambiente
-  instalado em 14/11 (OpenCV 5.0.0, NumPy 2.5.4, SciPy 1.18.1), tem RMS de
-  0.18 mm na série CM-x contra o MATLAB; a rodada de outubro tinha 0.05 mm.
-  A suspeita é o decodificador de vídeo do OpenCV. Falta investigar e fixar as
-  versões.
-- **Viés do erro da fase.** Mesmo num sinal sem ruído o erro da fase não
-  chega a zero (~1°): o `detrend` linear em segmentos de só 2 períodos tira
-  parte do próprio cosseno. O efeito é igual no V12 e funciona como um "piso"
-  da barra de erro.
+- **Environment dependence.** The same code, run in an environment installed
+  on 2026-11-14 (OpenCV 5.0.0, NumPy 2.5.4, SciPy 1.18.1), has an RMS of
+  0.18 mm on the CM-x series against MATLAB; the October run had 0.05 mm. The
+  suspect is OpenCV's video decoder. To investigate and pin the versions.
+- **Phase-error bias.** Even on a noise-free signal the phase error does not
+  reach zero (~1°): the linear `detrend` on segments of only 2 periods removes
+  part of the cosine itself. The effect is the same in V12 and acts as a
+  "floor" of the error bar.
 
 ---
 
-## Atualização de 18/11/2026: visualização e nova rodada de teste
+## Update of 2026-11-18: display and a new test run
 
-Feito: `viewer.py` (PARTE 5 do V12: líquido translúcido, paredes, perfil,
-y_ref, centros, dots e CM), opções `--mostrar-frames` / `--passo-vis` e
-`[visualizacao]` no TOML, teste `tests/test_viewer.py` (22 testes passando).
+Done: `viewer.py` (PART 5 of V12: translucent liquid, walls, profile, y_ref,
+centres, dots and CM), `--show-frames` / `--display-step` and `[display]` in
+the TOML, `tests/test_viewer.py`.
 
-Rodada de ponta a ponta, 4000/0960, 1801 frames, calibração do MATLAB:
+End-to-end run, 4000/0960, 1801 frames, MATLAB calibration:
 
-- Agregados iguais ao MATLAB dentro das barras de erro: Δφ −147.04° (MATLAB
-  −147.04°), X̂ 4.834 % (4.831), crista 31.00 % (30.99), vale 16.01 % (16.04).
-- Séries: tanque RMS 0.005 mm; CM-x RMS 0.18 mm (r = 0.99995), mesmo valor
-  do ambiente de 14/11 (OpenCV 5.0.0, NumPy 2.5.4, SciPy 1.18.1). As
-  diferenças se concentram em poucos frames (máx. 5 mm no CM-x; `amp dir`
-  chega a 250 mm em um frame isolado).
-- Tempo: ~200 ms/frame nesta máquina (leitura 107 ms, superfície 83 ms),
-  cerca de 6 min por frequência.
+- Response values equal to MATLAB within the error bars: Δφ −147.04° (MATLAB
+  −147.04°), X̂ 4.834 % (4.831), crest 31.00 % (30.99), trough 16.01 % (16.04).
+- Series: tank RMS 0.005 mm; CM-x RMS 0.18 mm (r = 0.99995), same value as
+  the 2026-11-14 environment. The differences are concentrated in a few frames
+  (max. 5 mm on CM-x; `amp right` reaches 250 mm in one isolated frame).
+- Time: ~200 ms/frame on this machine (read 107 ms, surface 83 ms), about
+  6 min per frequency.
 
-Achados:
+Findings:
 
-- **A escala px→mm não é calibrada.** Com `dist_dots_mm = NaN` no V12, todas
-  as alturas usam o fallback 0.431034 mm/px (= 500/1160). As paredes clicadas
-  dão 1143–1160 px, então a escala real difere em até 1.5 % (altura 1350) e o
-  eixo x de η(x,t) (que assume paredes = 500 mm) não usa a mesma escala do
-  eixo vertical. Proposta: `px_to_mm = w_tanque_mm / (offset_R_px − offset_L_px)`
-  na calibração própria do Python.
-- **`y_ref` é um escalar arredondado.** O perfil de repouso por coluna é
-  calculado e descartado; uma câmera levemente inclinada vira falso ζ junto às
-  paredes. Proposta: guardar o perfil de repouso por coluna.
-- **Defeito de detecção visível na visualização:** em cristas íngremes junto
-  à parede (ex.: 0960, frame 3000) o perfil afunda abaixo da crista real.
-  Acontece igual no MATLAB (é do algoritmo, não do port).
+- **The px→mm scale is not calibrated.** With `dist_dots_mm = NaN` in V12,
+  every depth uses the fallback 0.431034 mm/px (= 500/1160). The clicked walls
+  give 1143–1160 px, so the real scale differs by up to 1.5 % (depth 1350) and
+  the x axis of η(x,t) (which assumes walls = 500 mm) does not use the same
+  scale as the vertical axis. Proposal:
+  `px_to_mm = tank_width_mm / (offset_R_px − offset_L_px)` in the Python
+  calibration.
+- **`y_ref` is a rounded scalar.** The per-column rest profile is computed and
+  discarded; a slightly tilted camera becomes a false ζ next to the walls.
+  Proposal: keep the per-column rest profile.
+- **Detection defect visible in the display:** on steep crests next to the
+  wall (e.g. 0960, frame 3000) the profile dips below the real crest. It
+  happens the same way in MATLAB (it comes from the algorithm, not the port).
 
 ---
 
-## Atualização de 19/11/2026: gráficos
+## Update of 2026-11-19: figures
 
-Feito: `plots.py` com as 10 funções `plot_*.m` (mesmos nomes, cores, rótulos,
-limites e nomes de arquivo), estilo de eixos do MATLAB (limites alinhados aos
-ticks, ticks para dentro e espelhados, rótulos sem zeros à direita, PNG de
-875×656 px), geração automática no pipeline (`[saida] salvar_graficos`,
-`prefixo_figuras`, `--sem-graficos`) e o comando `slosh plot`, que refaz tudo
-a partir dos `.dat` (aceita os do MATLAB, com ou sem colunas de erro).
-`tests/test_plots.py`: 25 testes passando.
+Done: `plots.py` with the 10 `plot_*.m` functions (same colours, labels and
+limits), MATLAB axes style (limits aligned to the ticks, inward mirrored
+ticks, labels without trailing zeros, 875×656 px PNG), automatic generation in
+the pipeline (`[output] save_figures`, `figure_prefix`, `--no-figures`) and
+the `slosh plot` command, which redraws everything from the `.dat` files
+(MATLAB files accepted, with or without error columns).
 
-Conferido contra os PNG do MATLAB da altura 4000 (`slosh plot --dados
-dados_brutos`): mesmos 112 arquivos e mesmos dados; as curvas de resposta com
-barras de erro foram conferidas com `dados_barras_erro_std.dat` (4000 e 1465).
-Diferença que sobra: fonte Arial no lugar da Helvetica do MATLAB.
+Checked against the MATLAB PNGs of depth 4000 (`slosh plot --data
+dados_brutos`): same 112 figures and same data; the response curves with error
+bars were checked with `dados_barras_erro_std.dat` (4000 and 1465). Remaining
+difference: Arial instead of MATLAB's Helvetica.
+
+---
+
+## Update of 2026-11-20: English code base
+
+Done: code, comments, docstrings, log messages, CLI options, GUI and docs in
+English. Output files get English names (`filenames.py`), and every reader
+still accepts the legacy MATLAB names. Config files with the old Portuguese
+keys still load (`config.normalize_legacy`) and `slosh run` lists the keys to
+rename. GUI preferences saved by earlier versions are migrated. New tests:
+`test_config.py`, `test_filenames.py` (50 tests in total).
+
+Regression check, 4000/0960 + 0970, 300 frames each, run before and after the
+refactor (and after it with both the English and the legacy config):
+
+- the 20 `.dat` files are **byte-identical** (old name ↔ new name) and the 2
+  `.npz` archives have identical arrays (old key ↔ new key);
+- `tools/validate_error_bars.py` gives the same largest difference against
+  MATLAB before and after (4.94e-06).
+
+Bug found by the new tests and fixed: `response_figures_from_files` crashed
+when the surface response file was missing but the phase file existed.

@@ -1,7 +1,8 @@
-"""Linha de comando.
+"""Command line.
 
-``slosh run  config.toml [--freq 0960 ...] [--max-frames N] [--mostrar-frames]``
-``slosh plot config.toml [--freq ...] [--dados PASTA] [--saida PASTA]``
+``slosh run  config.toml [--freq 0960 ...] [--max-frames N] [--show-frames]``
+``slosh plot config.toml [--freq ...] [--data FOLDER] [--out FOLDER]``
+``slosh gui  [folder]``
 """
 
 from __future__ import annotations
@@ -10,38 +11,50 @@ import argparse
 import sys
 
 from .calibration import check_compatible, load_matlab_calibration
-from .config import load_config
+from .config import Config, load_config
 from .pipeline import run_batch
+from .video import READ_MODES
+
+
+def _report_legacy(cfg: Config) -> None:
+    """Tells the user which old (Portuguese) config names were found."""
+    if not cfg.legacy_keys:
+        return
+    print("Note: this config file uses old names. They still work, but please rename:")
+    for item in cfg.legacy_keys:
+        print(f"    {item}")
+    print()
 
 
 def main(argv=None) -> int:
-    # O console do Windows (cp1252) quebra nos símbolos dos logs (Δφ, ζ, ±).
+    # The Windows console (cp1252) chokes on the symbols in the logs (Δφ, ζ, ±).
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
-    ap =argparse.ArgumentParser(prog="slosh", description="Análise de sloshing por visão computacional")
+    ap = argparse.ArgumentParser(prog="slosh", description="Liquid sloshing analysis with computer vision")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("run", help="processa os vídeos de um arquivo de configuração")
+    r = sub.add_parser("run", help="process the videos listed in a configuration file")
     r.add_argument("config")
-    r.add_argument("--freq", nargs="*", help="processa só estas frequências (ex.: 0960 0970)")
-    r.add_argument("--max-frames", type=int, default=None, help="limita os frames por vídeo (teste rápido)")
-    r.add_argument("--modo-leitura", choices=["seek", "sequencial"], help="sobrescreve [leitura].modo")
-    r.add_argument("--mostrar-frames", action="store_true",
-                   help="abre uma janela com a detecção frame a frame (como o MOSTRAR_FRAMES do MATLAB)")
-    r.add_argument("--passo-vis", type=int, default=None,
-                   help="na visualização, desenha 1 a cada N frames (todos continuam sendo processados)")
-    r.add_argument("--sem-graficos", action="store_true", help="não gera as figuras .png")
+    r.add_argument("--freq", nargs="*", help="process only these frequencies (e.g. 0960 0970)")
+    r.add_argument("--max-frames", type=int, default=None, help="limit the frames per video (quick test)")
+    r.add_argument("--read-mode", choices=READ_MODES, help="override [reading] mode")
+    r.add_argument("--show-frames", action="store_true",
+                   help="open a window showing the detection frame by frame (like MATLAB's MOSTRAR_FRAMES)")
+    r.add_argument("--display-step", type=int, default=None,
+                   help="in the display window, draw 1 out of N frames (all frames are still processed)")
+    r.add_argument("--no-figures", action="store_true", help="do not save the .png figures")
 
-    pl = sub.add_parser("plot", help="refaz os gráficos a partir dos .dat já salvos (sem vídeo)")
+    pl = sub.add_parser("plot", help="redraw the figures from the saved .dat files (no video)")
     pl.add_argument("config")
-    pl.add_argument("--freq", nargs="*", help="só as figuras por vídeo destas frequências")
-    pl.add_argument("--dados", help="pasta com os .dat (padrão: [caminhos].saida_dados); aceita saídas do MATLAB")
-    pl.add_argument("--saida", help="pasta das figuras (padrão: [caminhos].saida_imagens)")
-    pl.add_argument("--so-resposta", action="store_true", help="só as 4 curvas de resposta")
+    pl.add_argument("--freq", nargs="*", help="per-video figures only for these frequencies")
+    pl.add_argument("--data", help="folder with the .dat files (default: [paths] output_data); "
+                                   "also accepts legacy MATLAB result folders")
+    pl.add_argument("--out", help="figures folder (default: [paths] output_figures)")
+    pl.add_argument("--response-only", action="store_true", help="only the 4 response curves")
 
-    g = sub.add_parser("gui", help="abre a interface gráfica (requer: pip install -e \".[gui]\")")
-    g.add_argument("pasta", nargs="?", help="pasta de ensaio para abrir direto")
+    g = sub.add_parser("gui", help='open the graphical interface (requires: pip install -e ".[gui]")')
+    g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
     a = ap.parse_args(argv)
     if a.cmd == "plot":
@@ -50,64 +63,66 @@ def main(argv=None) -> int:
         try:
             from .gui.app import main as gui_main
         except ImportError:
-            print('A interface precisa do PySide6. Instale com:  pip install -e ".[gui]"')
+            print('The graphical interface needs PySide6. Install it with:  pip install -e ".[gui]"')
             return 1
-        return gui_main(["slosh-gui"] + ([a.pasta] if a.pasta else []))
+        return gui_main(["slosh-gui"] + ([a.folder] if a.folder else []))
     if a.cmd == "run":
         cfg = load_config(a.config)
-        if a.modo_leitura:
-            cfg.seek = a.modo_leitura
-        if a.mostrar_frames:
-            cfg.mostrar_frames = True
-        if a.passo_vis:
-            cfg.passo_vis = max(1, a.passo_vis)
-        if a.sem_graficos:
-            cfg.salvar_graficos = False
-        cal = load_matlab_calibration(cfg.calib_decaimento, cfg.offsets_paredes)
+        _report_legacy(cfg)
+        if a.read_mode:
+            cfg.read_mode = a.read_mode
+        if a.show_frames:
+            cfg.show_frames = True
+        if a.display_step:
+            cfg.display_step = max(1, a.display_step)
+        if a.no_figures:
+            cfg.save_figures = False
+        cal = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
         r0 = cfg.roi_dots
-        check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.usar_realce_dot)
-        print(f"Calibração: y_ref={cal.y_ref + 1:.0f} px (1-based) | centro={cal.centro_global + 1:.1f} px | "
+        check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.dot_enhance)
+        print(f"Calibration: y_ref={cal.y_ref + 1:.0f} px (1-based) | centre={cal.rest_center_x + 1:.1f} px | "
               f"px_to_mm={cal.px_to_mm:.6f}")
         viewer = None
-        if cfg.mostrar_frames:
-            from .viewer import FrameViewer  # Matplotlib só é importado se a janela for usada
-            viewer = FrameViewer(cfg.modo_filtro, passo=cfg.passo_vis)
+        if cfg.show_frames:
+            from .viewer import FrameViewer  # Matplotlib is only imported when the window is used
+            viewer = FrameViewer(cfg.filter_mode, step=cfg.display_step)
         try:
             run_batch(cfg, cal, freqs=a.freq, max_frames=a.max_frames, viewer=viewer)
         finally:
             if viewer is not None:
-                viewer.fechar()
-        print(f"\n=== Processamento completo. Dados em: {cfg.output_dat}")
+                viewer.close()
+        print(f"\n=== Processing complete. Data in: {cfg.output_data}")
     return 0
 
 
 def _cmd_plot(a) -> int:
-    """``slosh plot``: as 10 figuras do V12 a partir dos .dat, sem processar vídeo."""
+    """``slosh plot``: the 10 V12 figures from the .dat files, without processing video."""
     from pathlib import Path
 
     from . import plots
     from .physics import natural_frequency
 
     cfg = load_config(a.config)
-    dados = Path(a.dados) if a.dados else cfg.output_dat
-    saida = Path(a.saida) if a.saida else cfg.output_img
-    if not dados.is_dir():
-        print(f"Pasta de dados não encontrada: {dados}")
+    _report_legacy(cfg)
+    data = Path(a.data) if a.data else cfg.output_data
+    out = Path(a.out) if a.out else cfg.output_figures
+    if not data.is_dir():
+        print(f"Data folder not found: {data}")
         return 1
-    f1_hz, _ = natural_frequency(cfg.w_tanque_mm, cfg.h_agua_mm)
+    f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
 
     n = 0
-    if not a.so_resposta:
+    if not a.response_only:
         freqs = a.freq or [r.freq for r in cfg.runs]
         for f in freqs:
-            if plots.figuras_video_de_arquivos(dados, saida, f, cfg.prefixo_figuras):
+            if plots.video_figures_from_files(data, out, f, cfg.figure_prefix):
                 n += 1
-                print(f"  {f}: 6 figuras")
+                print(f"  {f}: 6 figures")
             else:
-                print(f"  {f}: sem dados_movimento_cm_{f}.dat — pulando")
-    ok = plots.figuras_resposta_de_arquivos(dados, saida, f1_hz)
-    print("  curvas de resposta: " + ("4 figuras" if ok else "dados_fase.dat não encontrado — puladas"))
-    print(f"\n=== {n} vídeo(s) + curvas de resposta. Figuras em: {saida}")
+                print(f"  {f}: no horizontal-CM series found — skipped")
+    ok = plots.response_figures_from_files(data, out, f1_hz)
+    print("  response curves: " + ("4 figures" if ok else "no phase file found — skipped"))
+    print(f"\n=== {n} video(s) + response curves. Figures in: {out}")
     return 0
 
 

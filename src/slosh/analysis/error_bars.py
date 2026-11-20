@@ -1,88 +1,85 @@
-"""Barras de erro offline a partir das séries .dat (port de calcular_barras_erro_alturas.m).
+"""Offline error bars from the saved series (port of calcular_barras_erro_alturas.m).
 
-Recalcula, para cada frequência de uma pasta ``dados_brutos``, os valores e
-as barras de erro com a MESMA lógica do V12 (BLOCOS 4.6–4.8), sem precisar
-dos vídeos. A janela estacionária é a parte não-NaN de cada série.
+Recomputes, for every frequency of a results folder, the values and their
+error bars with the SAME logic as V12 (BLOCKS 4.6–4.8), without the videos.
+The steady-state window is the non-NaN part of each series. Works on folders
+written by slosh and on legacy MATLAB folders (``dados_*.dat``).
 
-Saída com as colunas do ``dados_barras_erro_<tipo>.dat`` do MATLAB::
+Output columns, same order as MATLAB's ``dados_barras_erro_<type>.dat``::
 
-    Ω, crista, e_crista, vale, e_vale, X̂, e_X̂, Ŷ, e_Ŷ, fase, e_fase
+    Ω, crest, e_crest, trough, e_trough, X̂, e_X̂, Ŷ, e_Ŷ, phase, e_phase
 
-(crista/vale/X̂ em % de w; Ŷ em % de h; fase em graus).
+(crest/trough/X̂ in % of the tank width; Ŷ in % of the water depth; phase in degrees).
 """
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import numpy as np
 
-from ..physics import natural_frequency, phase_fit, phase_segment_deviations, semi_amplitude_samples
+from ..filenames import find_series, series_freqs
 from ..matlab_compat import round_half_away
-from ..stats import erro_media, picos_por_ciclo
+from ..physics import natural_frequency, phase_fit, phase_segment_deviations, semi_amplitude_samples
+from ..stats import error_bar, peaks_per_cycle
 
-COLUNAS = ("omega", "crista", "e_crista", "vale", "e_vale", "x_hat", "e_x_hat",
-           "y_hat", "e_y_hat", "fase", "e_fase")
-
-
-def _load(p: Path):
-    return np.loadtxt(p, ndmin=2) if p.exists() else None
+COLUMNS = ("omega", "crest", "e_crest", "trough", "e_trough", "x_hat", "e_x_hat",
+           "y_hat", "e_y_hat", "phase", "e_phase")
 
 
-def frequencias_disponiveis(pdat: Path) -> list[str]:
-    """Frequências com ``dados_movimento_cm_<ffff>.dat`` (exclui decaimento, ex. '1030d')."""
-    fs = []
-    for f in pdat.glob("dados_movimento_cm_*.dat"):
-        m = re.fullmatch(r"dados_movimento_cm_(\d{4})\.dat", f.name)
-        if m:
-            fs.append(m.group(1))
-    return sorted(fs)
+def _load(p: Path | None):
+    return np.loadtxt(p, ndmin=2) if p is not None else None
 
 
-def _amp_e_erro(serie, norm_mm, tipo):
-    v, s = semi_amplitude_samples(np.asarray(serie, dtype=float))
-    return v / norm_mm * 100, erro_media(s, tipo, s.size) / norm_mm * 100
+def available_frequencies(folder: Path) -> list[str]:
+    """Frequency codes with a horizontal-CM series (free-decay videos, e.g. '1030d', excluded)."""
+    return series_freqs(folder, "cm_x")
 
 
-def barras_erro_offline(pdat, h_agua_mm: float, w_tanque_mm: float = 500.0, tipo: str = "std") -> np.ndarray:
-    """Matriz (n_freq × 11) nas colunas de ``COLUNAS``."""
-    pdat = Path(pdat)
-    f1_hz, _ = natural_frequency(w_tanque_mm, h_agua_mm)
-    linhas = []
-    for f in frequencias_disponiveis(pdat):
-        r = dict.fromkeys(COLUNAS, np.nan)
+def _amp_and_error(series, norm_mm, kind):
+    v, s = semi_amplitude_samples(np.asarray(series, dtype=float))
+    return v / norm_mm * 100, error_bar(s, kind, s.size) / norm_mm * 100
+
+
+def offline_error_bars(folder, water_depth_mm: float, tank_width_mm: float = 500.0,
+                       kind: str = "std") -> np.ndarray:
+    """(n_freq × 11) matrix with the columns of ``COLUMNS``."""
+    folder = Path(folder)
+    f1_hz, _ = natural_frequency(tank_width_mm, water_depth_mm)
+    rows = []
+    for f in available_frequencies(folder):
+        r = dict.fromkeys(COLUMNS, np.nan)
         om = int(f) / 1000
         r["omega"] = om
         fexc = om * f1_hz
         omega = 2 * np.pi * fexc
 
-        dcm = _load(pdat / f"dados_movimento_cm_{f}.dat")
-        tempo, cm = dcm[:, 0], dcm[:, 1]
-        fps = 1 / np.median(np.diff(tempo))
-        r["x_hat"], r["e_x_hat"] = _amp_e_erro(cm, w_tanque_mm, tipo)
+        dcm = _load(find_series(folder, "cm_x", f))
+        time, cm = dcm[:, 0], dcm[:, 1]
+        fps = 1 / np.median(np.diff(time))
+        r["x_hat"], r["e_x_hat"] = _amp_and_error(cm, tank_width_mm, kind)
 
-        dy = _load(pdat / f"dados_movimento_cm_y_{f}.dat")
+        dy = _load(find_series(folder, "cm_y", f))
         if dy is not None:
-            r["y_hat"], r["e_y_hat"] = _amp_e_erro(dy[:, 1], h_agua_mm, tipo)
+            r["y_hat"], r["e_y_hat"] = _amp_and_error(dy[:, 1], water_depth_mm, kind)
 
-        dcv = _load(pdat / f"dados_cristas_vales_{f}.dat")
-        if dcv is not None:
-            r["crista"], pc = picos_por_ciclo(dcv[:, 1], fps, fexc)
-            r["vale"], pv = picos_por_ciclo(-dcv[:, 2], fps, fexc)
-            r["e_crista"] = erro_media(pc, tipo, pc.size)
-            r["e_vale"] = erro_media(pv, tipo, pv.size)
+        dct = _load(find_series(folder, "crests_troughs", f))
+        if dct is not None:
+            r["crest"], pc = peaks_per_cycle(dct[:, 1], fps, fexc)
+            r["trough"], pt = peaks_per_cycle(-dct[:, 2], fps, fexc)
+            r["e_crest"] = error_bar(pc, kind, pc.size)
+            r["e_trough"] = error_bar(pt, kind, pt.size)
 
-        tq = _load(pdat / f"dados_movimento_tanque_{f}.dat")
-        if tq is not None:
-            tq = tq[:, -1]
-            n = min(tq.size, cm.size)
-            vidx = np.nonzero(~np.isnan(cm[:n]) & ~np.isnan(tq[:n]))[0]
+        tk = _load(find_series(folder, "tank", f))
+        if tk is not None:
+            tk = tk[:, -1]
+            n = min(tk.size, cm.size)
+            vidx = np.nonzero(~np.isnan(cm[:n]) & ~np.isnan(tk[:n]))[0]
             if vidx.size > round_half_away(2 * fps):
                 t = (vidx - vidx[0]) / fps
-                d, *_ = phase_fit(t, tq[vidx], cm[vidx], omega)
-                dev = phase_segment_deviations(t, tq[vidx], cm[vidx], omega, fexc, fps, np.radians(d))
-                r["fase"] = d
-                r["e_fase"] = erro_media(dev, tipo, dev.size)
-        linhas.append([r[c] for c in COLUNAS])
-    return np.array(linhas, dtype=float).reshape(-1, len(COLUNAS))
+                d, *_ = phase_fit(t, tk[vidx], cm[vidx], omega)
+                dev = phase_segment_deviations(t, tk[vidx], cm[vidx], omega, fexc, fps, np.radians(d))
+                r["phase"] = d
+                r["e_phase"] = error_bar(dev, kind, dev.size)
+        rows.append([r[c] for c in COLUMNS])
+    return np.array(rows, dtype=float).reshape(-1, len(COLUMNS))

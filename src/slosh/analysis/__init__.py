@@ -1,1 +1,1 @@
-"""Análises que rodam sobre os .dat já gravados (nunca leem vídeo)."""
+"""Analyses that run on the saved .dat files (they never read video)."""
