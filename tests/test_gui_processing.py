@@ -69,10 +69,14 @@ def page(app, tmp_path, monkeypatch):
 
     from slosh.gui.processing import ProcessingPage
 
+    from slosh.gui.replay import SessionCache
+
     p = ProcessingPage()
+    p.cache = SessionCache(root=tmp_path / "replay")     # not the real temporary folder
     p.load_config(tmp_path / "test.toml")
     yield p
     p.stop_and_wait(5000)
+    p.shutdown()
 
 
 class _FakeCal:
@@ -262,3 +266,53 @@ def test_layout_is_remembered_and_can_be_reset(page, monkeypatch):
     again.reset_layout()
     assert all(not x.isHidden() for x in again.docks.values())
     again.hide()
+
+
+# ---------------------------------------------------------------- replay
+def test_every_frame_is_recorded_and_can_be_replayed(app, page, tmp_path):
+    page.record_box.setChecked(True)
+    page.show_anim.setChecked(True)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    page._replay_refresh()
+    recs = page.cache.recordings
+    assert [r.label for r in recs] == ["test · 0900", "test · 0950"]
+    assert all(r.count == N_FRAMES and r.finished for r in recs)   # every frame, not only the shown ones
+    assert page.rec_box.count() == 2 and page.replay_slider.isEnabled()
+    assert not page.live_button.isEnabled()                         # nothing is being processed
+
+    page.rec_box.setCurrentIndex(0)
+    page._replay_choose(0)
+    page.replay_slider.setValue(4)                                  # the user drags the slider
+    assert page.caption.text().startswith("REPLAY") and "frame 5" in page.caption.text()
+    assert page.replay_label.text().startswith("5/40")
+    page._replay_step(10)
+    assert page.replay_slider.value() == 14
+    page.frame_view.step_requested.emit(-1)                         # ← on the animation
+    assert page.replay_slider.value() == 13
+
+    page.speed_box.setCurrentIndex(page.speed_box.findData(4.0))
+    page.play_button.click()
+    t0 = time.time()
+    while page.play_button.isChecked() and time.time() - t0 < 5:
+        app.processEvents()
+        time.sleep(0.01)
+    assert page.replay_slider.value() == N_FRAMES - 1               # played to the end and stopped
+
+    folder = page.cache.folder
+    assert folder is not None and folder.is_dir()
+    page._replay_clear()                                            # trash button
+    assert page.rec_box.count() == 0 and not any(folder.glob("*/*.jpg"))
+    page.shutdown()                                                 # program closing
+    assert not folder.exists()
+
+
+def test_replay_can_be_switched_off(app, page):
+    page.record_box.setChecked(False)
+    page.show_anim.setChecked(False)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    assert page.cache.recordings == [] and page.cache.folder is None
+    assert page.worker is None

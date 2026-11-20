@@ -83,7 +83,23 @@ made with `slosh calibrate` (section 2).
      animation) hides every panel; the same again brings the same panels back.
    - *Restore the default layout* (in the *Panels* menu) undoes everything.
    - The layout is remembered between sessions.
-5. **Bar** (bottom):
+5. **Replay** (bar under the animation): every frame of the animation is
+   recorded, so you can go back and forward in the videos processed in this
+   session, also while the next frames are still being processed.
+   - Drag the slider, or use ◀ / ▶ (or ← / → after clicking the animation;
+     Shift = 10 frames). ▶ plays the recording at 0.1×–4× the real speed.
+   - The list on the left chooses the video (stopped and failed videos are
+     kept too: useful to see where the detection went wrong).
+   - *● Live* goes back to the frame being processed.
+   - The recordings are **temporary**: they live in a folder of the system
+     temporary directory (`slosh-replay-cache`), take ~40 MB per 1800-frame
+     video and are deleted when the program closes (the bin button deletes
+     them earlier; folders left by a crash are deleted at the next start).
+     Above 6 GB the oldest are dropped. They are not results and are never
+     written to the data folder.
+   - *Replay* in the bottom bar switches the recording off (it costs ~3 ms
+     per frame).
+6. **Bar** (bottom):
    - *CM X motion*, *CM Y motion* (= the CM X / CM Y panels) and *Frame
      animation* choose what is shown, and can be changed while processing. They do not change the
      results: both CM components are always computed and saved.
@@ -632,7 +648,7 @@ src/slosh/
   filenames.py      output file names (+ legacy MATLAB names)
   viewer.py         frame-by-frame display window
   plots.py          per-video figures and response curves
-  gui/              graphical interface (PySide6)
+  gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (scan.py: Qt-free folder logic)
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue, live.py the animation/traces
@@ -655,6 +671,7 @@ convention of the ROIs and of the calibration only happens in `config.py` and
 - Calibration page in the interface (the calibration code is ready: `slosh calibrate`).
 - Filter and decoder choice in the interface; later, chosen automatically (machine learning)
   from labelled frames.
+- Export of a replay recording as a video file (the frames are in the temporary cache).
 - Processing several frequencies in parallel.
 - Sub-pixel precision and temporal smoothing in the surface detection.
 - Duffing model fit to the response curves.

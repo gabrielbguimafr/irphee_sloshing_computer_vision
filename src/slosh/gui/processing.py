@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QStyle,
     QToolButton,
@@ -51,6 +52,7 @@ from ..surface import describe_mode
 from ..video import decoder_info
 from .jobs import JobQueue
 from .live import FrameView, TracePlot
+from .replay import SessionCache
 from .worker import ProcessingWorker
 
 MAX_RECENT_CONFIGS = 8
@@ -147,6 +149,14 @@ class ProcessingPage(QWidget):
         self.cfg_path: Path | None = None
         self.queue = JobQueue()
         self.worker: ProcessingWorker | None = None
+        # replay: every frame of the animation goes to a temporary cache that
+        # is deleted when the program closes (see slosh.gui.replay)
+        self.cache = SessionCache()
+        import atexit
+        atexit.register(self.cache.clear)        # also if the window is not closed normally
+        self._recs: list = []                    # recordings listed in rec_box
+        self._live = True                        # follow the frame being processed
+        self._setting_slider = False
         self._filling = False
         self._job_info: dict = {}
 
@@ -287,13 +297,78 @@ class ProcessingPage(QWidget):
         self.frame_view.setMinimumSize(160, 100)
         self.frame_view.setToolTip("Double-click: animation only / show the panels again")
         self.frame_view.double_clicked.connect(self.toggle_focus)
+        self.frame_view.step_requested.connect(self._replay_step)
         anim = QWidget()
         a = QVBoxLayout(anim)
         a.setContentsMargins(4, 0, 4, 0)
         a.setSpacing(4)
         a.addWidget(self.caption)
         a.addWidget(self.frame_view, 1)
+        a.addWidget(self._build_replay_bar())
         return anim
+
+    def _build_replay_bar(self) -> QWidget:
+        st = self.style()
+        bar = QWidget()
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(0, 0, 0, 2)
+        h.setSpacing(4)
+
+        def tool(icon, tip, slot, repeat=False):
+            b = QToolButton()
+            b.setIcon(st.standardIcon(icon))
+            b.setToolTip(tip)
+            b.setAutoRaise(True)
+            b.setAutoRepeat(repeat)
+            b.clicked.connect(slot)
+            return b
+
+        self.rec_box = QComboBox()
+        self.rec_box.setToolTip("Videos recorded in this session. The recordings are temporary: "
+                                "they are deleted when the program closes.")
+        self.rec_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.rec_box.setMinimumContentsLength(8)
+        self.rec_box.activated.connect(self._replay_choose)
+        self.prev_button = tool(QStyle.SP_MediaSeekBackward, "Previous frame (← on the animation; "
+                                "Shift+← = 10 frames)", lambda: self._replay_step(-1), True)
+        self.play_button = tool(QStyle.SP_MediaPlay, "Play / pause the recording", self._replay_play_clicked)
+        self.play_button.setCheckable(True)
+        self.next_button = tool(QStyle.SP_MediaSeekForward, "Next frame (→ on the animation; "
+                                "Shift+→ = 10 frames)", lambda: self._replay_step(1), True)
+        self.replay_slider = QSlider(Qt.Horizontal)
+        self.replay_slider.setMinimumWidth(60)
+        self.replay_slider.setPageStep(30)
+        self.replay_slider.setToolTip("Go back or forward in the recorded frames")
+        self.replay_slider.valueChanged.connect(self._replay_slider_changed)
+        self.replay_label = QLabel("no recording")
+        self.replay_label.setObjectName("frameCaption")
+        self.replay_label.setMinimumWidth(10)
+        self.speed_box = QComboBox()
+        for x in (0.1, 0.25, 0.5, 1.0, 2.0, 4.0):
+            self.speed_box.addItem(f"{x:g}×", x)
+        self.speed_box.setCurrentIndex(3)
+        self.speed_box.setToolTip("Playback speed (1× = real time of the video)")
+        self.speed_box.currentIndexChanged.connect(self._replay_speed_changed)
+        self.live_button = QToolButton()
+        self.live_button.setText("● Live")
+        self.live_button.setCheckable(True)
+        self.live_button.setChecked(True)
+        self.live_button.setObjectName("liveButton")
+        self.live_button.setToolTip("Follow the frame being processed")
+        self.live_button.clicked.connect(lambda: self._set_live(True))
+        self.clear_cache_button = tool(QStyle.SP_TrashIcon, "Delete the finished recordings now "
+                                       "(they are also deleted when the program closes)", self._replay_clear)
+        for w in (self.rec_box, self.prev_button, self.play_button, self.next_button):
+            h.addWidget(w)
+        h.addWidget(self.replay_slider, 1)
+        for w in (self.replay_label, self.speed_box, self.live_button, self.clear_cache_button):
+            h.addWidget(w)
+
+        self._play_timer = QTimer(self, timeout=self._replay_tick)
+        self._refresh_timer = QTimer(self, interval=300, timeout=self._replay_refresh)
+        self._refresh_timer.start()
+        self._replay_refresh()
+        return bar
 
     def _build_info(self) -> QWidget:
         box = QFrame()
@@ -476,6 +551,11 @@ class ProcessingPage(QWidget):
         self.max_frames.setToolTip("Limit the frames per video for a quick test (0 = the whole time window\n"
                                    "of the configuration). Results of a limited run are saved as usual.")
         self.max_frames.valueChanged.connect(self._options_changed)
+        self.record_box = QCheckBox("Replay")
+        self.record_box.setToolTip("Record every frame of the animation in a temporary folder, to go back and\n"
+                                   "forward with the slider under it (~40 MB per 1800-frame video, ~3 ms per\n"
+                                   "frame). The recordings are deleted when the program closes.")
+        self.record_box.toggled.connect(self._options_changed)
 
         self.start_button = QPushButton("Start")
         self.start_button.setObjectName("primary")
@@ -529,6 +609,7 @@ class ProcessingPage(QWidget):
         h.addWidget(sep)
         h.addWidget(QLabel("Frames per video:"))
         h.addWidget(self.max_frames)
+        h.addWidget(self.record_box)
         h.addStretch(1)
         h.addWidget(self.results_button)
         h.addWidget(self.start_button)
@@ -542,7 +623,7 @@ class ProcessingPage(QWidget):
         s = _settings()
         b = lambda k, d: str(s.value(k, d)).lower() in ("true", "1")  # noqa: E731
         for c, k in ((self.show_x, "processing/show_cm_x"), (self.show_y, "processing/show_cm_y"),
-                     (self.show_anim, "processing/animation")):
+                     (self.show_anim, "processing/animation"), (self.record_box, "processing/replay")):
             c.blockSignals(True)
             c.setChecked(b(k, True))
             c.blockSignals(False)
@@ -553,6 +634,7 @@ class ProcessingPage(QWidget):
         s.setValue("processing/show_cm_x", self.show_x.isChecked())
         s.setValue("processing/show_cm_y", self.show_y.isChecked())
         s.setValue("processing/animation", self.show_anim.isChecked())
+        s.setValue("processing/replay", self.record_box.isChecked())
         self._apply_view_options()
 
     def _apply_view_options(self):
@@ -812,9 +894,14 @@ class ProcessingPage(QWidget):
             self.message.emit("Nothing to process: tick one or more videos in the queue.")
             return
         self.queue.finished_this_session = 0
+        self._replay_pause()
+        self._live = True                         # a new run follows the processing
+        self.live_button.setChecked(True)
         self._job_info = {}
         w = ProcessingWorker(self.cfg, self.queue, max_frames=self.max_frames.value() or None,
-                             animation=self.show_anim.isChecked(), parent=self)
+                             animation=self.show_anim.isChecked(),
+                             cache=self.cache if self.record_box.isChecked() else None, parent=self)
+        w.recording.connect(self._replay_add)
         w.log.connect(self.log)
         w.job_started.connect(self._job_started)
         w.progress.connect(self._progress)
@@ -882,9 +969,9 @@ class ProcessingPage(QWidget):
         self._job_info = {"index": i, "job": j}
         self.trace_x.clear()
         self.trace_y.clear()
-        if self.show_anim.isChecked():
+        if self.show_anim.isChecked() and self._live:
             self.frame_view.set_placeholder(f"Opening {j.name}…")
-        self.caption.setText(" ")
+            self.caption.setText(" ")
         self.info["state"].setText("Paused" if self.pause_button.isChecked() else "Running")
         self.info["video"].setText(j.name)
         self.info["video"].setToolTip(str(j.run.video))
@@ -927,11 +1014,173 @@ class ProcessingPage(QWidget):
         self.queue_bar.setValue(int(1000 * (before + frac) / max(1, total)))
 
     def _frame(self, f: dict):
-        if self.show_anim.isChecked():
+        if self.show_anim.isChecked() and self._live:
             self.frame_view.set_frame(f)
             self.caption.setText(f["caption"])
+            if "rec_index" in f and self._current_rec() is self._replay_rec():
+                self._set_slider(f["rec_index"], f["rec_index"])
+                self._replay_label_for(f["rec_index"], f["k"])
         if self.worker is not None:
             self.worker.sink.busy = False
+
+    # ================================================================ replay
+    def _current_rec(self):
+        """Recording of the video being processed (None when idle)."""
+        return self.worker.sink.recorder if self.worker is not None else None
+
+    def _replay_rec(self):
+        i = self.rec_box.currentIndex()
+        return self._recs[i] if 0 <= i < len(self._recs) else None
+
+    def _replay_add(self, rec):
+        self._recs.append(rec)
+        self.rec_box.addItem(rec.label)
+        if self._live:
+            self.rec_box.setCurrentIndex(len(self._recs) - 1)
+        self._replay_refresh()
+
+    def _set_slider(self, value: int, maximum: int | None = None):
+        self._setting_slider = True
+        if maximum is not None:
+            self.replay_slider.setMaximum(max(0, maximum))
+        self.replay_slider.setValue(value)
+        self._setting_slider = False
+
+    def _set_live(self, on: bool):
+        can = on and self.worker is not None and self._current_rec() is not None
+        self._live = bool(can)
+        self.live_button.setChecked(self._live)
+        if self._live:
+            self._replay_pause()
+            cur = self._current_rec()
+            if cur in self._recs:
+                self.rec_box.setCurrentIndex(self._recs.index(cur))
+            self._set_slider(max(0, cur.count - 1), cur.count - 1)
+
+    def _replay_refresh(self):
+        """Every 300 ms: drop deleted recordings, update the range and the buttons."""
+        if not hasattr(self, "record_box"):           # still building the page
+            return
+        for i in reversed(range(len(self._recs))):
+            if self._recs[i].deleted:
+                del self._recs[i]
+                self.rec_box.removeItem(i)
+        rec = self._replay_rec()
+        n = rec.count if rec is not None else 0
+        if not self._live and rec is not None:
+            self._set_slider(self.replay_slider.value(), n - 1)
+        for w in (self.replay_slider, self.prev_button, self.play_button, self.next_button, self.speed_box):
+            w.setEnabled(n > 0)
+        self.rec_box.setEnabled(bool(self._recs))
+        self.live_button.setEnabled(self.worker is not None and self._current_rec() is not None)
+        if self.worker is None and self._live:
+            self._live = False
+            self.live_button.setChecked(False)
+        running = self._current_rec()
+        self.clear_cache_button.setEnabled(any(r is not running for r in self._recs))
+        if rec is None:
+            self.replay_label.setText("no recording" if self.record_box.isChecked() else "recording off")
+        mb = self.cache.bytes / 1e6
+        self.rec_box.setToolTip(f"Videos recorded in this session ({mb:.0f} MB in a temporary folder).\n"
+                                "The recordings are deleted when the program closes.")
+
+    def _replay_label_for(self, i: int, k: int):
+        rec = self._replay_rec()
+        n = rec.count if rec is not None else 0
+        fps = rec.fps if rec is not None and rec.fps else 60.0
+        self.replay_label.setText(f"{i + 1}/{n}  ·  frame {k}  ·  {k / fps:.2f} s")
+
+    def _replay_show(self, i: int):
+        rec = self._replay_rec()
+        f = rec.frame(i) if rec is not None else None
+        if f is None:
+            return
+        self.frame_view.set_frame(f)
+        self.caption.setText("REPLAY  |  " + f.get("caption", ""))
+        self._replay_label_for(i, f["k"])
+
+    def _replay_slider_changed(self, i: int):
+        if self._setting_slider:
+            return
+        self._set_live(False)
+        self._replay_show(i)
+
+    def _replay_step(self, step: int):
+        rec = self._replay_rec()
+        if rec is None or not rec.count:
+            return
+        self._replay_pause()
+        v = max(0, min(rec.count - 1, self.replay_slider.value() + step))
+        self._set_live(False)
+        self._set_slider(v, rec.count - 1)
+        self._replay_show(v)
+
+    def _replay_choose(self, _i: int):
+        rec = self._replay_rec()
+        if rec is None:
+            return
+        if rec is self._current_rec() and self._live:
+            return
+        self._set_live(False)
+        self._set_slider(max(0, rec.count - 1), rec.count - 1)
+        self._replay_show(max(0, rec.count - 1))
+
+    # ---- playback
+    def _replay_play_clicked(self, on: bool):
+        if not on:
+            return self._replay_pause()
+        rec = self._replay_rec()
+        if rec is None or not rec.count:
+            self.play_button.setChecked(False)
+            return
+        self._set_live(False)
+        if self.replay_slider.value() >= rec.count - 1 and rec.finished:
+            self._set_slider(0, rec.count - 1)       # at the end: play from the start
+        self.play_button.setIcon(self.style().standardIcon(QStyle.SP_MediaPause))
+        self._replay_speed_changed()
+        self._play_timer.start()
+
+    def _replay_pause(self):
+        self._play_timer.stop()
+        self.play_button.setChecked(False)
+        self.play_button.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
+
+    def _replay_speed_changed(self, *_):
+        rec = self._replay_rec()
+        rate = (rec.fps if rec is not None and rec.fps else 60.0) * self.speed_box.currentData()
+        interval = max(16.0, 1000.0 / rate)            # at most ~60 redraws per second
+        self._play_step = max(1, round(rate * interval / 1000.0))
+        self._play_timer.setInterval(int(round(interval)))
+
+    def _replay_tick(self):
+        rec = self._replay_rec()
+        if rec is None:
+            return self._replay_pause()
+        v = self.replay_slider.value() + self._play_step
+        if v > rec.count - 1:
+            if rec.finished or rec.deleted:
+                v = rec.count - 1
+                self._replay_pause()
+            else:
+                return                                 # caught up with the processing: wait
+        self._set_slider(v, rec.count - 1)
+        self._replay_show(v)
+
+    def _replay_clear(self):
+        running = self._current_rec()
+        for r in list(self.cache.recordings):
+            if r is not running:
+                self.cache.remove(r)
+        self._replay_pause()
+        self._replay_refresh()
+        if self._replay_rec() is None:
+            self.frame_view.set_placeholder("The animation appears here while a video is processed.")
+            self.caption.setText(" ")
+
+    def shutdown(self):
+        """Called when the program closes: deletes the replay cache."""
+        self._play_timer.stop()
+        self.cache.clear()
 
     def _job_finished(self, i: int, state: str, msg: str):
         j = self.queue.jobs[i]
