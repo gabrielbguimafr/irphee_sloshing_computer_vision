@@ -117,6 +117,9 @@ class Recording:
         self.label = label
         self.fps = fps
         self.k: list[int] = []                     # video frame number of each recorded frame
+        self.t: list[float] = []                   # time (s) of each recorded frame
+        self.cm_x: list[float] = []                # raw CM of each frame (mm), as in the live traces
+        self.cm_y: list[float] = []
         self.overlay: list[dict] = []              # small per-frame data (profile as float32)
         self.bytes = 0
         self.finished = False
@@ -144,10 +147,15 @@ class Recording:
         ov["dots"] = list(f["dots"])
         ov["cm"] = tuple(f["cm"])
         ov["caption"] = f.get("caption", "")
+        k = int(f.get("k", i))
+        cx, cy = f.get("cm_mm", (np.nan, np.nan))
         with self._lock:
             self.overlay.append(ov)
             self.bytes += len(buf) + ov["profile"].nbytes
-            self.k.append(int(f.get("k", i)))      # last: the frame is now readable
+            self.t.append(k / float(f.get("fps", self.fps) or self.fps))
+            self.cm_x.append(float(cx))
+            self.cm_y.append(float(cy))
+            self.k.append(k)                       # last: the frame is now readable
 
     def frame(self, i: int) -> dict | None:
         """The frame dict (same keys as the live animation), or None."""
@@ -162,6 +170,24 @@ class Recording:
         f["profile"] = f["profile"].astype(float)
         f["k"] = self.k[i]
         return f
+
+    def cm_window(self, i: int, before_s: float, after_s: float):
+        """(t, cm_x, cm_y) of the recorded frames within [t_i − before, t_i + after]."""
+        n = self.count
+        t = np.asarray(self.t[:n])
+        if not n:
+            return t, t, t
+        tc = t[min(max(i, 0), n - 1)]
+        a, b = np.searchsorted(t, [tc - before_s, tc + after_s], side="left")
+        b = min(n, b + 1)
+        return t[a:b], np.asarray(self.cm_x[a:b]), np.asarray(self.cm_y[a:b])
+
+    def index_of_t(self, t: float) -> int:
+        """Index of the recorded frame closest to time ``t`` (s)."""
+        n = self.count
+        if not n:
+            return -1
+        return int(np.argmin(np.abs(np.asarray(self.t[:n]) - t)))
 
     def index_of_k(self, k: int) -> int:
         """Index of the recorded frame closest to video frame ``k``."""

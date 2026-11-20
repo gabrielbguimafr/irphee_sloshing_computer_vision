@@ -188,6 +188,8 @@ class ProcessingPage(QWidget):
         self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
         self._dock("cm_x", "CM X", self.trace_x)
         self._dock("cm_y", "CM Y", self.trace_y)
+        self.trace_x.seek_requested.connect(self._replay_seek_time)
+        self.trace_y.seek_requested.connect(self._replay_seek_time)
         self._dock("info", "Information", self._build_info())
         self._focus_saved: list[str] | None = None    # panels hidden by "Animation only"
         self._layout_ready = False
@@ -967,8 +969,13 @@ class ProcessingPage(QWidget):
     def _job_started(self, i: int):
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
-        self.trace_x.clear()
-        self.trace_y.clear()
+        if self._live:
+            self.trace_x.clear()
+            self.trace_y.clear()
+        else:                     # keep showing the replay; the live samples start over underneath
+            for tr in (self.trace_x, self.trace_y):
+                tr.t.clear()
+                tr.v.clear()
         if self.show_anim.isChecked() and self._live:
             self.frame_view.set_placeholder(f"Opening {j.name}…")
             self.caption.setText(" ")
@@ -1051,6 +1058,8 @@ class ProcessingPage(QWidget):
         self._live = bool(can)
         self.live_button.setChecked(self._live)
         if self._live:
+            self.trace_x.show_live()
+            self.trace_y.show_live()
             self._replay_pause()
             cur = self._current_rec()
             if cur in self._recs:
@@ -1098,6 +1107,23 @@ class ProcessingPage(QWidget):
         self.frame_view.set_frame(f)
         self.caption.setText("REPLAY  |  " + f.get("caption", ""))
         self._replay_label_for(i, f["k"])
+        # CM traces: the same instant, window centred on it
+        w = self.trace_x.window_s
+        t, cx, cy = rec.cm_window(i, TracePlot.REPLAY_BEFORE * w, (1 - TracePlot.REPLAY_BEFORE) * w)
+        tc = rec.t[i]
+        self.trace_x.show_replay(t, cx, tc)
+        self.trace_y.show_replay(t, cy, tc)
+
+    def _replay_seek_time(self, t: float):
+        """Click on a CM trace: go to that instant of the recording shown."""
+        rec = self._replay_rec()
+        if rec is None or not rec.count:
+            return
+        self._replay_pause()
+        self._set_live(False)
+        i = rec.index_of_t(t)
+        self._set_slider(i, rec.count - 1)
+        self._replay_show(i)
 
     def _replay_slider_changed(self, i: int):
         if self._setting_slider:
@@ -1176,6 +1202,8 @@ class ProcessingPage(QWidget):
         if self._replay_rec() is None:
             self.frame_view.set_placeholder("The animation appears here while a video is processed.")
             self.caption.setText(" ")
+            self.trace_x.show_live()
+            self.trace_y.show_live()
 
     def shutdown(self):
         """Called when the program closes: deletes the replay cache."""

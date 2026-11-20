@@ -97,7 +97,7 @@ def _fake_analyze(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, v
             viewer.show(freq=run.freq, k=k, fps=60.0, roi_rgb=np.zeros((40, 60, 3), np.uint8),
                         profile=np.full(60, 10.0), y_max=35, y_ref=10.0, mid=30, col_l=5, col_r=55,
                         wall_l=3, wall_r=57, rest_center=30.0, dots_xy=[(10.0, 45.0)],
-                        cm_xy=(30.0, 20.0), cm_mm=(0.1, 0.0))
+                        cm_xy=(30.0, 20.0), cm_mm=(np.sin(k / 5), 0.1 * np.cos(k / 5)))
         progress(k, 1, n, 60.0, np.sin(k / 5), 0.1 * np.cos(k / 5))
         time.sleep(SLOW["sleep"])
     t = np.arange(1, n + 1) / 60.0
@@ -287,10 +287,17 @@ def test_every_frame_is_recorded_and_can_be_replayed(app, page, tmp_path):
     page.replay_slider.setValue(4)                                  # the user drags the slider
     assert page.caption.text().startswith("REPLAY") and "frame 5" in page.caption.text()
     assert page.replay_label.text().startswith("5/40")
+    rec = recs[0]
+    assert page.trace_x.replaying and page.trace_x._replay[2] == pytest.approx(rec.t[4])  # CM follows the slider
     page._replay_step(10)
     assert page.replay_slider.value() == 14
+    t, v, tc = page.trace_y._replay
+    assert tc == pytest.approx(15 / 60) and v[np.argmin(abs(t - tc))] == pytest.approx(0.1 * np.cos(15 / 5))
+    page.trace_x.seek_requested.emit(30 / 60)                       # click on the CM X plot at t = 0.5 s
+    assert page.replay_slider.value() == 29 and "frame 30" in page.caption.text()
     page.frame_view.step_requested.emit(-1)                         # ← on the animation
-    assert page.replay_slider.value() == 13
+    assert page.replay_slider.value() == 28
+    assert page.trace_x._replay[2] == pytest.approx(29 / 60)        # the traces moved with it
 
     page.speed_box.setCurrentIndex(page.speed_box.findData(4.0))
     page.play_button.click()

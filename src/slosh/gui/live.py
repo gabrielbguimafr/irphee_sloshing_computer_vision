@@ -160,7 +160,16 @@ class FrameView(QWidget):
 
 
 class TracePlot(QWidget):
-    """Strip chart of one CM component over the last ``window_s`` seconds."""
+    """Strip chart of one CM component over the last ``window_s`` seconds.
+
+    Live: the window ends at the newest sample. Replay (``show_replay``): the
+    window is centred on the replayed frame, marked by a cursor; the part
+    after it is drawn fainter. Clicking or dragging on the plot asks to go to
+    that time (``seek_requested``).
+    """
+
+    seek_requested = Signal(float)
+    REPLAY_BEFORE = 0.6          # fraction of the window before the cursor
 
     def __init__(self, title: str, color: QColor, window_s: float = 10.0, parent=None):
         super().__init__(parent)
@@ -169,13 +178,47 @@ class TracePlot(QWidget):
         self.window_s = window_s
         self.t: deque = deque()
         self.v: deque = deque()
+        self._replay = None          # (t, v, t_cursor) while replaying
+        self._x_map = None           # (t0, left, width) of the last paint, for clicks
         self.setMinimumHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Click or drag to go to that instant of the recording")
 
     def clear(self):
         self.t.clear()
         self.v.clear()
+        self._replay = None
         self.update()
+
+    def show_replay(self, t, v, t_cursor: float):
+        self._replay = (np.asarray(t, float), np.asarray(v, float), float(t_cursor))
+        self.update()
+
+    def show_live(self):
+        if self._replay is not None:
+            self._replay = None
+            self.update()
+
+    @property
+    def replaying(self) -> bool:
+        return self._replay is not None
+
+    def _seek(self, ev):
+        if self._x_map is None:
+            return
+        t0, left, width = self._x_map
+        x = ev.position().x() if hasattr(ev, "position") else ev.x()
+        if width > 0:
+            self.seek_requested.emit(t0 + (x - left) / width * self.window_s)
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.button() == Qt.LeftButton:
+            self._seek(ev)
+
+    def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.buttons() & Qt.LeftButton:
+            self._seek(ev)
 
     def extend(self, t, v):
         self.t.extend(t)
@@ -207,10 +250,18 @@ class TracePlot(QWidget):
         left, right, top, bottom = 52, 10, fm.height() + 8, fm.height() + 6
         plot = QRectF(left, top, self.width() - left - right, self.height() - top - bottom)
 
-        t = np.fromiter(self.t, float, len(self.t))
-        v = np.fromiter(self.v, float, len(self.v))
+        if self._replay is not None:
+            t, v, tc = self._replay
+        else:
+            t = np.fromiter(self.t, float, len(self.t))
+            v = np.fromiter(self.v, float, len(self.v))
+            tc = None
         ok = np.isfinite(v)
-        last = v[ok][-1] if ok.any() else np.nan
+        if tc is not None and t.size:          # value at the cursor
+            j = int(np.argmin(np.abs(t - tc)))
+            last = v[j]
+        else:
+            last = v[ok][-1] if ok.any() else np.nan
         p.setPen(text)
         p.drawText(QPointF(8, fm.ascent() + 4), self.title)
         if np.isfinite(last):
@@ -223,8 +274,13 @@ class TracePlot(QWidget):
         # symmetric range around zero (the CM oscillates around its mean)
         amp = float(np.nanmax(np.abs(v[ok]))) if ok.any() else 1.0
         amp = max(0.5, amp * 1.15)
-        t1 = t[-1] if t.size else self.window_s
-        t0 = t1 - self.window_s
+        if tc is not None:
+            t0 = tc - self.REPLAY_BEFORE * self.window_s
+            t1 = t0 + self.window_s
+        else:
+            t1 = t[-1] if t.size else self.window_s
+            t0 = t1 - self.window_s
+        self._x_map = (t0, plot.left(), plot.width())
         sx = lambda x: plot.left() + (x - t0) / self.window_s * plot.width()  # noqa: E731
         sy = lambda y: plot.center().y() - y / amp * plot.height() / 2       # noqa: E731
 
@@ -241,17 +297,36 @@ class TracePlot(QWidget):
         p.drawText(QRectF(plot.left(), plot.bottom() + 2, plot.width(), fm.height()),
                    Qt.AlignRight, f"{t1:.1f} s")
 
-        if t.size < 2:
-            return
-        path = QPainterPath()
-        pen_down = False
-        for ti, vi in zip(t, v):
-            if np.isfinite(vi):
-                pt = QPointF(sx(ti), sy(vi))
-                path.lineTo(pt) if pen_down else path.moveTo(pt)
-                pen_down = True
-            else:
-                pen_down = False
         p.setClipRect(plot)
-        p.setPen(QPen(self.color, 1.6))
-        p.drawPath(path)
+        if t.size >= 2:
+            def path_of(mask):
+                path = QPainterPath()
+                pen_down = False
+                for ti, vi, m in zip(t, v, mask):
+                    if m and np.isfinite(vi):
+                        pt = QPointF(sx(ti), sy(vi))
+                        path.lineTo(pt) if pen_down else path.moveTo(pt)
+                        pen_down = True
+                    else:
+                        pen_down = False
+                return path
+
+            if tc is None:
+                p.setPen(QPen(self.color, 1.6))
+                p.drawPath(path_of(np.ones(t.size, bool)))
+            else:                               # past solid, future faint (joined at the cursor)
+                faint_c = QColor(self.color)
+                faint_c.setAlphaF(0.35)
+                p.setPen(QPen(faint_c, 1.4))
+                p.drawPath(path_of(t >= tc - 1e-9 - (t[1] - t[0])))
+                p.setPen(QPen(self.color, 1.6))
+                p.drawPath(path_of(t <= tc + 1e-9))
+        if tc is not None:                      # cursor of the replayed frame
+            cur = QColor(text)
+            cur.setAlphaF(0.8)
+            p.setPen(QPen(cur, 1.2))
+            p.drawLine(QPointF(sx(tc), plot.top()), QPointF(sx(tc), plot.bottom()))
+            if np.isfinite(last):
+                p.setPen(QPen(Qt.white, 1.2))
+                p.setBrush(self.color)
+                p.drawEllipse(QPointF(sx(tc), sy(last)), 3.5, 3.5)
