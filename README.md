@@ -64,20 +64,28 @@ made with `slosh calibrate` (section 2).
    *Output* to open that folder). *Open in editor* + the reload button let you
    edit the file and read it again.
 2. **Queue** (left): every run of the config, with Ω and its state. Tick the
-   videos to process (*All*, *None* or *Not yet processed* help). States:
+   videos to process (*All*, *None* or *Not processed* help). States:
    *Waiting #n*, *Running x %*, *Done*, *Failed*, *Stopped — will resume*,
    *Video not found*. Videos can be ticked or unticked while the queue runs.
-   A finished video leaves the queue (tick it again to redo it). The log
-   below shows the same messages as `slosh run`.
-3. **Live view** (right):
-   - the frame animation (same drawing as MATLAB's `MOSTRAR_FRAMES`);
-   - the live traces of the centre of mass;
-   - the current file, the frame and how many are left, the speed, the
-     estimated time, the position in the queue, the last result and two
-     progress bars.
-4. **Bar** (bottom):
-   - *CM X motion*, *CM Y motion* and *Frame animation* choose what the live
-     view shows, and can be changed while processing. They do not change the
+   A finished video leaves the queue (tick it again to redo it). The *Log*
+   panel shows the same messages as `slosh run`.
+3. **Animation** (centre): the frame animation (same drawing as MATLAB's
+   `MOSTRAR_FRAMES`).
+4. **Panels** around the animation: *Queue*, *Log*, *CM X* and *CM Y* (live
+   traces of the centre of mass) and *Information* (current file, frame and
+   frames left, speed, estimated time, position in the queue, last result,
+   progress bars).
+   - Drag a border between panels to make them bigger or smaller.
+   - Drag a panel by its title to another side, or onto another panel to
+     stack them as tabs.
+   - The × closes a panel; the *Panels* menu (bottom bar) opens it again.
+   - *Animation only* (in the *Panels* menu, **F11**, or a double-click on the
+     animation) hides every panel; the same again brings the same panels back.
+   - *Restore the default layout* (in the *Panels* menu) undoes everything.
+   - The layout is remembered between sessions.
+5. **Bar** (bottom):
+   - *CM X motion*, *CM Y motion* (= the CM X / CM Y panels) and *Frame
+     animation* choose what is shown, and can be changed while processing. They do not change the
      results: both CM components are always computed and saved.
    - *Frames per video* limits a quick test (0, shown as "whole window" =
      the whole time window of the config).

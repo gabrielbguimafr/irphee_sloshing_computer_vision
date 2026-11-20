@@ -200,3 +200,65 @@ def test_bad_config_is_reported(app, page, tmp_path):
     page.load_config(bad)
     assert page.cfg is None and len(page.queue) == 0
     assert not page.start_button.isEnabled()
+
+
+# ---------------------------------------------------------------- panels
+def test_panels_close_reopen_and_follow_the_tick_boxes(page):
+    page.resize(1300, 800)
+    page.show()
+    QApplication.processEvents()
+    d = page.docks
+    assert set(d) == {"queue", "log", "cm_x", "cm_y", "info"}
+    assert all(not x.isHidden() for x in d.values())
+
+    d["log"].close()                                   # the × of the panel
+    assert d["log"].isHidden() and not d["log"].toggleViewAction().isChecked()
+    d["log"].toggleViewAction().trigger()              # Panels menu: back again
+    assert not d["log"].isHidden()
+
+    page.show_x.setChecked(False)                      # bottom bar -> panel
+    assert d["cm_x"].isHidden()
+    d["cm_x"].toggleViewAction().trigger()             # panel -> bottom bar
+    assert page.show_x.isChecked()
+    d["cm_y"].close()
+    assert not page.show_y.isChecked()
+    page.hide()
+
+
+def test_animation_only_hides_and_restores_the_same_panels(page):
+    page.resize(1300, 800)
+    page.show()
+    QApplication.processEvents()
+    d = page.docks
+    d["info"].close()
+    w0 = page.frame_view.width()
+    page.frame_view.double_clicked.emit()              # double-click on the animation
+    QApplication.processEvents()
+    assert all(x.isHidden() for x in d.values()) and page.focus_action.isChecked()
+    assert page.frame_view.width() > w0                # the animation got the space
+    assert page.show_x.isChecked()                     # the tick boxes keep the user's choice
+    page.toggle_focus()
+    assert [k for k, x in d.items() if x.isHidden()] == ["info"]
+    assert not page.focus_action.isChecked()
+    page.hide()
+
+
+def test_layout_is_remembered_and_can_be_reset(page, monkeypatch):
+    from slosh.gui.processing import ProcessingPage
+
+    page.resize(1300, 800)
+    page.show()
+    QApplication.processEvents()
+    page.docks["queue"].close()
+    page.toggle_focus()                                # saved as it was BEFORE "animation only"
+    page.save_layout()
+    page.hide()
+
+    again = ProcessingPage()                           # same settings file (fixture)
+    again.resize(1300, 800)
+    again.show()
+    QApplication.processEvents()
+    assert again.docks["queue"].isHidden() and not again.docks["log"].isHidden()
+    again.reset_layout()
+    assert all(not x.isHidden() for x in again.docks.values())
+    again.hide()

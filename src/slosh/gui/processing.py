@@ -15,24 +15,28 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSettings, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPalette
+from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDockWidget,
     QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMainWindow,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
-    QSplitter,
     QStyle,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -64,6 +68,8 @@ STATE_TEXT = {
 }
 TRACE_X = QColor(60, 140, 230)
 TRACE_Y = QColor(230, 130, 40)
+LAYOUT_VERSION = 1          # bump when the panels change (old saved layouts are then ignored)
+LAYOUT_KEY = "processing/layout"
 
 
 def _settings() -> QSettings:
@@ -154,16 +160,33 @@ class ProcessingPage(QWidget):
         info.setLayout(self.config_info)
         lay.addWidget(info)
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(self._build_queue())
-        split.addWidget(self._build_live())
-        split.setStretchFactor(0, 2)
-        split.setStretchFactor(1, 3)
-        split.setSizes([470, 760])
-        lay.addWidget(split, 1)
+        # The animation is the centre of an inner QMainWindow; queue, log, CM
+        # traces and information are dock panels around it: they can be
+        # resized (down to a few px), moved, stacked as tabs, closed and opened
+        # again (Panels menu in the bottom bar). The layout is remembered.
+        self.dock_host = QMainWindow()
+        self.dock_host.setWindowFlags(Qt.Widget)
+        self.dock_host.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowNestedDocks
+                                      | QMainWindow.AllowTabbedDocks)
+        self.dock_host.setCorner(Qt.TopLeftCorner, Qt.LeftDockWidgetArea)
+        self.dock_host.setCorner(Qt.BottomLeftCorner, Qt.LeftDockWidgetArea)
+        self.dock_host.setCentralWidget(self._build_animation())
+        self.docks: dict[str, QDockWidget] = {}
+        self._dock("queue", "Queue", self._build_queue())
+        self._dock("log", "Log", self._build_log())
+        self.trace_x = TracePlot("CM X — horizontal (mm)", TRACE_X)
+        self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
+        self._dock("cm_x", "CM X", self.trace_x)
+        self._dock("cm_y", "CM Y", self.trace_y)
+        self._dock("info", "Information", self._build_info())
+        self._focus_saved: list[str] | None = None    # panels hidden by "Animation only"
+        self._layout_ready = False
+        self._default_layout()
+        lay.addWidget(self.dock_host, 1)
         lay.addWidget(self._build_bottom_bar())
 
         self._restore_options()
+        self._restore_layout()
         self._update_buttons()
         self._show_idle_info()
 
@@ -194,29 +217,28 @@ class ProcessingPage(QWidget):
         return bar
 
     def _build_queue(self) -> QWidget:
-        title = QLabel("Queue")
-        title.setObjectName("section")
         self.count_label = QLabel()
         self.count_label.setObjectName("mutedText")
-        head = QHBoxLayout()
-        head.addWidget(title)
-        head.addStretch(1)
-        head.addWidget(self.count_label)
+        self.count_label.setWordWrap(True)          # long counts wrap: the panel can be narrow
+        self.count_label.setMinimumWidth(10)
 
         self.all_button = QPushButton("All")
         self.all_button.setToolTip("Tick every video whose file exists")
         self.all_button.clicked.connect(lambda: self._check_where(lambda j: True))
         self.none_button = QPushButton("None")
         self.none_button.clicked.connect(lambda: self._check_where(lambda j: False))
-        self.new_button = QPushButton("Not yet processed")
+        self.new_button = QPushButton("Not processed")
         self.new_button.setToolTip("Tick only the videos without results in the output folder")
         self.new_button.clicked.connect(lambda: self._check_where(lambda j: not self._has_results(j.freq)))
         sel = QHBoxLayout()
+        sel.setSpacing(4)
         sel.addWidget(QLabel("Select:"))
         sel.addWidget(self.all_button)
         sel.addWidget(self.none_button)
         sel.addWidget(self.new_button)
         sel.addStretch(1)
+        for b in (self.all_button, self.none_button, self.new_button):
+            b.setMinimumWidth(10)
 
         self.tree = QTreeWidget()
         self.tree.setColumnCount(3)
@@ -231,60 +253,49 @@ class ProcessingPage(QWidget):
         hdr.setSectionResizeMode(0, QHeaderView.Stretch)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(2, QHeaderView.Interactive)
-        hdr.resizeSection(2, 170)
+        hdr.resizeSection(2, 150)
+        hdr.setMinimumSectionSize(30)
         self.tree.itemChanged.connect(self._item_changed)
 
-        log_title = QLabel("Log")
-        log_title.setObjectName("section")
+        top = QWidget()
+        t = QVBoxLayout(top)
+        t.setContentsMargins(4, 4, 4, 4)
+        t.setSpacing(4)
+        t.addWidget(self.count_label)
+        t.addLayout(sel)
+        self.tree.setMinimumSize(120, 40)
+        t.addWidget(self.tree, 1)
+        return top
+
+    def _build_log(self) -> QWidget:
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(5000)
         self.log_view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.log_view.setMinimumHeight(30)
         mono = QFont("Consolas")
         mono.setStyleHint(QFont.Monospace)
         mono.setPointSizeF(9)
         self.log_view.setFont(mono)
+        return self.log_view
 
-        top = QWidget()
-        t = QVBoxLayout(top)
-        t.setContentsMargins(0, 0, 0, 0)
-        t.addLayout(head)
-        t.addLayout(sel)
-        t.addWidget(self.tree, 1)
-        bottom = QWidget()
-        b = QVBoxLayout(bottom)
-        b.setContentsMargins(0, 0, 0, 0)
-        b.addWidget(log_title)
-        b.addWidget(self.log_view, 1)
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(top)
-        split.addWidget(bottom)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        return split
-
-    def _build_live(self) -> QWidget:
+    def _build_animation(self) -> QWidget:
         self.caption = QLabel(" ")
         self.caption.setObjectName("frameCaption")
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.frame_view = FrameView()
+        self.frame_view.setMinimumSize(160, 100)
+        self.frame_view.setToolTip("Double-click: animation only / show the panels again")
+        self.frame_view.double_clicked.connect(self.toggle_focus)
         anim = QWidget()
         a = QVBoxLayout(anim)
-        a.setContentsMargins(0, 0, 0, 0)
+        a.setContentsMargins(4, 0, 4, 0)
         a.setSpacing(4)
         a.addWidget(self.caption)
         a.addWidget(self.frame_view, 1)
+        return anim
 
-        self.trace_x = TracePlot("CM X — horizontal (mm)", TRACE_X)
-        self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
-        self.traces = QWidget()
-        tr = QVBoxLayout(self.traces)
-        tr.setContentsMargins(0, 0, 0, 0)
-        tr.setSpacing(6)
-        tr.addWidget(self.trace_x)
-        tr.addWidget(self.trace_y)
-
-        # information
+    def _build_info(self) -> QWidget:
         box = QFrame()
         box.setObjectName("infoBox")
         g = QGridLayout(box)
@@ -319,17 +330,128 @@ class ProcessingPage(QWidget):
         g.addWidget(self.queue_bar, 6, 2, 1, 2)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
+        # in a scroll area: the panel can be made smaller than its contents
+        scroll = QScrollArea()
+        scroll.setWidget(box)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setMinimumHeight(30)
+        return scroll
 
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(anim)
-        split.addWidget(self.traces)
-        split.addWidget(box)
-        split.setStretchFactor(0, 5)
-        split.setStretchFactor(1, 2)
-        split.setStretchFactor(2, 0)
-        split.setSizes([560, 190, 190])
-        split.setChildrenCollapsible(False)
-        return split
+    # ================================================================ panels
+    def _dock(self, key: str, title: str, widget: QWidget) -> QDockWidget:
+        d = QDockWidget(title, self.dock_host)
+        d.setObjectName(f"dock_{key}")                    # needed by saveState/restoreState
+        d.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
+        d.setWidget(widget)
+        d.toggleViewAction().setText(title)
+        d.toggleViewAction().toggled.connect(self._panel_toggled)
+        d.dockLocationChanged.connect(self._schedule_save)
+        self.docks[key] = d
+        return d
+
+    def _default_layout(self):
+        """Queue and log on the left (full height), CM traces and information
+        under the animation."""
+        h, D = self.dock_host, self.docks
+        for d in D.values():
+            h.removeDockWidget(d)
+        h.addDockWidget(Qt.LeftDockWidgetArea, D["queue"])
+        h.splitDockWidget(D["queue"], D["log"], Qt.Vertical)
+        h.addDockWidget(Qt.BottomDockWidgetArea, D["cm_x"])
+        h.splitDockWidget(D["cm_x"], D["info"], Qt.Horizontal)
+        h.splitDockWidget(D["cm_x"], D["cm_y"], Qt.Vertical)
+        for d in D.values():
+            d.show()
+        self._default_sizes_pending = True
+        if self.isVisible():
+            self._default_sizes()
+
+    def _default_sizes(self):
+        """Proportions of the default layout (only meaningful once the page has a size)."""
+        self._default_sizes_pending = False
+        h, D = self.dock_host, self.docks
+        W, H = max(h.width(), 800), max(h.height(), 500)
+        h.resizeDocks([D["queue"]], [int(0.30 * W)], Qt.Horizontal)
+        h.resizeDocks([D["queue"], D["log"]], [int(0.62 * H), int(0.38 * H)], Qt.Vertical)
+        rest = int(0.70 * W)
+        h.resizeDocks([D["cm_x"], D["info"]], [int(0.58 * rest), int(0.42 * rest)], Qt.Horizontal)
+        h.resizeDocks([D["cm_x"], D["cm_y"]], [int(0.14 * H), int(0.14 * H)], Qt.Vertical)
+
+    def showEvent(self, ev):  # noqa: N802 (Qt API)
+        super().showEvent(ev)
+        if self._default_sizes_pending:
+            QTimer.singleShot(0, self._default_sizes)
+
+    def reset_layout(self):
+        self._focus_saved = None
+        self._default_layout()
+        self._sync_panel_options()
+        self.save_layout()
+
+    def toggle_focus(self):
+        """Animation only: hides every panel; again: shows the same panels back."""
+        if self._focus_saved is None:
+            shown = [k for k, d in self.docks.items() if not d.isHidden()]
+            if not shown:
+                return
+            self._focus_saved = shown
+            for k in shown:
+                self.docks[k].hide()
+        else:
+            keys, self._focus_saved = self._focus_saved, None
+            for k in keys:
+                self.docks[k].show()
+        self.focus_action.setChecked(self._focus_saved is not None)
+
+    def _panel_toggled(self, on: bool):
+        if not hasattr(self, "focus_action"):          # still building the page
+            return
+        if on and self._focus_saved is not None:      # a panel opened by hand ends the focus mode
+            self._focus_saved = None
+            self.focus_action.setChecked(False)
+        self._sync_panel_options()
+        self._schedule_save()
+
+    def _sync_panel_options(self):
+        """The CM X / CM Y tick boxes of the bottom bar follow their panels."""
+        for box, key in ((self.show_x, "cm_x"), (self.show_y, "cm_y")):
+            # the action is updated before the panel itself is shown/hidden
+            on = self.docks[key].toggleViewAction().isChecked()
+            if box.isChecked() != on and self._focus_saved is None:
+                box.blockSignals(True)
+                box.setChecked(on)
+                box.blockSignals(False)
+
+    def _schedule_save(self):
+        if self._layout_ready:
+            if not hasattr(self, "_save_timer"):
+                self._save_timer = QTimer(self, singleShot=True, interval=400, timeout=self.save_layout)
+            self._save_timer.start()
+
+    def save_layout(self):
+        """Remembers sizes and positions of the panels (not the "animation only" state)."""
+        # Qt stores the panels of a hidden page as closed: save only while visible
+        if not self._layout_ready or not self.isVisible():
+            return
+        hidden = self._focus_saved
+        if hidden is not None:                         # save the layout as it was before
+            for k in hidden:
+                self.docks[k].setVisible(True)
+        state = self.dock_host.saveState(LAYOUT_VERSION)
+        if hidden is not None:
+            for k in hidden:
+                self.docks[k].setVisible(False)
+        _settings().setValue(LAYOUT_KEY, state)
+
+    def _restore_layout(self):
+        st = _settings().value(LAYOUT_KEY)
+        if isinstance(st, (QByteArray, bytes)) and st:
+            if self.dock_host.restoreState(QByteArray(st), LAYOUT_VERSION):
+                self._default_sizes_pending = False
+        self._sync_panel_options()
+        self._layout_ready = True
+
 
     def _build_bottom_bar(self) -> QWidget:
         bar = QFrame()
@@ -338,9 +460,9 @@ class ProcessingPage(QWidget):
         h.setContentsMargins(4, 6, 4, 6)
         h.setSpacing(14)
         self.show_x = QCheckBox("CM X motion")
-        self.show_x.setToolTip("Live trace of the horizontal centre of mass")
+        self.show_x.setToolTip("Live trace of the horizontal centre of mass (CM X panel)")
         self.show_y = QCheckBox("CM Y motion")
-        self.show_y.setToolTip("Live trace of the vertical centre of mass")
+        self.show_y.setToolTip("Live trace of the vertical centre of mass (CM Y panel)")
         self.show_anim = QCheckBox("Frame animation")
         self.show_anim.setToolTip("Show the detection frame by frame (like MATLAB's MOSTRAR_FRAMES).\n"
                                   "Can be switched on and off while processing.")
@@ -374,9 +496,32 @@ class ProcessingPage(QWidget):
         self.results_button.clicked.connect(self.show_results_requested.emit)
         self.results_button.setEnabled(False)
 
+        # Panels menu: open/close each panel, animation only, default layout
+        self.panels_button = QToolButton()
+        self.panels_button.setText("Panels")
+        self.panels_button.setToolTip("Open or close the panels around the animation.\n"
+                                      "Drag a panel by its title to move it, or drop it on another one "
+                                      "to stack them as tabs; drag the borders to resize.")
+        self.panels_button.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.panels_button)
+        for d in self.docks.values():
+            menu.addAction(d.toggleViewAction())
+        menu.addSeparator()
+        self.focus_action = QAction("Animation only", self, checkable=True)
+        self.focus_action.setShortcut(QKeySequence("F11"))
+        self.focus_action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+        self.focus_action.setToolTip("Hide every panel (F11 or double-click on the animation); again to show them")
+        self.focus_action.triggered.connect(lambda _on: self.toggle_focus())
+        self.addAction(self.focus_action)
+        menu.addAction(self.focus_action)
+        reset = menu.addAction("Restore the default layout")
+        reset.triggered.connect(self.reset_layout)
+        self.panels_button.setMenu(menu)
+
         sep = QFrame()
         sep.setFrameShape(QFrame.VLine)
         sep.setObjectName("barSeparator")
+        h.addWidget(self.panels_button)
         h.addWidget(QLabel("Show:"))
         h.addWidget(self.show_x)
         h.addWidget(self.show_y)
@@ -411,9 +556,12 @@ class ProcessingPage(QWidget):
         self._apply_view_options()
 
     def _apply_view_options(self):
-        self.trace_x.setVisible(self.show_x.isChecked())
-        self.trace_y.setVisible(self.show_y.isChecked())
-        self.traces.setVisible(self.show_x.isChecked() or self.show_y.isChecked())
+        for box, key in ((self.show_x, "cm_x"), (self.show_y, "cm_y")):
+            d = self.docks[key]
+            if d.isHidden() == box.isChecked():
+                if self._focus_saved is not None and box.isChecked():
+                    self.toggle_focus()                   # leaving "animation only"
+                d.setVisible(box.isChecked())
         anim = self.show_anim.isChecked()
         if self.worker is not None:
             self.worker.sink.enabled = anim

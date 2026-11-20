@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import deque
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -27,6 +27,8 @@ CM_BLUE = QColor(30, 90, 255)
 class FrameView(QWidget):
     """Shows the last frame sent by the worker, with the detection drawn on top
     (same elements as V12's MOSTRAR_FRAMES, see ``slosh.viewer``)."""
+
+    double_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -52,6 +54,10 @@ class FrameView(QWidget):
 
     def has_frame(self) -> bool:
         return self._img is not None
+
+    def mouseDoubleClickEvent(self, ev):  # noqa: N802 (Qt API)
+        self.double_clicked.emit()
+        super().mouseDoubleClickEvent(ev)
 
     # ------------------------------------------------------------------ paint
     def paintEvent(self, _ev):  # noqa: N802 (Qt API)
@@ -155,8 +161,8 @@ class TracePlot(QWidget):
         self.window_s = window_s
         self.t: deque = deque()
         self.v: deque = deque()
-        self.setMinimumHeight(90)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setMinimumHeight(40)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def clear(self):
         self.t.clear()
