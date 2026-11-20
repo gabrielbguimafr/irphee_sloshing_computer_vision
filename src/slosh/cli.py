@@ -29,8 +29,10 @@ def _report_legacy(cfg: Config) -> None:
 
 
 def _overrides(cfg, a) -> None:
-    """--decoder / --filter (same checks as in the config file)."""
+    """--decoder / --filter / --output (same checks as in the config file)."""
     from .config import _filter_mode
+    if getattr(a, "output", None):
+        cfg.set_output_folder(Path(a.output).resolve())
     if getattr(a, "decoder", None):
         cfg.decoder = a.decoder
     if getattr(a, "filter", None):
@@ -55,6 +57,8 @@ def main(argv=None) -> int:
     r.add_argument("--max-frames", type=int, default=None, help="limit the frames per video (quick test)")
     r.add_argument("--read-mode", choices=READ_MODES, help="override [reading] mode")
     r.add_argument("--decoder", choices=DECODERS, help="override [reading] decoder")
+    r.add_argument("--output", help="save the results in OUTPUT/data and OUTPUT/figures instead of the "
+                                    "folders of the config file")
     r.add_argument("--filter", help="override [detection] filter_mode (e.g. V_drop, Lab_b_rise, color_rise)")
     r.add_argument("--show-frames", action="store_true",
                    help="open a window showing the detection frame by frame (like MATLAB's MOSTRAR_FRAMES)")

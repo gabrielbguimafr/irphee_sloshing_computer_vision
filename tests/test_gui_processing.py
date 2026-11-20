@@ -323,3 +323,25 @@ def test_replay_can_be_switched_off(app, page):
     _wait(app, page)
     assert page.cache.recordings == [] and page.cache.folder is None
     assert page.worker is None
+
+
+# ---------------------------------------------------------------- output folder
+def test_output_folder_chosen_in_the_interface(app, page, tmp_path):
+    from slosh.gui.processing import output_override
+
+    other = tmp_path / "my results"
+    page._set_output(other)                                         # "Change…" -> "Choose a folder…"
+    assert output_override(page.cfg_path) == other
+    assert page.cfg.output_data == other / "data" and page.cfg.output_figures == other / "figures"
+    assert page.output_button is not None and page.output_button.isEnabled()
+
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    assert (other / "data" / series_name("cm_x", "0900")).is_file()
+    assert not (tmp_path / "out" / "data").exists()                 # nothing in the folders of the .toml
+
+    page.load_config(page.cfg_path)                                 # remembered for this config
+    assert page.cfg.output_data == other / "data"
+    page._set_output(None)                                          # "Use the folders of the configuration file"
+    assert output_override(page.cfg_path) is None and page.cfg.output_data == tmp_path / "out" / "data"

@@ -13,6 +13,8 @@ Layout::
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, QUrl, Signal
@@ -87,6 +89,36 @@ def recent_configs() -> list[str]:
 def _remember_config(p: Path) -> None:
     lst = [str(p)] + [q for q in recent_configs() if Path(q) != p]
     _settings().setValue("recent_configs", lst[:MAX_RECENT_CONFIGS])
+
+
+# ---- output folder chosen in the interface (one per configuration file)
+OUTPUT_KEY = "processing/output_folders"
+
+
+def _key(p: Path) -> str:
+    return str(Path(p).resolve()).lower() if sys.platform == "win32" else str(Path(p).resolve())
+
+
+def output_override(cfg_path: Path) -> Path | None:
+    """Output folder chosen for this configuration in the interface (None = the file's own)."""
+    try:
+        d = json.loads(str(_settings().value(OUTPUT_KEY, "{}")))
+    except (TypeError, ValueError):
+        return None
+    v = d.get(_key(cfg_path))
+    return Path(v) if v else None
+
+
+def set_output_override(cfg_path: Path, folder: Path | None) -> None:
+    try:
+        d = json.loads(str(_settings().value(OUTPUT_KEY, "{}")))
+    except (TypeError, ValueError):
+        d = {}
+    if folder is None:
+        d.pop(_key(cfg_path), None)
+    else:
+        d[_key(cfg_path)] = str(folder)
+    _settings().setValue(OUTPUT_KEY, json.dumps(d))
 
 
 def _same_dir(a: Path, b: Path) -> bool:
@@ -723,6 +755,9 @@ class ProcessingPage(QWidget):
             self._fill_config_info(error=f"Could not read {path.name}: {type(e).__name__}: {e}")
             self._update_buttons()
             return
+        override = output_override(path)
+        if override is not None:
+            cfg.set_output_folder(override)
         self.cfg, self.cfg_path = cfg, path
         _remember_config(path)
         self.queue = JobQueue(cfg.runs)
@@ -732,6 +767,8 @@ class ProcessingPage(QWidget):
         self._fill_config_info()
         self._update_buttons()
         self.log(f"Configuration: {path}")
+        if override is not None:
+            self.log(f"Results saved in the folder chosen here: {override} (data/ and figures/)")
         if cfg.legacy_keys:
             self.log("Note: this config file uses old names. They still work, but please rename:\n    "
                      + "\n    ".join(cfg.legacy_keys))
@@ -747,6 +784,7 @@ class ProcessingPage(QWidget):
         return c
 
     def _fill_config_info(self, error: str = ""):
+        self.output_button = None                     # rebuilt below (the old one is deleted)
         while self.config_info.count():
             it = self.config_info.takeAt(0)
             if it.widget():
@@ -776,16 +814,48 @@ class ProcessingPage(QWidget):
                                               f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type}", "",
                                               f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
                                               f"Video decoder: {decoder_info(cfg.decoder)}"))
-        out = QPushButton(f"Output: {cfg.output_data.name}")
+        override = output_override(self.cfg_path) if self.cfg_path else None
+        shown = override if override is not None else cfg.output_data
+        out = QPushButton(f"Output: {shown.name}")
         out.setObjectName("linkButton")
         out.setCursor(Qt.PointingHandCursor)
-        out.setToolTip(f"Data: {cfg.output_data}\nFigures: {cfg.output_figures}"
+        out.setToolTip(("Folder chosen here (not the one in the .toml)\n" if override is not None else
+                        "Folders of the configuration file\n")
+                       + f"Data: {cfg.output_data}\nFigures: {cfg.output_figures}"
                        + ("" if cfg.save_figures else "\n(save_figures = false: no figures)")
+                       + f"\nCalibration: {cfg.calibration}"
                        + "\nClick to open the data folder.")
         out.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(cfg.output_data)))
                             if cfg.output_data.is_dir() else self.message.emit("The output folder does not exist yet."))
         self.config_info.addWidget(out)
+
+        self.output_button = QToolButton()
+        self.output_button.setText("Change…")
+        self.output_button.setToolTip("Choose where the results of this configuration are saved")
+        self.output_button.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.output_button)
+        menu.addAction("Choose a folder…", self._choose_output)
+        reset = menu.addAction("Use the folders of the configuration file", lambda: self._set_output(None))
+        reset.setEnabled(override is not None)
+        self.output_button.setMenu(menu)
+        self.output_button.setEnabled(not self.is_running())
+        self.config_info.addWidget(self.output_button)
         self.config_info.addStretch(1)
+
+    def _choose_output(self):
+        start = output_override(self.cfg_path) or (self.cfg.output_data.parent if self.cfg else Path.home())
+        d = QFileDialog.getExistingDirectory(
+            self, "Folder for the results (data/ and figures/ are created inside)", str(start))
+        if d:
+            self._set_output(Path(d))
+
+    def _set_output(self, folder: Path | None):
+        if self.cfg_path is None or self.is_running():
+            return
+        set_output_override(self.cfg_path, folder)
+        self.load_config(self.cfg_path)              # applies it (paths, calibration, queue states)
+        self.message.emit(f"Results will be saved in {folder}" if folder else
+                          "Results will be saved in the folders of the configuration file")
 
     @staticmethod
     def _check_calibration(cfg: Config) -> tuple[bool, str]:
@@ -953,6 +1023,8 @@ class ProcessingPage(QWidget):
         self.stop_button.setEnabled(running and not (self.worker and self.worker.stop_requested))
         for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames):
             w.setEnabled(not running)
+        if getattr(self, "output_button", None) is not None:
+            self.output_button.setEnabled(not running)
 
     # ---------------------------------------------------------------- worker signals
     def log(self, text: str):

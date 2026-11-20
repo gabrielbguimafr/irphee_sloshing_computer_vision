@@ -15,6 +15,7 @@ can suggest the new names.
 from __future__ import annotations
 
 import math
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -201,6 +202,22 @@ class Config:
     display_step: int = 1         # draw 1 out of N frames (all frames are processed)
     legacy_keys: list[str] = field(default_factory=list)  # old names found in the file
 
+    def set_output_folder(self, folder: str | Path) -> None:
+        """Saves the results in ``folder/data`` and ``folder/figures`` instead of
+        the folders of the file (the interface "Output folder" and ``--output``).
+
+        The calibration goes along when ``folder/data/calibration.json``
+        exists; otherwise the one already found is kept (it describes the
+        setup, not the results).
+        """
+        folder = Path(folder)
+        data = folder / "data"
+        new_cal = data / "calibration.json"
+        if self.calibration is None or new_cal.is_file() or not Path(self.calibration).is_file():
+            self.calibration = new_cal
+        self.output_data = data
+        self.output_figures = folder / "figures"
+
     def roi_for(self, freq: str) -> Roi:
         if freq in self.roi_x_freq:
             x_min, x_max = self.roi_x_freq[freq]
@@ -248,9 +265,9 @@ def load_config(path: str | Path) -> Config:
 
     base = path.parent
 
-    def p(x):  # paths are relative to the config file
+    def p(x):  # paths are relative to the config file ("configs/../results" -> "results")
         q = Path(x)
-        return q if q.is_absolute() else (base / q)
+        return Path(os.path.abspath(q if q.is_absolute() else (base / q)))
 
     paths = d["paths"]
     roi = d["roi"]

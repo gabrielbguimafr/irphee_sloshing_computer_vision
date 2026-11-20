@@ -145,3 +145,28 @@ def test_mismatched_run_lists(tmp_path):
     bad = CURRENT.replace("t_end = [90, 80]", "t_end = [90]")
     with pytest.raises(ValueError):
         load_config(_write(tmp_path, "bad.toml", bad))
+
+
+def test_output_folder_override(tmp_path):
+    """--output / interface "Change…": data/ and figures/ inside the folder;
+    the calibration stays where it was unless the new folder has one."""
+    from slosh.config import load_config
+
+    (tmp_path / "c.toml").write_text(
+        '[paths]\nvideo = "v_{freq}.mp4"\noutput_data = "res/data"\noutput_figures = "res/fig"\n'
+        "[roi]\ny_min = 1\ny_max = 10\nx_min = 1\nx_max = 10\n"
+        "[roi_dots]\ny_min = 1\ny_max = 10\nx_min = 1\nx_max = 10\n"
+        '[runs]\nfreq = ["0900"]\nt_start = [1]\nt_end = [2]\n', encoding="utf-8")
+    c = load_config(tmp_path / "c.toml")
+    assert c.output_data == tmp_path / "res" / "data" and c.output_data.is_absolute()
+    old_cal = c.calibration
+    old_cal.parent.mkdir(parents=True)
+    old_cal.write_text("{}")
+    c.set_output_folder(tmp_path / "elsewhere")
+    assert c.output_data == tmp_path / "elsewhere" / "data"
+    assert c.output_figures == tmp_path / "elsewhere" / "figures"
+    assert c.calibration == old_cal                              # still found
+    (tmp_path / "elsewhere" / "data").mkdir(parents=True)
+    (tmp_path / "elsewhere" / "data" / "calibration.json").write_text("{}")
+    c.set_output_folder(tmp_path / "elsewhere")
+    assert c.calibration == tmp_path / "elsewhere" / "data" / "calibration.json"
