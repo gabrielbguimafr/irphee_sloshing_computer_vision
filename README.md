@@ -90,7 +90,12 @@ made with `slosh calibrate` (section 2).
      Shift = 10 frames). ▶ plays the recording at 0.1×–4× the real speed.
    - The list on the left chooses the video (stopped and failed videos are
      kept too: useful to see where the detection went wrong).
-   - *● Live* goes back to the frame being processed.
+   - The *CM X* and *CM Y* panels follow the slider: they show the 10 s
+     around the replayed frame, with a cursor on it (the part after the
+     cursor is fainter). Clicking or dragging on a CM plot jumps the video to
+     that instant.
+   - *● Live* goes back to the frame being processed (and the CM plots to the
+     live traces).
    - The recordings are **temporary**: they live in a folder of the system
      temporary directory (`slosh-replay-cache`), take ~40 MB per 1800-frame
      video and are deleted when the program closes (the bin button deletes

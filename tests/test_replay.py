@@ -29,6 +29,18 @@ def test_recording_round_trip(tmp_path):
     assert rec.index_of_k(103) == 2 and rec.index_of_k(1000) == 2
 
 
+def test_cm_series_follow_the_frames(tmp_path):
+    rec = Recording(tmp_path / "r", "t", fps=10.0)
+    for k in range(1, 101):                              # t = 0.1 … 10 s
+        f = _frame(k)
+        f["fps"], f["cm_mm"] = 10.0, (float(k), -float(k))
+        rec.add(f)
+    t, x, y = rec.cm_window(49, 2.0, 1.0)                # frame k = 50 (t = 5 s): 3–6 s
+    assert t[0] == pytest.approx(3.0) and t[-1] == pytest.approx(6.0)
+    assert np.array_equal(x, t * 10) and np.array_equal(y, -t * 10)
+    assert rec.index_of_t(7.04) == 69 and rec.index_of_t(-5) == 0
+
+
 def test_limit_drops_the_oldest_but_never_the_current(tmp_path):
     cache = SessionCache(root=tmp_path, max_bytes=1)
     a = cache.new_recording("a")

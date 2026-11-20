@@ -109,7 +109,7 @@ class FrameSink:
         step = 2 if roi.shape[1] > DISPLAY_MAX_WIDTH else 1
         cm_x_mm, cm_y_mm = kw["cm_mm"]
         return {
-            "k": kw["k"],
+            "k": kw["k"], "fps": float(kw["fps"]), "cm_mm": (float(cm_x_mm), float(cm_y_mm)),
             "image": np.ascontiguousarray(roi[::step, ::step]),
             "scale": 1.0 / step,                       # image px per ROI px
             "liquid_color": self.color, "liquid_alpha": self.alpha,
