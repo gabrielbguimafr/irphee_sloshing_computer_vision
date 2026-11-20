@@ -61,7 +61,10 @@ made with `slosh calibrate` (section 2).
    `configs/`; the one whose videos are in the folder opened on Home is
    selected automatically. The chips below say whether every video was found,
    whether the calibration is usable and where the results go (click
-   *Output* to open that folder). *Open in editor* + the reload button let you
+   *Output* to open that folder; *Change…* saves the results of this
+   configuration in another folder, with `data/` and `figures/` inside,
+   without editing the `.toml` — remembered per configuration, and *Use the
+   folders of the configuration file* undoes it). *Open in editor* + the reload button let you
    edit the file and read it again.
 2. **Queue** (left): every run of the config, with Ω and its state. Tick the
    videos to process (*All*, *None* or *Not processed* help). States:
@@ -125,8 +128,8 @@ Closing the window while processing asks for confirmation first.
 - **Loading data.** There are several ways to bring data in:
   - *Add folder…* loads a result folder, with slosh names or the MATLAB
     `dados_*.dat` names. A folder without `.dat` files (e.g. the experiment
-    folder) adds each of its sub-folders that has some, e.g. `dados_brutos`
-    and `dados_python`.
+    folder, or a series folder of `results/`) adds each of its sub-folders
+    that has some, e.g. `data`, or the MATLAB `dados_brutos`.
   - *Add files…* loads single `.dat` files; each one becomes its own entry.
   - Files and folders can also be dropped onto the page.
   - On Home, *Show in Results* sends the selected `.dat` file or folder.
@@ -232,6 +235,7 @@ slosh run configs/my_test.toml --freq 0960 0970   # only some
 slosh run configs/my_test.toml --max-frames 300   # quick test
 slosh run configs/my_test.toml --show-frames      # window with the frame-by-frame detection
 slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try another filter / decoder
+slosh run configs/my_test.toml --output D:/sloshing/test1   # results in D:/sloshing/test1/data and /figures
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 ```
 
@@ -381,8 +385,9 @@ MATLAB.
 name = "my_test"
 
 [paths]
-video       = "../data/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0910...
-output_data = "../data/results"               # also where calibration.json goes
+video          = "../data/064_4000_{freq}.mp4"   # {freq} is replaced by 0900, 0910...
+output_data    = "../results/my_test/data"       # also where calibration.json goes
+output_figures = "../results/my_test/figures"
 
 [tank]
 width_mm       = 500     # inner width
@@ -495,7 +500,11 @@ inside this window.
 
 ## 4. Outputs
 
-Everything goes to `[paths] output_data`. The `.dat` files are plain text
+Everything goes to `[paths] output_data` (figures to `output_figures`). The
+configs of the repository use `results/<series>/data` and
+`results/<series>/figures` in this folder (see `results/README.md`; ignored by
+git). `slosh run <config> --output <folder>` or *Change…* in the interface
+send them elsewhere. The `.dat` files are plain text
 (space-separated columns) and open with `numpy.loadtxt`, Excel, MATLAB etc.
 
 ### Response curves (one row per frequency)
@@ -663,6 +672,7 @@ src/slosh/
   analysis/         analyses on the .dat files, without video
 tests/              tests with synthetic images
 configs/            configuration examples
+results/            outputs of slosh, one folder per series (data/, figures/); ignored by git
 ```
 
 The whole package uses **0-based** indices. The conversion from the 1-based
