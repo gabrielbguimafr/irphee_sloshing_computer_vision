@@ -241,7 +241,12 @@ class ScaledImage(QLabel):
         self.setPixmap(self._orig.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
+PLOTTABLE_KINDS = ("dat_series", "dat_response", "dat", "folder")
+
+
 class PreviewPanel(QWidget):
+    results_requested = Signal(object)   # Path of a .dat file or of a folder
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._ident = 0
@@ -288,8 +293,13 @@ class PreviewPanel(QWidget):
         self.open_button = QPushButton("Open with the default program")
         self.open_button.clicked.connect(self._open_external)
         self.open_button.setEnabled(False)
+        self.results_button = QPushButton("Show in Results")
+        self.results_button.setToolTip("Plot this .dat file / the .dat files of this folder on the Results page")
+        self.results_button.clicked.connect(lambda: self._entry and self.results_requested.emit(self._entry.path))
+        self.results_button.setVisible(False)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
+        buttons.addWidget(self.results_button)
         buttons.addWidget(self.open_button)
 
         lay = QVBoxLayout(self)
@@ -307,10 +317,12 @@ class PreviewPanel(QWidget):
         self.subtitle.setText("")
         self.stack.setCurrentIndex(0)
         self.open_button.setEnabled(False)
+        self.results_button.setVisible(False)
 
     def show_entry(self, entry: Entry):
         self._ident += 1
         self._entry = entry
+        self.results_button.setVisible(entry.kind in PLOTTABLE_KINDS)
         self.title.setText(entry.name)
         info = [entry.label]
         if entry.size is not None:

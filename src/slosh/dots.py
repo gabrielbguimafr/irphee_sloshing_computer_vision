@@ -1,5 +1,6 @@
 """Tank tracking with the two wall dots (port of detectar_dots_template.m,
-realce_dot.m and PART 1 of the V12 frame loop).
+detectar_dots.m, extrair_template_dot.m, realce_dot.m and PART 1 of the V12
+frame loop).
 
 MATLAB's ``normxcorr2`` is replaced by ``cv2.matchTemplate`` with
 ``TM_CCOEFF_NORMED`` — the same formula (normalised cross-correlation), only
@@ -15,8 +16,12 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+from scipy import ndimage
 
-from .matlab_compat import round_half_away
+from .matlab_compat import prctile, round_half_away
+
+TEMPLATE_HALF = 12        # template = 25×25 px (TPL_HALF of calibrar_paredes.m)
+TEMPLATE_MIN_HALF = 6     # below 13×13 the NCC has too little spatial signal
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +45,126 @@ def enhance_dot(rgb: np.ndarray, use: bool = False, method: str = "tophat") -> n
     se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
     background = cv2.morphologyEx(base, cv2.MORPH_CLOSE, se)
     return 255 - (background - base)
+
+
+# ---------------------------------------------------------------------------
+# Template extraction (extrair_template_dot.m)
+# ---------------------------------------------------------------------------
+def extract_template(img: np.ndarray, cx: float, cy: float, half: int = TEMPLATE_HALF,
+                     name: str = "?", log=print) -> np.ndarray | None:
+    """Square patch centred on the dot, kept SYMMETRIC near the border.
+
+    The radius shrinks when the dot is close to the edge of the dot ROI (the
+    template centre must stay on the dot centre, otherwise the tracking is
+    biased). Returns None when not even a 13×13 patch fits — the dot ROI must
+    then be enlarged. ``cx, cy``: 0-based coordinates in ``img``.
+    """
+    if not (np.isfinite(cx) and np.isfinite(cy)):
+        return None
+    H, W = img.shape[:2]
+    xc, yc = round_half_away(cx), round_half_away(cy)
+    r = min(half, yc, H - 1 - yc, xc, W - 1 - xc)
+    if r < TEMPLATE_MIN_HALF:
+        log(f"  WARNING: dot {name} at (x={xc}, y={yc}) is too close to the edge of the dot ROI "
+            f"({W}×{H}): symmetric radius {r} < {TEMPLATE_MIN_HALF}. No template — enlarge the dot ROI.")
+        return None
+    if r < half:
+        log(f"  WARNING: dot {name} close to the edge of the dot ROI — template reduced to "
+            f"{2 * r + 1}×{2 * r + 1} (full size would be {2 * half + 1}×{2 * half + 1}).")
+    return img[yc - r : yc + r + 1, xc - r : xc + r + 1].copy()
+
+
+# ---------------------------------------------------------------------------
+# Morphological detection (detectar_dots.m)
+# ---------------------------------------------------------------------------
+@dataclass
+class BlobParams:
+    """Options of detectar_dots.m (same defaults)."""
+    threshold_method: str = "percentile"   # "percentile" | "fixed"
+    threshold_pct: float = 1.0             # darkest 1 % of the half ROI
+    threshold_offset: float = 60.0         # "fixed": img < min(img) + offset
+    area_min: float = 20
+    area_max: float = 600
+    eccentricity_max: float = 0.9
+    min_region_size: int = 10              # bwareaopen
+    max_jump_px: float = 50.0              # max distance from the prior in x
+
+
+def _blobs(mask: np.ndarray, min_size: int) -> list[dict]:
+    """Connected components (8-connectivity) like ``regionprops(imclearborder(
+    bwareaopen(mask, min_size)), 'Centroid', 'Area', 'Eccentricity')``.
+
+    Order = MATLAB label order (first pixel in column-major order), which
+    decides ties in the choice of the biggest/closest blob. Centroids 0-based.
+    """
+    lab, n = ndimage.label(mask, structure=np.ones((3, 3), bool))
+    if n == 0:
+        return []
+    H, W = mask.shape
+    ys, xs = np.nonzero(lab)
+    ids = lab[ys, xs]
+    area = np.bincount(ids, minlength=n + 1).astype(float)
+    sx = np.bincount(ids, xs, n + 1)
+    sy = np.bincount(ids, ys, n + 1)
+    border = np.zeros(n + 1, bool)
+    border[np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))] = True
+    first = np.full(n + 1, np.iinfo(np.int64).max)
+    np.minimum.at(first, ids, xs.astype(np.int64) * H + ys)    # column-major linear index
+    out = []
+    for i in sorted(range(1, n + 1), key=lambda i: first[i]):
+        if area[i] < min_size or border[i]:
+            continue
+        sel = ids == i
+        x, y = xs[sel].astype(float), ys[sel].astype(float)
+        mx, my = x.mean(), y.mean()
+        # second moments of the equivalent ellipse, exactly as regionprops
+        dx, dy = x - mx, -(y - my)
+        uxx = np.mean(dx * dx) + 1 / 12
+        uyy = np.mean(dy * dy) + 1 / 12
+        uxy = np.mean(dx * dy)
+        common = np.sqrt((uxx - uyy) ** 2 + 4 * uxy ** 2)
+        major = 2 * np.sqrt(2) * np.sqrt(uxx + uyy + common)
+        minor = 2 * np.sqrt(2) * np.sqrt(max(uxx + uyy - common, 0.0))
+        ecc = 2 * np.sqrt(max((major / 2) ** 2 - (minor / 2) ** 2, 0.0)) / major
+        out.append({"cx": mx, "cy": my, "area": area[i], "ecc": ecc})
+    return out
+
+
+def _detect_half(img: np.ndarray, last_cx: float, p: BlobParams) -> tuple[float, float, bool]:
+    v = img.astype(float)
+    if p.threshold_method == "percentile":
+        thr = prctile(v.ravel(), p.threshold_pct)
+    else:
+        thr = float(v.min()) + p.threshold_offset
+    blobs = [b for b in _blobs(v < thr, p.min_region_size)
+             if p.area_min < b["area"] < p.area_max and b["ecc"] < p.eccentricity_max]
+    if not blobs:
+        return np.nan, np.nan, False
+    if np.isnan(last_cx):
+        pick = max(blobs, key=lambda b: b["area"])          # first of the biggest (MATLAB max)
+    else:
+        pick = min(blobs, key=lambda b: abs(b["cx"] - last_cx))
+        if abs(pick["cx"] - last_cx) > p.max_jump_px:
+            return np.nan, np.nan, False
+    return pick["cx"], pick["cy"], True
+
+
+def detect_dots_blobs(roi: np.ndarray, last_cx_l: float = np.nan, last_cx_r: float = np.nan,
+                      p: BlobParams | None = None):
+    """Port of detectar_dots.m: one dark blob per half of the dot ROI.
+
+    Returns ``((cxL, cyL, okL), (cxR, cyR, okR))`` in 0-based coordinates of
+    the whole dot ROI. With a prior (``last_cx_*``) the closest blob in x is
+    taken (and rejected beyond ``max_jump_px``), otherwise the biggest one.
+    """
+    p = p or BlobParams()
+    hw = roi.shape[1] // 2
+    xl, yl, okl = _detect_half(roi[:, :hw], last_cx_l, p)
+    lr = last_cx_r - hw if not np.isnan(last_cx_r) else np.nan
+    xr, yr, okr = _detect_half(roi[:, hw:], lr, p)
+    if okr:
+        xr += hw
+    return (xl, yl, okl), (xr, yr, okr)
 
 
 # ---------------------------------------------------------------------------

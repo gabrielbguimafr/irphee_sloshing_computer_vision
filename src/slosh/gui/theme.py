@@ -152,15 +152,17 @@ def stylesheet(pal: QPalette) -> str:
     QPushButton#primary:disabled {{ background: {_rgba(text, 0.10)}; color: {_rgba(text, 0.38)}; }}
 
     /* tick boxes drawn explicitly: the default ones vanish on dark rows */
-    QCheckBox::indicator, QTreeView::indicator {{
+    QCheckBox::indicator, QTreeView::indicator, QListView::indicator {{
         width: 14px; height: 14px; border: 1px solid {_rgba(text, 0.50)}; border-radius: 3px;
         background: {pal.color(QPalette.Base).name()};
     }}
-    QCheckBox::indicator:hover, QTreeView::indicator:hover {{ border-color: {accent.name()}; }}
-    QCheckBox::indicator:checked, QTreeView::indicator:checked {{
+    QCheckBox::indicator:hover, QTreeView::indicator:hover, QListView::indicator:hover {{
+        border-color: {accent.name()}; }}
+    QCheckBox::indicator:checked, QTreeView::indicator:checked, QListView::indicator:checked {{
         background: {accent.name()}; border-color: {accent.name()}; image: url("{CHECK_ICON}");
     }}
-    QCheckBox::indicator:disabled, QTreeView::indicator:disabled {{ border-color: {_rgba(text, 0.20)}; }}
+    QCheckBox::indicator:disabled, QTreeView::indicator:disabled, QListView::indicator:disabled {{
+        border-color: {_rgba(text, 0.20)}; }}
 
     QListWidget#recentList {{ border: 1px solid {_rgba(text, 0.12)}; border-radius: 6px; }}
     QListWidget#recentList::item {{ padding: 7px 6px; }}

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from .home import HomePage
 from .processing import ProcessingPage
+from .results import ResultsPage
 from .theme import THEMES, apply_theme, save_theme, saved_theme
 
 # Workflow steps: (name, tooltip, page key or None). Steps without a page are
@@ -31,7 +32,7 @@ STEPS = [
     ("Configuration", "ROIs, frequencies and time windows (coming soon)", None),
     ("Calibration", "Walls, rest state and scale (coming soon)", None),
     ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
-    ("Results", "Response curves and figures (coming soon)", None),
+    ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
 ]
 
 
@@ -49,9 +50,17 @@ class MainWindow(QMainWindow):
         self.processing.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self.processing.running_changed.connect(self._running_changed)
 
+        self.results = ResultsPage()
+        self.results.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        # every finished video shows up in Results right away
+        self.processing.results_saved.connect(
+            lambda folder, name, freq: self.results.reload_folder(folder, f"{name} ({Path(folder).name})", freq))
+        self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
+        self.home.show_in_results.connect(self._show_in_results)
+
         self.pages = QStackedWidget()
         self._page_of_row: dict[int, QWidget] = {}
-        pages = {"home": self.home, "processing": self.processing}
+        pages = {"home": self.home, "processing": self.processing, "results": self.results}
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
@@ -72,6 +81,7 @@ class MainWindow(QMainWindow):
         brand = QLabel("slosh")
         brand.setObjectName("brand")
         notice = QLabel("Greyed-out steps arrive in upcoming versions.")
+        notice.setToolTip("Configuration and Calibration: for now edit the .toml file and use the MATLAB calibration.")
         notice.setObjectName("mutedText")
         notice.setWordWrap(True)
         version = QLabel(f"v{__version__}")
@@ -163,6 +173,10 @@ class MainWindow(QMainWindow):
         page = self._page_of_row.get(row)
         if page is not None:
             self.pages.setCurrentWidget(page)
+
+    def _show_in_results(self, path):
+        self.results.add_path(path)
+        self.show_step("Results")
 
     def _running_changed(self, running: bool):
         row = next(r for r, s in enumerate(STEPS) if s[0] == "Processing")

@@ -1,0 +1,782 @@
+"""Results page: interactive plots of the ``.dat`` files, with overlay.
+
+Left: the loaded sets (result folders or single files; tick = shown) and,
+for time series, the frequencies to show. Right: the plot, with a hover
+read-out of the nearest point, optional error bars and peak markers.
+
+Sources: Add folder…, Add files…, drag and drop, "Show in Results" on the
+Home page, and automatically the output folder of the Processing page after
+every finished video.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import matplotlib as mpl
+import numpy as np
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.figure import Figure
+from PySide6.QtCore import QEvent, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPixmap, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .results_data import (
+    GROUP_NAMES,
+    PALETTE,
+    VIEW_BY_KEY,
+    VIEWS,
+    Curve,
+    ResultSet,
+    View,
+    available_items,
+    build_curves,
+    find_peaks_auto,
+    freq_label,
+    load_file,
+    scan_folder,
+)
+
+HOVER_RADIUS_PX = 25
+FONT = {"font.family": ["Arial", "DejaVu Sans"], "font.size": 9.5,
+        "xtick.direction": "in", "ytick.direction": "in", "xtick.top": True, "ytick.right": True,
+        "axes.unicode_minus": False}
+LIGHT = {"fig": "#ffffff", "ax": "#ffffff", "text": "#262626", "grid": (0.15, 0.15, 0.15, 0.15)}
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False
+
+
+class _Toolbar(NavigationToolbar2QT):
+    # only navigation: saving is done by "Save figure…" (always white background)
+    toolitems = [t for t in NavigationToolbar2QT.toolitems if t[0] in ("Home", "Back", "Forward", None, "Pan", "Zoom")]
+
+
+# =========================================================================
+class HoverTool:
+    """Read-out of the nearest data point, drawn with blitting (no full redraw)."""
+
+    def __init__(self, canvas: FigureCanvasQTAgg, toolbar, on_text):
+        self.canvas, self.toolbar, self.on_text = canvas, toolbar, on_text
+        self.ax = None
+        self.series: list[dict] = []
+        self._disp = None
+        self._bg = None
+        self.marker = self.annot = None
+        canvas.mpl_connect("draw_event", self._on_draw)
+        canvas.mpl_connect("motion_notify_event", self._on_move)
+        canvas.mpl_connect("figure_leave_event", lambda _e: self._hide())
+
+    def attach(self, ax, series: list[dict], colors: dict):
+        self.ax, self.series, self._disp = ax, series, None
+        self.marker, = ax.plot([], [], "o", ms=10, mfc="none", mec=colors["text"], mew=1.6,
+                               animated=True, zorder=10)
+        self.annot = ax.annotate(
+            "", xy=(0, 0), xytext=(14, 14), textcoords="offset points", fontsize=8.5, animated=True,
+            color=colors["text"], zorder=11,
+            bbox=dict(boxstyle="round,pad=0.4", fc=colors["ax"], ec=colors["text"], lw=0.6, alpha=0.95))
+
+    def _on_draw(self, _ev):
+        self._bg = self.canvas.copy_from_bbox(self.canvas.figure.bbox)
+        self._disp = None            # zoom/pan/resize: display coordinates changed
+
+    def _hide(self):
+        if self._bg is not None and self.marker is not None and self.marker.get_visible():
+            self.marker.set_visible(False)
+            self.annot.set_visible(False)
+            self.canvas.restore_region(self._bg)
+            self.canvas.blit(self.canvas.figure.bbox)
+
+    def _points(self):
+        if self._disp is None:
+            t = self.ax.transData
+            self._disp = [t.transform(np.column_stack([s["x"], s["y"]])) for s in self.series]
+        return self._disp
+
+    def _on_move(self, ev):
+        if (self.ax is None or ev.inaxes is not self.ax or self._bg is None or not self.series
+                or str(getattr(self.toolbar, "mode", ""))):
+            self._hide()
+            return
+        best = (np.inf, None, None)
+        for si, d in enumerate(self._points()):
+            with np.errstate(invalid="ignore"):
+                r2 = (d[:, 0] - ev.x) ** 2 + (d[:, 1] - ev.y) ** 2
+            if not np.isfinite(r2).any():
+                continue
+            i = int(np.nanargmin(r2))
+            # peaks win over the line they sit on
+            score = r2[i] - (30.0 if self.series[si]["kind"] != "data" else 0.0)
+            if score < best[0]:
+                best = (score, si, i)
+        _, si, i = best
+        if si is None or best[0] > HOVER_RADIUS_PX ** 2:
+            self._hide()
+            return
+        s = self.series[si]
+        x, y = s["x"][i], s["y"][i]
+        text, line = s["fmt"](s, i)
+        self.marker.set_data([x], [y])
+        self.marker.set_visible(True)
+        self.annot.xy = (x, y)
+        self.annot.set_text(text)
+        # keep the box inside the axes: flip to the left/below near the edges
+        x0, x1 = self.ax.bbox.x0, self.ax.bbox.x1
+        y0, y1 = self.ax.bbox.y0, self.ax.bbox.y1
+        px, py = self._points()[si][i]
+        dx = -14 if px > x0 + 0.6 * (x1 - x0) else 14
+        dy = -14 if py > y0 + 0.7 * (y1 - y0) else 14
+        self.annot.set_position((dx, dy))
+        self.annot.set_ha("right" if dx < 0 else "left")
+        self.annot.set_va("top" if dy < 0 else "bottom")
+        self.annot.set_visible(True)
+        self.canvas.restore_region(self._bg)
+        self.ax.draw_artist(self.marker)
+        self.ax.draw_artist(self.annot)
+        self.canvas.blit(self.canvas.figure.bbox)
+        self.on_text(line)
+
+
+# =========================================================================
+class ResultsPage(QWidget):
+    message = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.sets: list[ResultSet] = []
+        self._selected: dict[str, list[str]] = {"series": [], "other": []}   # chosen items per group
+        self._filling = False
+        self._dirty = False
+        self.last_dir: Path | None = None
+        self.peak_stats: list[str] = []
+
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self._build_left())
+        split.addWidget(self._build_plot())
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([300, 900])
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 8)
+        lay.addWidget(split)
+        self.setAcceptDrops(True)
+        self._fill_set_list()
+        self._fill_views()
+        self._refresh_items()
+        self.redraw()
+
+    # ================================================================ layout
+    def _build_left(self) -> QWidget:
+        title = QLabel("Data")
+        title.setObjectName("section")
+        self.add_folder_button = QPushButton("Add folder…")
+        self.add_folder_button.setToolTip("A result folder (slosh or MATLAB names). A folder without .dat "
+                                          "files adds each of its sub-folders that has some.")
+        self.add_folder_button.clicked.connect(self._choose_folder)
+        self.add_files_button = QPushButton("Add files…")
+        self.add_files_button.setToolTip("One or more .dat files; each one becomes its own entry,\n"
+                                          "so they can be overlaid and compared.")
+        self.add_files_button.clicked.connect(self._choose_files)
+        self.remove_button = QPushButton("Remove")
+        self.remove_button.clicked.connect(self.remove_selected)
+        self.clear_button = QPushButton("Clear all")
+        self.clear_button.clicked.connect(self.clear)
+        self.reload_button = QPushButton("Reload")
+        self.reload_button.setToolTip("Read the files again (e.g. after a new processing)")
+        self.reload_button.clicked.connect(self.reload_all)
+        r1 = QHBoxLayout()
+        r1.addWidget(self.add_folder_button)
+        r1.addWidget(self.add_files_button)
+        r2 = QHBoxLayout()
+        r2.addWidget(self.remove_button)
+        r2.addWidget(self.clear_button)
+        r2.addWidget(self.reload_button)
+
+        self.set_list = QListWidget()
+        self.set_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.set_list.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.set_list.setTextElideMode(Qt.ElideMiddle)
+        self.set_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.set_list.customContextMenuRequested.connect(self._set_menu)
+        self.set_list.itemChanged.connect(self._set_changed)
+        hint = QLabel("Tick = shown · double-click = rename · right-click = colour.\n"
+                      "You can also drop .dat files or folders here.")
+        hint.setObjectName("mutedText")
+        hint.setWordWrap(True)
+
+        self.items_title = QLabel("Frequencies")
+        self.items_title.setObjectName("section")
+        self.items_all = QPushButton("All")
+        self.items_all.clicked.connect(lambda: self._check_items(True))
+        self.items_none = QPushButton("None")
+        self.items_none.clicked.connect(lambda: self._check_items(False))
+        ih = QHBoxLayout()
+        ih.addWidget(self.items_title)
+        ih.addStretch(1)
+        ih.addWidget(self.items_all)
+        ih.addWidget(self.items_none)
+        self.item_list = QListWidget()
+        self.item_list.setTextElideMode(Qt.ElideMiddle)
+        self.item_list.itemChanged.connect(self._item_changed)
+        self.items_box = QWidget()
+        ib = QVBoxLayout(self.items_box)
+        ib.setContentsMargins(0, 6, 0, 0)
+        ib.addLayout(ih)
+        ib.addWidget(self.item_list, 1)
+
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(title)
+        v.addLayout(r1)
+        v.addLayout(r2)
+        v.addWidget(self.set_list, 2)
+        v.addWidget(hint)
+        v.addWidget(self.items_box, 3)
+        w.setMinimumWidth(240)
+        return w
+
+    def _build_plot(self) -> QWidget:
+        self.view_box = QComboBox()
+        self.view_box.setMinimumWidth(300)
+        self.view_box.setMaxVisibleItems(24)
+        self.view_box.currentIndexChanged.connect(self._view_changed)
+        self.errors_box = QCheckBox("Error bars")
+        self.errors_box.setChecked(True)
+        self.peaks_box = QCheckBox("Peaks")
+        self.peaks_box.setToolTip("Mark one maximum and one minimum per cycle (time series)\n"
+                                  "and show their mean and spread below the plot.")
+        self.align_box = QCheckBox("Align start")
+        self.align_box.setToolTip("Time series: start every curve at t = 0 (the steady windows of\n"
+                                  "different frequencies are at different times in the videos)")
+        self.legend_box = QCheckBox("Legend")
+        self.legend_box.setChecked(True)
+        for c in (self.errors_box, self.peaks_box, self.align_box, self.legend_box):
+            c.toggled.connect(lambda _on: self.redraw())
+
+        self.figure = Figure(figsize=(8, 5), dpi=100)
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setMinimumSize(300, 220)
+        self.toolbar = _Toolbar(self.canvas, self)
+        self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
+        self.save_button = QPushButton("Save figure…")
+        self.save_button.setToolTip("PNG, PDF or SVG with a white background (for reports)")
+        self.save_button.clicked.connect(self._save_figure)
+        self.hover = HoverTool(self.canvas, self.toolbar, self._set_readout)
+
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("Plot:"))
+        bar.addWidget(self.view_box, 1)
+        bar.addWidget(self.errors_box)
+        bar.addWidget(self.peaks_box)
+        bar.addWidget(self.align_box)
+        bar.addWidget(self.legend_box)
+        bar2 = QHBoxLayout()
+        bar2.addWidget(self.toolbar)
+        bar2.addStretch(1)
+        bar2.addWidget(self.save_button)
+
+        info = QFrame()
+        info.setObjectName("infoBox")
+        il = QVBoxLayout(info)
+        il.setContentsMargins(10, 6, 10, 6)
+        self.readout = QLabel()
+        self.readout.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.readout.setWordWrap(True)
+        self.stats_label = QLabel()
+        self.stats_label.setObjectName("mutedText")
+        self.stats_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.stats_label.setWordWrap(True)
+        il.addWidget(self.readout)
+        il.addWidget(self.stats_label)
+
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addLayout(bar)
+        v.addLayout(bar2)
+        v.addWidget(self.canvas, 1)
+        v.addWidget(info)
+        return w
+
+    # ================================================================ sets
+    def _next_color(self) -> str:
+        used = {s.color for s in self.sets}
+        free = [c for c in PALETTE if c not in used]
+        return free[0] if free else PALETTE[len(self.sets) % len(PALETTE)]
+
+    def _add_set(self, rs: ResultSet) -> ResultSet:
+        rs.color = self._next_color()
+        self.sets.append(rs)
+        return rs
+
+    def find_set(self, source: Path) -> ResultSet | None:
+        return next((s for s in self.sets if _same(s.source, source)), None)
+
+    def add_folder(self, folder, label: str | None = None, quiet: bool = False) -> list[ResultSet]:
+        """Adds a result folder (or each sub-folder with .dat files when it has none)."""
+        folder = Path(folder)
+        self.last_dir = folder
+        candidates = [folder]
+        if not any(folder.glob("*.dat")):
+            candidates = sorted(p for p in folder.iterdir() if p.is_dir() and any(p.glob("*.dat")))
+        added = []
+        for f in candidates:
+            if self.find_set(f) is not None:
+                continue
+            added.append(self._add_set(scan_folder(f, label if f == folder else None)))
+        if not candidates and not quiet:
+            self.message.emit(f"No .dat files in {folder} or in its sub-folders.")
+        elif added:
+            self.message.emit("Loaded: " + ", ".join(f"{s.label} ({s.summary()})" for s in added))
+        self._sets_changed(new=added)
+        return added
+
+    def add_files(self, files) -> list[ResultSet]:
+        added = []
+        for p in map(Path, files):
+            if p.suffix.lower() != ".dat" or not p.is_file():
+                self.message.emit(f"Not a .dat file: {p.name}")
+                continue
+            self.last_dir = p.parent
+            if self.find_set(p) is None:
+                added.append(self._add_set(load_file(p)))
+        self._sets_changed(new=added)
+        return added
+
+    def add_path(self, path):
+        """Folder or file (Home page, drag and drop)."""
+        p = Path(path)
+        return self.add_folder(p) if p.is_dir() else self.add_files([p])
+
+    def reload_folder(self, folder, label: str | None = None, freq: str | None = None):
+        """Called by the Processing page after each finished video."""
+        folder = Path(folder)
+        rs = self.find_set(folder)
+        if rs is None:
+            self.add_folder(folder, label, quiet=True)
+        else:
+            new = scan_folder(folder, rs.label)
+            rs.response, rs.series, rs.other = new.response, new.series, new.other
+            self._sets_changed()
+        if freq and not self._selected["series"]:
+            self._selected["series"] = [freq]
+            self._refresh_items()
+        if self.isVisible():
+            self.redraw()
+        else:
+            self._dirty = True
+
+    def reload_all(self):
+        for rs in self.sets:
+            if rs.is_folder:
+                new = scan_folder(rs.source, rs.label)
+                rs.response, rs.series, rs.other = new.response, new.series, new.other
+        self._sets_changed()
+
+    def remove_selected(self):
+        rows = sorted({self.set_list.row(i) for i in self.set_list.selectedItems()}, reverse=True)
+        if not rows and self.set_list.currentRow() >= 0:
+            rows = [self.set_list.currentRow()]
+        for r in rows:
+            del self.sets[r]
+        self._sets_changed()
+
+    def clear(self):
+        self.sets.clear()
+        self._selected = {"series": [], "other": []}
+        self._sets_changed()
+
+    def _sets_changed(self, new: list[ResultSet] | None = None):
+        self._fill_set_list()
+        self._fill_views()
+        if new:
+            self._choose_view_for(new)
+        self._refresh_items()
+        self.redraw()
+
+    def _fill_set_list(self):
+        self._filling = True
+        self.set_list.clear()
+        for rs in self.sets:
+            it = QListWidgetItem(rs.label)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsEditable)
+            it.setCheckState(Qt.Checked if rs.visible else Qt.Unchecked)
+            pix = QPixmap(14, 14)
+            pix.fill(QColor(rs.color))
+            it.setIcon(QIcon(pix))
+            it.setToolTip(f"{rs.source}\n{rs.summary()}")
+            self.set_list.addItem(it)
+        self._filling = False
+        has = bool(self.sets)
+        self.remove_button.setEnabled(has)
+        self.clear_button.setEnabled(has)
+        self.reload_button.setEnabled(has)
+        self.save_button.setEnabled(has)
+
+    def _set_changed(self, it: QListWidgetItem):
+        if self._filling:
+            return
+        rs = self.sets[self.set_list.row(it)]
+        label = it.text().strip() or rs.label
+        visible = it.checkState() == Qt.Checked
+        if (label, visible) == (rs.label, rs.visible):
+            return
+        rs.label, rs.visible = label, visible
+        self._fill_views()
+        self._refresh_items()
+        self.redraw()
+
+    def _set_menu(self, pos):
+        it = self.set_list.itemAt(pos)
+        if it is None:
+            return
+        rs = self.sets[self.set_list.row(it)]
+        m = QMenu(self)
+        a_color = m.addAction("Change colour…")
+        a_rename = m.addAction("Rename")
+        a_open = m.addAction("Show in file explorer")
+        m.addSeparator()
+        a_remove = m.addAction("Remove")
+        a = m.exec(self.set_list.mapToGlobal(pos))
+        if a is a_color:
+            c = QColorDialog.getColor(QColor(rs.color), self, f"Colour of {rs.label}")
+            if c.isValid():
+                rs.color = c.name()
+                self._sets_changed()
+        elif a is a_rename:
+            self.set_list.editItem(it)
+        elif a is a_open:
+            target = rs.source if rs.is_folder else rs.source.parent
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        elif a is a_remove:
+            self.sets.remove(rs)
+            self._sets_changed()
+
+    # ---------------------------------------------------------------- dialogs / drops
+    def _choose_folder(self):
+        p = QFileDialog.getExistingDirectory(self, "Add a result folder", str(self.last_dir or Path.home()))
+        if p:
+            self.add_folder(p)
+
+    def _choose_files(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Add .dat files", str(self.last_dir or Path.home()),
+                                                "Data files (*.dat);;All files (*)")
+        if files:
+            self.add_files(files)
+
+    def dragEnterEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.mimeData().hasUrls() and any(u.isLocalFile() for u in ev.mimeData().urls()):
+            ev.acceptProposedAction()
+
+    def dropEvent(self, ev):  # noqa: N802
+        paths = [Path(u.toLocalFile()) for u in ev.mimeData().urls() if u.isLocalFile()]
+        for p in (q for q in paths if q.is_dir()):
+            self.add_folder(p)
+        files = [q for q in paths if q.is_file()]
+        if files:
+            self.add_files(files)
+        ev.acceptProposedAction()
+
+    # ================================================================ views
+    def current_view(self) -> View:
+        key = self.view_box.currentData()
+        return VIEW_BY_KEY.get(key, VIEWS[0])
+
+    def _fill_views(self):
+        current = self.view_box.currentData() or VIEWS[0].key
+        visible = [s for s in self.sets if s.visible]
+        model = QStandardItemModel()
+        group = None
+        for v in VIEWS:
+            if v.group != group:
+                group = v.group
+                head = QStandardItem(GROUP_NAMES[group])
+                head.setFlags(Qt.NoItemFlags)
+                f = head.font()
+                f.setBold(True)
+                head.setFont(f)
+                model.appendRow(head)
+            it = QStandardItem("    " + v.title)
+            it.setData(v.key, Qt.UserRole)
+            if visible and not any(s.has_view(v) for s in visible):
+                it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
+                it.setToolTip("No loaded data for this plot")
+            model.appendRow(it)
+        self.view_box.blockSignals(True)
+        self.view_box.setModel(model)
+        self._select_view(current)
+        self.view_box.blockSignals(False)
+
+    def _select_view(self, key: str):
+        for i in range(self.view_box.count()):
+            if self.view_box.itemData(i) == key:
+                self.view_box.setCurrentIndex(i)
+                return
+
+    def select_view(self, key: str):
+        self._select_view(key)
+
+    def _choose_view_for(self, new: list[ResultSet]):
+        """After loading: keep the current plot if the new data has it,
+        otherwise go to the first plot the new data offers."""
+        v = self.current_view()
+        if any(s.has_view(v) for s in new):
+            return
+        for v in VIEWS:
+            if any(s.has_view(v) for s in new):
+                self._select_view(v.key)
+                return
+
+    def _view_changed(self, _i):
+        self._refresh_items()
+        self.redraw()
+
+    # ---------------------------------------------------------------- items (frequencies / files)
+    def _refresh_items(self):
+        view = self.current_view()
+        self.items_box.setVisible(view.group != "response")
+        self.errors_box.setVisible(view.group == "response")
+        self.peaks_box.setVisible(view.group == "series" and view.kind != "hysteresis")
+        self.align_box.setVisible(view.group == "series" and view.kind != "hysteresis")
+        if view.group == "response":
+            return
+        self.items_title.setText("Frequencies" if view.group == "series" else "Files")
+        avail = available_items(view, self.sets)
+        sel = [x for x in self._selected[view.group] if x in avail]
+        if not sel and avail:
+            sel = [avail[0]]
+        self._selected[view.group] = sel + [x for x in self._selected[view.group] if x not in avail]
+        self._filling = True
+        self.item_list.clear()
+        for x in avail:
+            it = QListWidgetItem(f"{freq_label(x)}   ({x})" if view.group == "series" else x)
+            it.setData(Qt.UserRole, x)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if x in sel else Qt.Unchecked)
+            self.item_list.addItem(it)
+        self._filling = False
+
+    def _item_changed(self, _it):
+        if self._filling:
+            return
+        group = self.current_view().group
+        shown = {self.item_list.item(i).data(Qt.UserRole) for i in range(self.item_list.count())}
+        checked = [self.item_list.item(i).data(Qt.UserRole) for i in range(self.item_list.count())
+                   if self.item_list.item(i).checkState() == Qt.Checked]
+        self._selected[group] = checked + [x for x in self._selected[group] if x not in shown]
+        self.redraw()
+
+    def _check_items(self, on: bool):
+        self._filling = True
+        for i in range(self.item_list.count()):
+            self.item_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
+        self._filling = False
+        self._item_changed(None)
+
+    def selected_items(self) -> list[str]:
+        g = self.current_view().group
+        return [] if g == "response" else list(self._selected[g])
+
+    # ================================================================ drawing
+    def showEvent(self, ev):  # noqa: N802
+        if self._dirty:
+            self.redraw()
+        super().showEvent(ev)
+
+    def changeEvent(self, ev):  # noqa: N802
+        if ev.type() == QEvent.PaletteChange and hasattr(self, "canvas"):
+            self.redraw()
+        super().changeEvent(ev)
+
+    def _theme_colors(self) -> dict:
+        pal = self.palette()
+        text = pal.color(QPalette.WindowText)
+        return {"fig": pal.color(QPalette.Window).name(), "ax": pal.color(QPalette.Base).name(),
+                "text": text.name(), "grid": (text.redF(), text.greenF(), text.blueF(), 0.15)}
+
+    def redraw(self):
+        self._dirty = False
+        self.hover.ax = None
+        self.peak_stats = []
+        series = self._draw(self.figure, self._theme_colors())
+        self.canvas.draw()          # the hover background is captured here (draw_event)
+        if series:
+            self.hover.attach(self.figure.axes[0], series, self._theme_colors())
+        self.stats_label.setText("\n".join(self.peak_stats))
+        self.stats_label.setVisible(bool(self.peak_stats))
+        self._set_readout("")
+
+    def _draw(self, fig: Figure, colors: dict) -> list[dict] | None:
+        """Draws the current view on ``fig``. Returns the hover data (None = empty plot)."""
+        with mpl.rc_context(FONT):
+            return self._draw_inner(fig, colors)
+
+    def _draw_inner(self, fig: Figure, colors: dict) -> list[dict] | None:
+        view = self.current_view()
+        errors: list[str] = []
+        curves = build_curves(view, self.sets, self.selected_items(), errors)
+        fig.clear()
+        fig.set_facecolor(colors["fig"])
+        ax = fig.add_subplot(111)
+        ax.set_facecolor(colors["ax"])
+        for sp in ax.spines.values():
+            sp.set_color(colors["text"])
+            sp.set_linewidth(0.6)
+        ax.tick_params(colors=colors["text"], which="both", direction="in", top=True, right=True)
+        ax.grid(True, color=colors["grid"][:3], alpha=colors["grid"][3], lw=0.6)
+
+        if not curves:
+            if not self.sets:
+                msg = "No data loaded.\n\nAdd a result folder or .dat files on the left\n(or drop them here)."
+            elif view.group != "response" and not self.selected_items():
+                msg = "Tick one or more " + ("frequencies" if view.group == "series" else "files") + " on the left."
+            else:
+                msg = "The visible data has nothing for this plot."
+            if errors:
+                msg += "\n\n" + "\n".join(errors)
+            ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
+                    color=colors["text"], alpha=0.7, fontsize=10)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.grid(False)
+            fig.tight_layout()
+            return None
+
+        align = self.align_box.isChecked() and view.group == "series" and view.kind != "hysteresis"
+        if align:
+            for c in curves:
+                ok = np.flatnonzero(np.isfinite(c.y))
+                if ok.size:
+                    c.x = c.x - c.x[ok[0]]
+        hover: list[dict] = []
+        fmt = self._formatter(view)
+        is_resp = view.group == "response"
+        for c in curves:
+            kw = dict(color=c.color, label=c.label or None, linestyle=c.linestyle)
+            if is_resp:
+                if self.errors_box.isChecked() and c.err is not None and np.any(np.isfinite(c.err)):
+                    ax.errorbar(c.x, c.y, yerr=np.where(np.isfinite(c.err), c.err, 0.0), marker=c.marker, ms=5,
+                                lw=1.3, capsize=3, elinewidth=1.0, mfc=c.color, **kw)
+                else:
+                    ax.plot(c.x, c.y, marker=c.marker, ms=5, lw=1.3, mfc=c.color, **kw)
+            else:
+                ax.plot(c.x, c.y, lw=1.1, **kw)
+            hover.append({"x": c.x, "y": c.y, "err": c.err, "curve": c, "kind": "data", "fmt": fmt})
+            if self.peaks_box.isChecked() and view.group == "series" and view.kind != "hysteresis":
+                hover += self._peaks(ax, c, view, fmt)
+
+        if is_resp:
+            ax.axvline(1.0, color=colors["text"], ls=":", lw=0.8, alpha=0.6)   # resonance Ω = 1
+            if view.kind == "phase":
+                for y in (0, -90, -180):
+                    ax.axhline(y, color=colors["text"], ls="--", lw=0.6, alpha=0.5)
+        elif view.kind in ("cm_x", "cm_y", "amp_left_right", "crests_troughs", "tank"):
+            ax.axhline(0, color=colors["text"], ls="--", lw=0.6, alpha=0.4)
+        if view.kind == "hysteresis":
+            ax.set_aspect("equal", adjustable="datalim")
+
+        title = view.title
+        items = sorted({c.item for c in curves if c.item})
+        if view.group == "series" and len(items) == 1:
+            title += f"  —  {freq_label(items[0])}"
+        ax.set_title(title, color=colors["text"], fontsize=10.5, fontweight="bold")
+        ax.set_xlabel("Time from the start of the window (s)" if align else view.xlabel, color=colors["text"])
+        ax.set_ylabel(view.ylabel, color=colors["text"])
+        if self.legend_box.isChecked() and any(c.label for c in curves):
+            leg = ax.legend(fontsize=8.5, frameon=True, facecolor=colors["ax"], edgecolor=colors["text"],
+                            labelcolor=colors["text"], loc="best")
+            leg.get_frame().set_linewidth(0.5)
+        if errors:
+            self.message.emit("Some files could not be read: " + "; ".join(errors))
+        fig.tight_layout()
+        return hover
+
+    def _peaks(self, ax, c: Curve, view: View, fmt) -> list[dict]:
+        pk = find_peaks_auto(c.x, c.y)
+        if pk.i_max.size == 0 and pk.i_min.size == 0:
+            return []
+        ax.plot(c.x[pk.i_max], c.y[pk.i_max], "^", ms=6, color=c.color, mec="black", mew=0.5, ls="none")
+        ax.plot(c.x[pk.i_min], c.y[pk.i_min], "v", ms=6, color=c.color, mec="black", mew=0.5, ls="none")
+        st = pk.stats(c.y)
+        u = view.unit
+        name = c.label or view.y_short
+        per = (f" · period {st['period']:.3f} s ({1 / st['period']:.3f} Hz)"
+               if np.isfinite(st["period"]) and st["period"] > 0 else "")
+        sd = lambda v: f" (σ {v:.3f})" if np.isfinite(v) else ""  # noqa: E731
+        self.peak_stats.append(
+            f"{name}:  {st['n_max']} maxima, mean {st['mean_max']:+.3f}{u}{sd(st['std_max'])}  ·  "
+            f"{st['n_min']} minima, mean {st['mean_min']:+.3f}{u}{sd(st['std_min'])}  ·  "
+            f"semi-amplitude {st['semi_amplitude']:.3f}{u}{per}")
+        out = []
+        for kind, idx in (("max", pk.i_max), ("min", pk.i_min)):
+            out.append({"x": c.x[idx], "y": c.y[idx], "err": None, "curve": c, "kind": kind, "fmt": fmt})
+        return out
+
+    @staticmethod
+    def _formatter(view: View):
+        def fmt(s: dict, i: int) -> tuple[str, str]:
+            c: Curve = s["curve"]
+            x, y = s["x"][i], s["y"][i]
+            name = c.label or c.file.name
+            head = {"max": "maximum", "min": "minimum"}.get(s["kind"], "")
+            if view.group == "response":
+                xs = f"Ω = {x:.3f}"
+            elif view.kind == "hysteresis":
+                xs = f"tank = {x:+.3f} mm"
+            elif view.group == "series":
+                xs = f"t = {x:.3f} s"
+            else:
+                xs = f"x = {x:.6g}"
+            ys = f"{view.y_short} = {y:.6g}" if view.group == "other" else f"{view.y_short} = {y:.4g}{view.unit}"
+            if c.sub:
+                ys = f"{c.sub}: " + ys
+            err = s.get("err")
+            if err is not None and np.isfinite(err[i]):
+                ys += f" ± {err[i]:.3g}{view.unit}"
+            box = "\n".join(p for p in (name, head, xs, ys) if p)
+            line = "  ·  ".join(p for p in (name, head, xs, ys, c.file.name) if p)
+            return box, line
+        return fmt
+
+    def _set_readout(self, text: str):
+        self.readout.setText(text or "Move the mouse over the plot to read the values of the nearest point. "
+                                     "Zoom: magnifier tool (drag a box); Home: back to the full view.")
+
+    # ================================================================ export
+    def _save_figure(self):
+        start = str((self.last_dir or Path.home()) / (self.current_view().key + ".png"))
+        path, _ = QFileDialog.getSaveFileName(self, "Save figure", start,
+                                              "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)")
+        if not path:
+            return
+        fig = Figure(figsize=(7, 4.6), dpi=150)
+        stats, self.peak_stats = self.peak_stats, []   # the export must not touch the shown stats
+        self._draw(fig, LIGHT)
+        self.peak_stats = stats
+        # keep the current zoom
+        if self.figure.axes and fig.axes:
+            fig.axes[0].set_xlim(self.figure.axes[0].get_xlim())
+            fig.axes[0].set_ylim(self.figure.axes[0].get_ylim())
+        fig.savefig(path, facecolor="white")
+        self.message.emit(f"Figure saved: {path}")

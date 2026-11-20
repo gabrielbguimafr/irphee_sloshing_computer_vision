@@ -12,12 +12,45 @@ done for all columns at once:
   MATLAB ``min``/``max``.
 
 0-based coordinates: ``profile[c]`` is the (0-based) ROI row of column ``c``.
+
+Filters
+-------
+A filter turns the RGB image into one scalar channel; in each column the
+surface is the strongest change of that channel going DOWN (air -> liquid):
+
+* ``<channel>_drop`` — the liquid is lower in the channel (e.g. darker);
+* ``<channel>_rise`` — the liquid is higher in the channel;
+* ``M_zero_cross`` — zero crossing of the M channel (V12 special case).
+
+Channels (all scaled to roughly 0–1):
+
+=========  ==================================================================
+``V``      HSV value, max(R, G, B) — brightness (V12, amber water)
+``S``      HSV saturation (V12)
+``RG``     R − G (V12)
+``M``      R + B − 2G, magenta/green (V12)
+``L``      BT.709 luma 0.2126 R + 0.7152 G + 0.0722 B (brightness only)
+``R``      red channel (also ``G``, ``B``; e.g. ``B_drop`` for yellow dyes)
+``Lab_L``  CIE L* lightness
+``Lab_a``  CIE a* (red + / green −): red, pink or green dyes
+``Lab_b``  CIE b* (yellow + / blue −): yellow, amber or blue dyes
+``color``  projection on the line air colour -> liquid colour
+           (``[detection] air_rgb`` / ``liquid_rgb``): 0 = air, 1 = liquid.
+           Works with any dye; ``slosh calibrate`` prints both colours
+           measured on the rest frames.
+=========  ==================================================================
+
+The V12 names (``V_drop``, ``S_rise``, ``RG_rise``, ``M_rise``,
+``M_zero_cross``) keep their V12 thresholds; the others default to
+``±DEFAULT_THRESHOLD``. ``[detection] threshold`` overrides any of them.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 
 from .matlab_compat import (
@@ -28,41 +61,98 @@ from .matlab_compat import (
     round_half_away,
 )
 
-DEFAULT_THRESHOLDS = {
+DEFAULT_THRESHOLDS = {           # V12 values (gradient of the movmean'ed channel)
     "V_drop": -0.001,
     "S_rise": 0.005,
     "RG_rise": 0.01,
     "M_rise": 0.01,
     "M_zero_cross": 0.0,
 }
-MODES = tuple(DEFAULT_THRESHOLDS)
+DEFAULT_THRESHOLD = 0.002        # |threshold| of the other filters
+CHANNELS = {
+    "V": "HSV value (brightness)",
+    "S": "HSV saturation",
+    "RG": "R − G",
+    "M": "R + B − 2G (magenta − green)",
+    "L": "BT.709 luma (brightness)",
+    "R": "red channel",
+    "G": "green channel",
+    "B": "blue channel",
+    "Lab_L": "CIE L* lightness",
+    "Lab_a": "CIE a* (red + / green −)",
+    "Lab_b": "CIE b* (yellow + / blue −)",
+    "color": "projection air colour → liquid colour",
+}
+DIRECTIONS = ("drop", "rise")
+MODES = tuple(f"{c}_{d}" for c in CHANNELS for d in DIRECTIONS) + ("M_zero_cross",)
+_MODE_RX = re.compile(r"^(?P<ch>.+)_(?P<dir>drop|rise)$")
 
 
-def detection_channel(roi_rgb: np.ndarray, mode: str) -> np.ndarray:
+def parse_mode(mode: str) -> tuple[str, str]:
+    """``"Lab_b_rise"`` -> ``("Lab_b", "rise")``; ``"M_zero_cross"`` -> ``("M", "zero_cross")``."""
+    if mode == "M_zero_cross":
+        return "M", "zero_cross"
+    m = _MODE_RX.match(str(mode))
+    if not m or m["ch"] not in CHANNELS:
+        raise ValueError(f"invalid filter_mode: {mode!r}. Use <channel>_drop or <channel>_rise "
+                         f"with channel in {tuple(CHANNELS)}, or M_zero_cross")
+    return m["ch"], m["dir"]
+
+
+def describe_mode(mode: str) -> str:
+    ch, d = parse_mode(mode)
+    if d == "zero_cross":
+        return "zero crossing of R + B − 2G"
+    return f"{CHANNELS[ch]}, {'decreasing' if d == 'drop' else 'increasing'} into the liquid"
+
+
+def _rgb_f(roi_rgb):
+    return roi_rgb.astype(np.float32) / np.float32(255.0)
+
+
+def detection_channel(roi_rgb: np.ndarray, mode: str, liquid_rgb=None, air_rgb=None) -> np.ndarray:
     """Scalar channel used for detection. ``roi_rgb`` in RGB order, uint8 (H, W, 3)."""
-    if mode == "V_drop":  # HSV V = max(R,G,B)
+    ch, _ = parse_mode(mode)
+    if ch == "V":  # HSV V = max(R,G,B)
         return roi_rgb.max(axis=2).astype(float) / 255.0
-    if mode == "S_rise":  # HSV S = (max-min)/max
+    if ch == "S":  # HSV S = (max-min)/max
         mx = roi_rgb.max(axis=2).astype(float)
         mn = roi_rgb.min(axis=2).astype(float)
         return (mx - mn) / np.maximum(mx, 1.0)
-    r = roi_rgb[..., 0].astype(float)
-    g = roi_rgb[..., 1].astype(float)
-    if mode == "RG_rise":
-        return (r - g) / 255.0
-    if mode in ("M_rise", "M_zero_cross"):
-        b = roi_rgb[..., 2].astype(float)
+    if ch in ("R", "G", "B"):
+        return roi_rgb[..., "RGB".index(ch)].astype(float) / 255.0
+    if ch == "RG":
+        return (roi_rgb[..., 0].astype(float) - roi_rgb[..., 1]) / 255.0
+    if ch == "M":
+        r, g, b = (roi_rgb[..., j].astype(float) for j in range(3))
         return (r + b - 2.0 * g) / 255.0
-    raise ValueError(f"invalid filter_mode: {mode!r}. Use one of {MODES}")
+    if ch == "L":
+        return _rgb_f(roi_rgb) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    if ch.startswith("Lab_"):
+        lab = cv2.cvtColor(np.ascontiguousarray(_rgb_f(roi_rgb)), cv2.COLOR_RGB2Lab)
+        return lab[..., ("Lab_L", "Lab_a", "Lab_b").index(ch)] / np.float32(100.0)
+    if ch == "color":
+        if liquid_rgb is None or air_rgb is None:
+            raise ValueError("filter_mode color_* needs [detection] liquid_rgb and air_rgb")
+        air = np.asarray(air_rgb, np.float32)
+        d = np.asarray(liquid_rgb, np.float32) - air
+        n2 = float(d @ d)
+        if n2 < 1.0:
+            raise ValueError("[detection] liquid_rgb and air_rgb are (almost) the same colour")
+        return (roi_rgb.astype(np.float32) - air) @ (d / np.float32(n2))
+    raise AssertionError(ch)
 
 
 def _channel_int(roi_rgb: np.ndarray, mode: str) -> np.ndarray | None:
     """Same channel as ``detection_channel`` times 255, as integers (None if not integer)."""
-    if mode == "V_drop":
+    ch, _ = parse_mode(mode)
+    if ch == "V":
         return roi_rgb.max(axis=2).astype(np.int32)
-    if mode == "RG_rise":
+    if ch in ("R", "G", "B"):
+        return roi_rgb[..., "RGB".index(ch)].astype(np.int32)
+    if ch == "RG":
         return roi_rgb[..., 0].astype(np.int32) - roi_rgb[..., 1]
-    if mode == "M_rise":
+    if ch == "M":
         r = roi_rgb[..., 0].astype(np.int32)
         return r + roi_rgb[..., 2] - 2 * roi_rgb[..., 1].astype(np.int32)
     return None
@@ -75,9 +165,24 @@ class SurfaceParams:
     movmean_w: int = 9
     threshold: float | None = None
     min_water_length: int = 50  # M_zero_cross only
+    liquid_rgb: tuple[float, float, float] | None = None   # color_* only
+    air_rgb: tuple[float, float, float] | None = None
+
+    def __post_init__(self):
+        self.channel, self.direction = parse_mode(self.mode)
 
     def thr(self) -> float:
-        return DEFAULT_THRESHOLDS[self.mode] if self.threshold is None else self.threshold
+        if self.threshold is not None:
+            return self.threshold
+        if self.mode in DEFAULT_THRESHOLDS:
+            return DEFAULT_THRESHOLDS[self.mode]
+        return -DEFAULT_THRESHOLD if self.direction == "drop" else DEFAULT_THRESHOLD
+
+    @classmethod
+    def from_config(cls, cfg, search_window: int | None = None) -> "SurfaceParams":
+        return cls(mode=cfg.filter_mode,
+                   search_window=cfg.search_window if search_window is None else search_window,
+                   threshold=cfg.threshold, liquid_rgb=cfg.liquid_rgb, air_rgb=cfg.air_rgb)
 
 
 def detect_surface(
@@ -104,10 +209,16 @@ def detect_surface(
     cols = np.arange(col_l, col_r + 1)
     ref = prev_profile[cols]
     ref = np.where(np.isnan(ref), y_ref, ref)
-    # Search window (converted from 1-based: y1 >= 5 -> 4 in 0-based)
-    y1 = np.maximum(4, round_half_away(ref - p.search_window))
-    y2 = np.minimum(ymb - 1, round_half_away(ref + p.search_window))
+    # Search window (converted from 1-based: y1 >= 5 -> 4 in 0-based).
+    # A NaN reference (possible in the free-decay calibration) searches the
+    # whole band, because MATLAB max/min ignore NaN: max(5, NaN) = 5.
+    no_ref = np.isnan(ref)
+    refv = np.where(no_ref, 0.0, ref)
+    y1 = np.where(no_ref, 4, np.maximum(4, round_half_away(refv - p.search_window)))
+    y2 = np.where(no_ref, ymb - 1, np.minimum(ymb - 1, round_half_away(refv + p.search_window)))
     ok = y2 > y1
+    if not ok.any():          # every window empty (MATLAB skips every column)
+        return profile
 
     # Only the band of rows that some column searches (+ movmean margin).
     # MATLAB converts the channel on the whole ROI; the result is the same.
@@ -118,7 +229,7 @@ def detect_surface(
     y2 = y2 - r0
     band_rows = r1 - r0
 
-    if p.mode == "M_zero_cross":
+    if p.direction == "zero_cross":
         # TODO(parity): MATLAB applies movmean only inside each column's
         # window; here it is applied to the whole column (differs in the
         # 4 px at the window ends).
@@ -147,8 +258,8 @@ def detect_surface(
         S = cs[np.minimum(n, i + kf + 1)] - cs[np.maximum(0, i - kb)]
         den = 2.0 * p.movmean_w * 255.0
     else:
-        C = detection_channel(roi_rgb[r0:r1, col_l : col_r + 1], p.mode)
-        S = movmean_axis0(C, p.movmean_w)
+        C = detection_channel(roi_rgb[r0:r1, col_l : col_r + 1], p.mode, p.liquid_rgb, p.air_rgb)
+        S = movmean_axis0(np.asarray(C, float), p.movmean_w)
         den = 2.0
     num = np.zeros_like(S)
     num[1:-1] = S[2:] - S[:-2]
@@ -161,7 +272,7 @@ def detect_surface(
 
     thr = p.thr()
     ar = np.arange(num.shape[1])
-    if p.mode == "V_drop":
+    if p.direction == "drop":
         idx = np.argmin(num, axis=0)
         accept = num[idx, ar] / den < thr
     else:

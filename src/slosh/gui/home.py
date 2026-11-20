@@ -99,6 +99,7 @@ class _Filter(QSortFilterProxyModel):
 class HomePage(QWidget):
     folder_changed = Signal(object)     # current Path (or None)
     message = Signal(str)               # text for the status bar
+    show_in_results = Signal(object)    # Path of a .dat file or folder to plot
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -246,6 +247,7 @@ class HomePage(QWidget):
         self.table.activated.connect(lambda _i: self._activate_current())
 
         self.preview = PreviewPanel()
+        self.preview.results_requested.connect(self.show_in_results.emit)
         split = QSplitter(Qt.Horizontal)
         split.addWidget(self.table)
         split.addWidget(self.preview)

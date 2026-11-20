@@ -1,5 +1,6 @@
 """Command line.
 
+``slosh calibrate config.toml [--picks FILE] [--rest-only] [--export-matlab FOLDER]``
 ``slosh run  config.toml [--freq 0960 ...] [--max-frames N] [--show-frames]``
 ``slosh plot config.toml [--freq ...] [--data FOLDER] [--out FOLDER]``
 ``slosh gui  [folder]``
@@ -9,11 +10,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from .calibration import check_compatible, load_matlab_calibration
+from .calibration import load_for_config
 from .config import Config, load_config
 from .pipeline import run_batch
-from .video import READ_MODES
+from .video import DECODERS, READ_MODES
 
 
 def _report_legacy(cfg: Config) -> None:
@@ -24,6 +26,19 @@ def _report_legacy(cfg: Config) -> None:
     for item in cfg.legacy_keys:
         print(f"    {item}")
     print()
+
+
+def _overrides(cfg, a) -> None:
+    """--decoder / --filter (same checks as in the config file)."""
+    from .config import _filter_mode
+    if getattr(a, "decoder", None):
+        cfg.decoder = a.decoder
+    if getattr(a, "filter", None):
+        cfg.filter_mode = _filter_mode(a.filter)
+    if cfg.filter_mode.startswith("color_") and (cfg.liquid_rgb is None or cfg.air_rgb is None):
+        raise SystemExit("filter_mode color_* needs [detection] liquid_rgb and air_rgb in the config. "
+                         "`slosh calibrate <config> --filter V_drop` (or any other filter) prints the colours "
+                         "measured at rest.")
 
 
 def main(argv=None) -> int:
@@ -39,11 +54,30 @@ def main(argv=None) -> int:
     r.add_argument("--freq", nargs="*", help="process only these frequencies (e.g. 0960 0970)")
     r.add_argument("--max-frames", type=int, default=None, help="limit the frames per video (quick test)")
     r.add_argument("--read-mode", choices=READ_MODES, help="override [reading] mode")
+    r.add_argument("--decoder", choices=DECODERS, help="override [reading] decoder")
+    r.add_argument("--filter", help="override [detection] filter_mode (e.g. V_drop, Lab_b_rise, color_rise)")
     r.add_argument("--show-frames", action="store_true",
                    help="open a window showing the detection frame by frame (like MATLAB's MOSTRAR_FRAMES)")
     r.add_argument("--display-step", type=int, default=None,
                    help="in the display window, draw 1 out of N frames (all frames are still processed)")
     r.add_argument("--no-figures", action="store_true", help="do not save the .png figures")
+
+    c = sub.add_parser("calibrate", help="calibrate walls, dots and rest state (no MATLAB needed)")
+    c.add_argument("config")
+    c.add_argument("--decoder", choices=DECODERS, help="override [reading] decoder")
+    c.add_argument("--filter", help="override [detection] filter_mode")
+    c.add_argument("--picks", help="the 4 points from a file instead of clicking: a previous calibration.json "
+                                   "(its clicks are reused) or a JSON/TOML with left_wall, right_wall, "
+                                   "left_dot, right_dot = [x, y] (full frame, 0-based px)")
+    c.add_argument("--rest-only", action="store_true",
+                   help="keep the walls/dots/templates of the existing calibration file; redo only the rest "
+                        "state (e.g. another free-decay video)")
+    c.add_argument("--walls-from-mat", action="store_true",
+                   help="take the walls from the MATLAB offsets_paredes.mat of the config (comparison with MATLAB)")
+    c.add_argument("--out", help="calibration file to write (default: [paths] calibration, "
+                                 "i.e. <output_data>/calibration.json)")
+    c.add_argument("--export-matlab", metavar="FOLDER",
+                   help="also write calibracao_decaimento.mat + offsets_paredes.mat (MATLAB names) in FOLDER")
 
     pl = sub.add_parser("plot", help="redraw the figures from the saved .dat files (no video)")
     pl.add_argument("config")
@@ -59,6 +93,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "plot":
         return _cmd_plot(a)
+    if a.cmd == "calibrate":
+        return _cmd_calibrate(a)
     if a.cmd == "gui":
         try:
             from .gui.app import main as gui_main
@@ -71,27 +107,92 @@ def main(argv=None) -> int:
         _report_legacy(cfg)
         if a.read_mode:
             cfg.read_mode = a.read_mode
+        _overrides(cfg, a)
         if a.show_frames:
             cfg.show_frames = True
         if a.display_step:
             cfg.display_step = max(1, a.display_step)
         if a.no_figures:
             cfg.save_figures = False
-        cal = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
-        r0 = cfg.roi_dots
-        check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.dot_enhance)
-        print(f"Calibration: y_ref={cal.y_ref + 1:.0f} px (1-based) | centre={cal.rest_center_x + 1:.1f} px | "
-              f"px_to_mm={cal.px_to_mm:.6f}")
+        try:
+            cal = load_for_config(cfg)
+        except (FileNotFoundError, ValueError) as e:
+            print(e)
+            return 1
+        print(f"Calibration ({Path(cal.source.split(' + ')[0]).name}): y_ref={cal.y_ref + 1:.0f} px (1-based) | "
+              f"centre={cal.rest_center_x + 1:.1f} px | px_to_mm={cal.px_to_mm:.6f}")
         viewer = None
         if cfg.show_frames:
             from .viewer import FrameViewer  # Matplotlib is only imported when the window is used
-            viewer = FrameViewer(cfg.filter_mode, step=cfg.display_step)
+            viewer = FrameViewer(cfg.filter_mode, step=cfg.display_step, liquid_rgb=cfg.liquid_rgb)
         try:
             run_batch(cfg, cal, freqs=a.freq, max_frames=a.max_frames, viewer=viewer)
         finally:
             if viewer is not None:
                 viewer.close()
         print(f"\n=== Processing complete. Data in: {cfg.output_data}")
+    return 0
+
+
+def _cmd_calibrate(a) -> int:
+    """``slosh calibrate``: calibrar_paredes.m + calibrar_por_decaimento.m in Python."""
+    from . import calibrate as C
+    from .calibration import export_matlab, load_matlab_calibration
+
+    cfg = load_config(a.config)
+    _report_legacy(cfg)
+    _overrides(cfg, a)
+    out = Path(a.out) if a.out else cfg.calibration
+    try:
+        if a.rest_only:
+            if not out.is_file():
+                print(f"--rest-only needs an existing calibration: {out} not found")
+                return 1
+            walls = C.walls_from_file(out)
+            result = C.run_calibration(cfg, walls=walls)
+        elif a.walls_from_mat:
+            if not (cfg.wall_offsets and cfg.wall_offsets.is_file()):
+                print("--walls-from-mat: [paths] wall_offsets is not set or the file does not exist")
+                return 1
+            result = C.run_calibration(cfg, walls=C.walls_from_matlab(cfg.wall_offsets, cfg))
+        else:
+            if a.picks:
+                picks = C.load_picks(a.picks)
+                print(f"Points read from {a.picks}")
+            else:
+                from .calibration_picker import pick_points
+                video, k = cfg.wall_video(), cfg.calib.wall_frame
+                print(f"Click the 4 points on {video.name}, frame {k} (window opening)…")
+                pts = pick_points(C.read_frame(video, k), cfg.roi, cfg.roi_dots, f"{video.name} — frame {k}")
+                if pts is None:
+                    print("Cancelled: nothing was saved.")
+                    return 1
+                picks = C.WallPicks.from_clicks(pts)
+            result = C.run_calibration(cfg, picks=picks)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"Calibration failed: {e}")
+        return 1
+
+    path = result.save(out)
+    image = result.save_check_image(out.with_name(out.stem + "_check.png"))
+    cal = result.calibration()
+    print(f"\n=== Calibration saved: {path}\n    check image: {image}")
+    print(f"    y_ref = {cal.y_ref:.0f} (MATLAB {cal.y_ref + 1:.0f}) | centre = {cal.rest_center_x:.2f} px | "
+          f"walls L = {cal.offset_l:+d}, R = {cal.offset_r:+d} px | px_to_mm = {cal.px_to_mm:.6f}")
+
+    # side by side with the MATLAB calibration, when the config still points to one
+    if cfg.decay_calibration and cfg.wall_offsets and cfg.decay_calibration.is_file() and cfg.wall_offsets.is_file():
+        m = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
+        print("\n    compared with the MATLAB calibration of the config:")
+        rows = [("y_ref (row)", cal.y_ref, m.y_ref), ("tank centre x", cal.rest_center_x, m.rest_center_x),
+                ("left wall offset", cal.offset_l, m.offset_l), ("right wall offset", cal.offset_r, m.offset_r),
+                ("left dot x", cal.rest[0], m.rest[0]), ("right dot x", cal.rest[2], m.rest[2]),
+                ("px_to_mm", cal.px_to_mm, m.px_to_mm)]
+        for name, v, w in rows:
+            print(f"      {name:18s} slosh {v:12.4f}   MATLAB {w:12.4f}   diff {v - w:+.4f}")
+    if a.export_matlab:
+        p1, p2 = export_matlab(cal, Path(a.export_matlab), result.walls.to_dict())
+        print(f"\n    MATLAB files written: {p1}\n                          {p2}")
     return 0
 
 

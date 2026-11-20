@@ -58,8 +58,7 @@ def app():
 def page(app, tmp_path, monkeypatch):
     path = str(tmp_path / "cfg.ini")
     monkeypatch.setattr("slosh.gui.processing._settings", lambda: QSettings(path, QSettings.IniFormat))
-    monkeypatch.setattr("slosh.gui.worker.load_matlab_calibration", lambda *a: _FakeCal())
-    monkeypatch.setattr("slosh.gui.worker.check_compatible", lambda *a: None)
+    monkeypatch.setattr("slosh.gui.worker.load_for_config", lambda *a, **k: _FakeCal())
     monkeypatch.setattr("slosh.gui.worker.analyze_video", _fake_analyze)
     monkeypatch.setattr("slosh.gui.worker.FRAME_INTERVAL_S", 0.0)
 

@@ -25,7 +25,14 @@ import numpy as np
 
 # Liquid colour per detection mode (R, G, B), as in BLOCK 0 of V12.
 LIQUID_COLOR = {"V_drop": (255, 180, 0)}   # amber
-DEFAULT_COLOR = (200, 50, 200)             # purple (S_rise, RG_rise, M_rise, M_zero_cross)
+DEFAULT_COLOR = (200, 50, 200)             # purple (the other filters)
+
+
+def liquid_color(filter_mode: str, liquid_rgb=None) -> tuple[int, int, int]:
+    """Colour of the liquid layer drawn on the frames (the real colour for color_*)."""
+    if liquid_rgb is not None and str(filter_mode).startswith("color_"):
+        return tuple(int(v) for v in liquid_rgb)
+    return LIQUID_COLOR.get(filter_mode, DEFAULT_COLOR)
 
 WALL_BLUE = (80 / 255, 180 / 255, 1.0)
 CYAN = (0.0, 220 / 255, 220 / 255)
@@ -57,11 +64,11 @@ def liquid_overlay(roi_rgb: np.ndarray, profile: np.ndarray, y_max: int, color, 
 class FrameViewer:
     """Window that follows the detection frame by frame."""
 
-    def __init__(self, filter_mode: str = "V_drop", step: int = 1, alpha: float = 0.55):
+    def __init__(self, filter_mode: str = "V_drop", step: int = 1, alpha: float = 0.55, liquid_rgb=None):
         import matplotlib.pyplot as plt  # late import: the rest of the package needs no GUI
 
         self.plt = plt
-        self.color = LIQUID_COLOR.get(filter_mode, DEFAULT_COLOR)
+        self.color = liquid_color(filter_mode, liquid_rgb)
         self.mode = filter_mode
         self.step = max(1, int(step))
         self.alpha = alpha
