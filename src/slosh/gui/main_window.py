@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
                 return
             self.processing.stop_and_wait()
         self.processing.save_layout()
+        self.processing.shutdown()                    # deletes the temporary replay cache
         super().closeEvent(ev)
 
     def _about(self):

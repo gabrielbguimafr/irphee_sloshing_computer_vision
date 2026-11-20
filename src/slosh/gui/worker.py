@@ -63,12 +63,13 @@ class FrameSink:
         self.alpha = alpha
         self.enabled = True      # set by the UI (Frame animation tick box)
         self.busy = False        # True while the UI has not drawn the last frame
+        self.recorder = None     # replay.Recording of the current video (every frame), or None
         self._last_sent = 0.0
         self._last_kw = None
 
     @property
     def active(self) -> bool:
-        return self.enabled
+        return self.enabled or self.recorder is not None
 
     def new_video(self):
         self._last_kw = None
@@ -77,24 +78,38 @@ class FrameSink:
     def show(self, **kw):
         self._last_kw = kw
         now = time.perf_counter()
-        if self.busy or now - self._last_sent < FRAME_INTERVAL_S:
+        send = self.enabled and not self.busy and now - self._last_sent >= FRAME_INTERVAL_S
+        if not send and self.recorder is None:
             return
-        self._send(kw, now)
+        f = self._payload(kw)
+        if self.recorder is not None:      # every frame goes to the replay cache
+            if not self.recorder.count:
+                self.recorder.fps = float(kw["fps"])
+            self.recorder.add(f)
+            f["rec_index"] = self.recorder.count - 1
+        if send:
+            self._last_sent = now
+            self.busy = True
+            self._emit(f)
 
     def flush(self):
         """Sends the latest frame even if it was dropped (used when pausing)."""
         if self.enabled and self._last_kw is not None:
-            self._send(self._last_kw, time.perf_counter())
+            f = self._payload(self._last_kw)
+            if self.recorder is not None and self.recorder.count:
+                f["rec_index"] = self.recorder.count - 1
+            self._last_sent = time.perf_counter()
+            self.busy = True
+            self._emit(f)
 
-    def _send(self, kw, now):
-        self._last_sent = now
-        self.busy = True
+    def _payload(self, kw) -> dict:
         roi = kw["roi_rgb"]
         # Only a reduced copy of the ROI is made here (the liquid layer is drawn
         # by the UI with QPainter): the worker spends < 1 ms per shown frame.
         step = 2 if roi.shape[1] > DISPLAY_MAX_WIDTH else 1
         cm_x_mm, cm_y_mm = kw["cm_mm"]
-        self._emit({
+        return {
+            "k": kw["k"],
             "image": np.ascontiguousarray(roi[::step, ::step]),
             "scale": 1.0 / step,                       # image px per ROI px
             "liquid_color": self.color, "liquid_alpha": self.alpha,
@@ -107,7 +122,7 @@ class FrameSink:
             "caption": (f"{kw['freq']}  |  frame {kw['k']}  |  t = {kw['k'] / kw['fps']:.2f} s  |  "
                         f"y_ref = {kw['y_ref'] + 1:.0f}  |  L = {kw['col_l'] + 1}  R = {kw['col_r'] + 1}  |  "
                         f"{self.mode}  |  CM x = {cm_x_mm:+.2f} mm  y = {cm_y_mm:+.2f} mm"),
-        })
+        }
 
 
 class ProcessingWorker(QThread):
@@ -116,16 +131,18 @@ class ProcessingWorker(QThread):
     progress = Signal(dict)              # see _on_frame
     frame = Signal(dict)                 # see FrameSink._send
     job_finished = Signal(int, str, str)  # index, state, message
+    recording = Signal(object)           # replay.Recording of the video that starts
     setup_failed = Signal(str)
 
     def __init__(self, cfg: Config, queue: JobQueue, max_frames: int | None = None,
-                 animation: bool = True, parent=None):
+                 animation: bool = True, cache=None, parent=None):
         super().__init__(parent)
         self.cfg = cfg
         self.queue = queue
         self.max_frames = max_frames or None
         self.sink = FrameSink(self.frame.emit, cfg.filter_mode, liquid_rgb=cfg.liquid_rgb)
         self.sink.enabled = animation
+        self.cache = cache            # replay.SessionCache: every frame is recorded (None = off)
         # flags written by the UI thread, read once per frame
         self.stop_requested = False
         self.paused = False
@@ -162,6 +179,7 @@ class ProcessingWorker(QThread):
             job = self.queue.jobs[i]
             self._start_job(job.freq, f1_hz)
             self.job_started.emit(i)
+            self._start_recording(job)
             try:
                 r = analyze_video(cfg, cal, job.run, anchor, max_frames=self.max_frames,
                                   log=self.log.emit, viewer=self.sink, progress=self._on_frame)
@@ -197,8 +215,27 @@ class ProcessingWorker(QThread):
             ])
             self.queue.finish(i, "done", msg)
             self.job_finished.emit(i, "done", msg)
+        if self.sink.recorder is not None:
+            self.sink.recorder.finished = True
+            self.sink.recorder = None
         if self.stop_requested:
             self.stop_reason = "stopped"
+
+    def _start_recording(self, job):
+        rec = self.sink.recorder
+        if rec is not None:
+            rec.finished = True
+        self.sink.recorder = None
+        if self.cache is None:
+            return
+        try:
+            rec = self.cache.new_recording(f"{self.cfg.name} · {job.freq}")
+            self.cache.enforce_limit(keep=rec)
+        except OSError as e:          # no space / no temp folder: process anyway, no replay
+            self.log.emit(f"  (replay cache unavailable: {e})")
+            return
+        self.sink.recorder = rec
+        self.recording.emit(rec)
 
     def _figures(self, r, f1_hz):
         from .. import plots  # Matplotlib only when figures are saved

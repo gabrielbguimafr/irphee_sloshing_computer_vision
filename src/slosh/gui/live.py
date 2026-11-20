@@ -29,11 +29,13 @@ class FrameView(QWidget):
     (same elements as V12's MOSTRAR_FRAMES, see ``slosh.viewer``)."""
 
     double_clicked = Signal()
+    step_requested = Signal(int)     # ← / → (×10 with Shift): replay one frame back / forward
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(240, 160)
+        self.setFocusPolicy(Qt.ClickFocus)
         self._img: QImage | None = None
         self._f: dict | None = None
         self.placeholder = "The animation appears here while a video is processed."
@@ -54,6 +56,12 @@ class FrameView(QWidget):
 
     def has_frame(self) -> bool:
         return self._img is not None
+
+    def keyPressEvent(self, ev):  # noqa: N802 (Qt API)
+        step = {Qt.Key_Left: -1, Qt.Key_Right: 1}.get(ev.key())
+        if step is None:
+            return super().keyPressEvent(ev)
+        self.step_requested.emit(step * (10 if ev.modifiers() & Qt.ShiftModifier else 1))
 
     def mouseDoubleClickEvent(self, ev):  # noqa: N802 (Qt API)
         self.double_clicked.emit()
