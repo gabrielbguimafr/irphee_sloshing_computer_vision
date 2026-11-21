@@ -130,8 +130,9 @@ class FrameView(QWidget):
         vline(f["rest_center"], MAGENTA, Qt.DotLine, 1)
         vline(f["mid"], GREEN, Qt.DashLine, 1.5)
 
-        p.setPen(QPen(ORANGE, 2, Qt.DashLine))
-        p.drawLine(QPointF(target.left(), Y(f["y_ref"])), QPointF(target.right(), Y(f["y_ref"])))
+        if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
+            p.setPen(QPen(ORANGE, 2, Qt.DashLine))
+            p.drawLine(QPointF(target.left(), Y(f["y_ref"])), QPointF(target.right(), Y(f["y_ref"])))
 
         # surface profile (red), broken where it is NaN
         path = QPainterPath()

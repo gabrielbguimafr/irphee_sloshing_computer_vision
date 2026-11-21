@@ -1,0 +1,1372 @@
+"""Configuration page: edit the .toml of a test series without a text editor.
+
+Left: the settings, grouped like the file (videos and output folder, tank,
+regions, detection, reading, output, calibration, runs). Right: a frame of one
+of the videos with the two ROIs drawn on it; the ROIs can also be drawn on
+the frame with the mouse.
+
+The file is edited with :class:`slosh.gui.config_doc.ConfigDoc`: comments
+and layout of the file are kept, and nothing is written unless the
+configuration loads without errors.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPalette, QPen
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..pipeline import omega_nondim
+from ..surface import CHANNELS, describe_mode, parse_mode
+from ..video import DECODERS, READ_MODES, decoder_info
+from .config_doc import ConfigDoc, rel_path
+from .info import with_info
+from .live import FrameView
+from .processing import (
+    REPO_CONFIGS,
+    _remember_config,
+    config_candidates,
+    output_override,
+    set_output_override,
+)
+
+REPO_RESULTS = REPO_CONFIGS.parent / "results"
+ROI_COLORS = {"roi": QColor(255, 140, 0), "roi_dots": QColor(230, 60, 230)}
+ROI_NAMES = {"roi": "surface ROI", "roi_dots": "dots ROI"}
+FREQ_RX = re.compile(r"(?<!\d)(\d{4})(d?)(?!\d)")
+
+
+# =========================================================================
+# frame preview with the ROIs
+# =========================================================================
+class RoiPreview(QWidget):
+    """A video frame with the ROIs drawn on it; draws a new ROI with the mouse."""
+
+    roi_drawn = Signal(str, tuple)       # "roi" | "roi_dots", (y_min, y_max, x_min, x_max) 1-based
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(200, 150)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMouseTracking(True)
+        self._img: QImage | None = None
+        self.text = "Choose a video to see a frame with the ROIs."
+        self.rois: dict[str, tuple[int, int, int, int]] = {}   # 1-based inclusive
+        self.extra: list[tuple[int, int, int, int]] = []        # e.g. roi_x_freq of the selected run
+        self.draw_mode: str | None = None
+        self._drag: tuple[QPointF, QPointF] | None = None
+
+    def set_image(self, rgb: np.ndarray | None, text: str = ""):
+        if rgb is None:
+            self._img = None
+        else:
+            h, w = rgb.shape[:2]
+            self._img = QImage(np.ascontiguousarray(rgb).data, w, h, 3 * w, QImage.Format_RGB888).copy()
+        self.text = text
+        self.update()
+
+    def image_size(self) -> tuple[int, int] | None:
+        return (self._img.width(), self._img.height()) if self._img is not None else None
+
+    def _target(self) -> QRectF:
+        W, H = self._img.width(), self._img.height()
+        s = min(self.width() / W, self.height() / H)
+        return QRectF((self.width() - W * s) / 2, (self.height() - H * s) / 2, W * s, H * s)
+
+    def _to_image(self, p: QPointF) -> tuple[float, float]:
+        t = self._target()
+        s = t.width() / self._img.width()
+        return ((p.x() - t.left()) / s, (p.y() - t.top()) / s)
+
+    def paintEvent(self, _ev):  # noqa: N802 (Qt API)
+        p = QPainter(self)
+        pal = self.palette()
+        p.fillRect(self.rect(), pal.color(QPalette.Base))
+        if self._img is None:
+            p.setPen(pal.color(QPalette.PlaceholderText))
+            p.drawText(self.rect().adjusted(12, 12, -12, -12), Qt.AlignCenter | Qt.TextWordWrap, self.text)
+            return
+        t = self._target()
+        p.drawImage(t, self._img)
+        s = t.width() / self._img.width()
+
+        def rect(y0, y1, x0, x1):     # 1-based inclusive -> widget
+            return QRectF(t.left() + (x0 - 1) * s, t.top() + (y0 - 1) * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s)
+
+        for y0, y1, x0, x1 in self.extra:
+            p.setPen(QPen(ROI_COLORS["roi"], 1.5, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(rect(y0, y1, x0, x1))
+        for key, r in self.rois.items():
+            c = QColor(ROI_COLORS[key])
+            p.setPen(QPen(c, 2))
+            c.setAlpha(28)
+            p.setBrush(c)
+            p.drawRect(rect(*r))
+            p.setPen(ROI_COLORS[key])
+            p.drawText(rect(*r).topLeft() + QPointF(4, -4), ROI_NAMES[key])
+        if self._drag is not None:
+            a, b = self._drag
+            p.setPen(QPen(ROI_COLORS[self.draw_mode], 2, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(a, b).normalized())
+        if self.text:
+            p.setPen(Qt.white)
+            p.fillRect(QRectF(0, 0, self.width(), 22), QColor(0, 0, 0, 130))
+            p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignVCenter, self.text)
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if self.draw_mode and self._img is not None and ev.button() == Qt.LeftButton:
+            pos = ev.position()
+            self._drag = (pos, pos)
+            self.update()
+
+    def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._drag is not None:
+            self._drag = (self._drag[0], ev.position())
+            self.update()
+
+    def mouseReleaseEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._drag is None:
+            return
+        a, b = self._drag
+        self._drag = None
+        (xa, ya), (xb, yb) = self._to_image(a), self._to_image(b)
+        W, H = self._img.width(), self._img.height()
+        x0, x1 = sorted((min(max(xa, 0), W), min(max(xb, 0), W)))
+        y0, y1 = sorted((min(max(ya, 0), H), min(max(yb, 0), H)))
+        if x1 - x0 >= 5 and y1 - y0 >= 5:                    # 1-based inclusive pixels
+            self.roi_drawn.emit(self.draw_mode, (int(y0) + 1, int(np.ceil(y1)), int(x0) + 1, int(np.ceil(x1))))
+        self.update()
+
+
+class _FrameJob(QRunnable):
+    class Signals(QObject):
+        done = Signal(int, object, str)
+
+    def __init__(self, token, video, k, decoder):
+        super().__init__()
+        self.token, self.video, self.k, self.decoder = token, video, k, decoder
+        self.signals = self.Signals()
+
+    def run(self):
+        try:
+            from ..video import VideoSource
+            with VideoSource(Path(self.video), self.decoder) as vs:
+                got = next(vs.frames(self.k, self.k), None)
+                if got is None:
+                    raise ValueError(f"frame {self.k} does not exist (the video has {vs.n_frames})")
+                img, err = (got[1][..., ::-1].copy(), vs.fps), ""
+        except Exception as e:  # noqa: BLE001 — shown in the preview
+            img, err = None, f"{type(e).__name__}: {e}"
+        try:
+            self.signals.done.emit(self.token, img, err)
+        except RuntimeError:          # the page was closed while the frame was being read
+            pass
+
+
+# =========================================================================
+# the page
+# =========================================================================
+class ConfigurationPage(QWidget):
+    message = Signal(str)
+    config_saved = Signal(object)          # Path of the file written
+    config_opened = Signal(object)         # Path (to keep Processing on the same file)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.folder: Path | None = None
+        self.doc: ConfigDoc | None = None
+        self.dirty = False
+        self._filling = False
+        self._token = 0
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(1)
+        self._jobs: dict[int, _FrameJob] = {}
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 8)
+        lay.setSpacing(8)
+        lay.addLayout(self._build_file_bar())
+        self.banner = QLabel()
+        self.banner.setObjectName("mutedText")
+        self.banner.setWordWrap(True)
+        self.banner.hide()
+        lay.addWidget(self.banner)
+
+        split = QSplitter(Qt.Horizontal)
+        form = QWidget()
+        self.form_layout = QVBoxLayout(form)
+        self.form_layout.setContentsMargins(0, 0, 8, 0)
+        self.form_layout.setSpacing(10)
+        for g in (self._build_paths(), self._build_tank_rois(), self._build_detection(),
+                  self._build_reading_output(), self._build_calibration(), self._build_runs()):
+            self.form_layout.addWidget(g)
+        self.form_layout.addStretch(1)
+        # the form follows the width of the panel (combos and texts shrink / wrap)
+        for box in form.findChildren(QComboBox):
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(8)
+        for lab in form.findChildren(QLabel):
+            if len(lab.text()) > 30 or lab is self.filter_label:
+                lab.setWordWrap(True)
+        scroll = QScrollArea()
+        scroll.setWidget(form)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        split.addWidget(scroll)
+        split.addWidget(self._build_preview())
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([700, 520])
+        lay.addWidget(split, 1)
+
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self._set_enabled(False)
+        self._fill_file_box()
+
+    # ================================================================ building
+    def _build_file_bar(self):
+        title = QLabel("Configuration")
+        title.setObjectName("section")
+        self.file_box = QComboBox()
+        self.file_box.setMinimumWidth(300)
+        self.file_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.file_box.activated.connect(lambda i: self.open(self.file_box.itemData(i)))
+        self.new_button = QPushButton("New…")
+        self.new_button.setToolTip("Start a new configuration from a template")
+        self.new_button.clicked.connect(self.new)
+        self.open_button = QPushButton("Open…")
+        self.open_button.clicked.connect(self._browse)
+        self.reload_button = QPushButton("Revert")
+        self.reload_button.setToolTip("Discard the changes and read the file again")
+        self.reload_button.clicked.connect(lambda: self.doc and self.doc.path and self.open(self.doc.path, force=True))
+        self.save_as_button = QPushButton("Save as…")
+        self.save_as_button.clicked.connect(self.save_as)
+        self.save_button = QPushButton("Save")
+        self.save_button.setObjectName("primary")
+        self.save_button.setShortcut("Ctrl+S")
+        self.save_button.setToolTip("Check and save the file (Ctrl+S); Processing then uses it")
+        self.save_button.clicked.connect(self.save)
+        bar = QHBoxLayout()
+        bar.addWidget(title)
+        bar.addWidget(self.file_box, 1)
+        for b in (self.new_button, self.open_button, self.reload_button, self.save_as_button, self.save_button):
+            bar.addWidget(b)
+        return bar
+
+    def _group(self, title: str) -> tuple[QGroupBox, QFormLayout]:
+        g = QGroupBox(title)
+        f = QFormLayout(g)
+        f.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        f.setLabelAlignment(Qt.AlignRight)
+        return g, f
+
+    def _watch(self, *widgets):
+        for w in widgets:
+            for sig in ("textChanged", "valueChanged", "toggled", "currentIndexChanged"):
+                if hasattr(w, sig):
+                    getattr(w, sig).connect(self._changed)
+                    break
+
+    @staticmethod
+    def _spin(lo, hi, step=1, decimals=None, suffix=""):
+        if decimals is None:
+            s = QSpinBox()
+        else:
+            s = QDoubleSpinBox()
+            s.setDecimals(decimals)
+        s.setRange(lo, hi)
+        s.setSingleStep(step)
+        if suffix:
+            s.setSuffix(suffix)
+        s.setKeyboardTracking(False)
+        return s
+
+    def _path_row(self, edit: QLineEdit, folder: bool, tip: str) -> QWidget:
+        b = QToolButton()
+        b.setText("…")
+        b.setToolTip(tip)
+        b.clicked.connect(lambda: self._browse_path(edit, folder))
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(edit, 1)
+        h.addWidget(b)
+        return w
+
+    def _build_paths(self):
+        g, f = self._group("Videos and results")
+        self.name_edit = QLineEdit()
+        self.name_edit.setToolTip("Name of the test series (used for the results folder and the figure titles)")
+        f.addRow("Name", self.name_edit)
+
+        self.video_edit = QLineEdit()
+        self.video_edit.setPlaceholderText("../videos/064_4000_{freq}.mp4")
+        self.video_edit.setToolTip("Video file of each run; {freq} is replaced by the frequency code (0900, 0905…)")
+        pick = QPushButton("Pick a video…")
+        pick.setToolTip("Choose one of the videos: its frequency code becomes {freq}")
+        pick.clicked.connect(self._pick_video)
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.video_edit, 1)
+        h.addWidget(pick)
+        f.addRow("Videos", row)
+
+        # ---- where the results go
+        self.data_edit = QLineEdit()
+        self.figures_edit = QLineEdit()
+        self.results_box = QWidget()
+        rv = QVBoxLayout(self.results_box)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.setSpacing(4)
+        rb = QHBoxLayout()
+        choose = QPushButton("Choose folder…")
+        choose.setToolTip("data/ and figures/ are created inside the folder you choose")
+        choose.clicked.connect(self._choose_results_folder)
+        default = QPushButton("slosh results/")
+        default.setToolTip(f"{REPO_RESULTS}/<name>/data and …/figures")
+        default.clicked.connect(self._default_results_folder)
+        self.open_results_button = QPushButton("Open")
+        self.open_results_button.setToolTip("Open the data folder")
+        self.open_results_button.clicked.connect(self._open_results)
+        for b in (choose, default, self.open_results_button):
+            rb.addWidget(b)
+        rb.addStretch(1)
+        rv.addLayout(rb)
+        f.addRow("Results", self.results_box)
+        f.addRow("  data", self._path_row(self.data_edit, True, "Folder of the .dat files and calibration.json"))
+        f.addRow("  figures", self._path_row(self.figures_edit, True, "Folder of the .png figures"))
+        self.override_note = QLabel()
+        self.override_note.setWordWrap(True)
+        self.override_note.setObjectName("mutedText")
+        self.override_note.setTextFormat(Qt.RichText)
+        self.override_note.linkActivated.connect(self._clear_override)
+        f.addRow("", self.override_note)
+
+        self.calib_edit = QLineEdit()
+        self.calib_edit.setPlaceholderText("default: <data>/calibration.json")
+        f.addRow("Calibration file", self._path_row(self.calib_edit, False, "calibration.json written by "
+                                                                             "`slosh calibrate` (optional)"))
+        self._watch(self.name_edit, self.video_edit, self.data_edit, self.figures_edit, self.calib_edit)
+        self.video_edit.textChanged.connect(self._videos_changed)
+        return g
+
+    def _build_tank_rois(self):
+        g = QGroupBox("Tank and regions (pixels, 1-based, inclusive)")
+        grid = QGridLayout(g)
+        self.width_spin = self._spin(1, 100000, 1, 1, " mm")
+        self.depth_spin = self._spin(0, 100000, 1, 1, " mm")
+        grid.addWidget(QLabel("Tank width"), 0, 0, Qt.AlignRight)
+        grid.addWidget(self.width_spin, 0, 1)
+        grid.addWidget(QLabel("Water depth"), 0, 2, Qt.AlignRight)
+        grid.addWidget(self.depth_spin, 0, 3)
+        self._watch(self.width_spin, self.depth_spin)
+        self.roi_spins: dict[str, dict[str, QSpinBox]] = {}
+        row = 1
+        for key, label in (("roi", "Surface ROI"), ("roi_dots", "Dots ROI")):
+            lab = QLabel(f"<b>{label}</b>")
+            lab.setStyleSheet(f"color: {ROI_COLORS[key].name()};")
+            grid.addWidget(lab, row, 0, 1, 4)
+            spins = {}
+            for j, k in enumerate(("y_min", "y_max", "x_min", "x_max")):
+                s = self._spin(1, 20000)
+                s.valueChanged.connect(self._rois_to_preview)
+                self._watch(s)
+                spins[k] = s
+                r, c = row + 1 + j // 2, 2 * (j % 2)        # y_min y_max / x_min x_max
+                grid.addWidget(QLabel(k), r, c, Qt.AlignRight)
+                grid.addWidget(s, r, c + 1)
+            self.roi_spins[key] = spins
+            row += 3
+        tip = QLabel("Tip: draw the ROIs on the frame →")
+        tip.setObjectName("mutedText")
+        grid.addWidget(tip, row, 0, 1, 4)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        return g
+
+    def _build_detection(self):
+        g, f = self._group("Surface detection")
+        self.channel_box = QComboBox()
+        for ch, desc in CHANNELS.items():
+            self.channel_box.addItem(f"{ch} — {desc}", ch)
+        self.channel_box.addItem("M zero crossing (V12)", "M_zero_cross")
+        self.direction_box = QComboBox()
+        self.direction_box.addItem("decreases into the liquid (_drop)", "drop")
+        self.direction_box.addItem("increases into the liquid (_rise)", "rise")
+        f.addRow("Filter", with_info(self.channel_box, "filter", "Surface filters",
+                                     lambda: self.channel_box.currentData()))
+        f.addRow("", with_info(self.direction_box, "direction", "Direction: _drop or _rise"))
+        self.filter_label = QLabel()
+        self.filter_label.setObjectName("mutedText")
+        f.addRow("", self.filter_label)
+
+        self.threshold_check = QCheckBox("custom")
+        self.threshold_spin = self._spin(-1.0, 1.0, 0.0005, 4)
+        self.threshold_check.toggled.connect(self.threshold_spin.setEnabled)
+        tr = QWidget()
+        h = QHBoxLayout(tr)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.threshold_check)
+        h.addWidget(self.threshold_spin, 1)
+        f.addRow("Threshold", with_info(tr, "threshold", "Threshold"))
+
+        self.color_row = QWidget()
+        cr = QGridLayout(self.color_row)
+        cr.setContentsMargins(0, 0, 0, 0)
+        self.liquid_spins = [self._spin(0, 255) for _ in range(3)]
+        self.air_spins = [self._spin(0, 255) for _ in range(3)]
+        cr.addWidget(QLabel("liquid RGB"), 0, 0)
+        cr.addWidget(QLabel("air RGB"), 1, 0)
+        for j, sp in enumerate(self.liquid_spins):
+            cr.addWidget(sp, 0, 1 + j)
+        for j, sp in enumerate(self.air_spins):
+            cr.addWidget(sp, 1, 1 + j)
+        self.colors_from_cal = QPushButton("From calibration")
+        self.colors_from_cal.setToolTip("Colours measured at rest by `slosh calibrate` (calibration.json)")
+        self.colors_from_cal.clicked.connect(self._colors_from_calibration)
+        cr.addWidget(self.colors_from_cal, 0, 4, 2, 1)
+        self.color_field = with_info(self.color_row, "colors", "Liquid and air colours")
+        f.addRow("Colours", self.color_field)
+        self._detection_form = f
+
+        self.window_spin = self._spin(5, 5000, 10, suffix=" px")
+        self.window_spin.setToolTip("Half-height of the search around the previous frame's surface")
+        self.ymax_spin = self._spin(10, 20000, 10, suffix=" px")
+        self.ymax_spin.setToolTip("Row (inside the surface ROI) below which the surface is not searched")
+        self.margin_spin = self._spin(0, 500, 1, suffix=" px")
+        self.margin_spin.setToolTip("Columns ignored next to each wall (meniscus)")
+        f.addRow("Search window", with_info(self.window_spin, "search_window", "Search window", stretch=False))
+        f.addRow("y_max_search", with_info(self.ymax_spin, "y_max_search", "y_max_search", stretch=False))
+        f.addRow("Wall margin", with_info(self.margin_spin, "wall_margin", "Wall margin", stretch=False))
+        self.enhance_check = QCheckBox("enhance (low contrast)")
+        self.enhance_method = QComboBox()
+        self.enhance_method.addItems(["tophat", "channel"])
+        er = QWidget()
+        h = QHBoxLayout(er)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.enhance_check)
+        h.addWidget(self.enhance_method)
+        h.addStretch(1)
+        f.addRow("Dots", with_info(er, "dot_enhance", "Dot enhancement"))
+        self._watch(self.channel_box, self.direction_box, self.threshold_check, self.threshold_spin,
+                    *self.liquid_spins, *self.air_spins, self.window_spin, self.ymax_spin, self.margin_spin,
+                    self.enhance_check, self.enhance_method)
+        self.channel_box.currentIndexChanged.connect(self._filter_changed)
+        self.direction_box.currentIndexChanged.connect(self._filter_changed)
+        return g
+
+    def _build_reading_output(self):
+        g, f = self._group("Video reading and outputs")
+        self.decoder_box = QComboBox()
+        for d in DECODERS:
+            self.decoder_box.addItem(f"{d} — {decoder_info(d)}", d)
+        self.decoder_box.setToolTip("auto: colour matrix of the file (= MATLAB). opencv: BT.601 always.")
+        self.read_mode_box = QComboBox()
+        for m in READ_MODES:
+            self.read_mode_box.addItem(m, m)
+        self.read_mode_box.setToolTip("seek: jump to t_start (fast). sequential: decode from the start (MATLAB parity).")
+        self.error_box = QComboBox()
+        self.error_box.addItem("std — cycle-to-cycle spread", "std")
+        self.error_box.addItem("sem — standard error of the mean", "sem")
+        self.save_eta_check = QCheckBox("profile η(x, t)")
+        self.save_eta_check.setToolTip("Save the full surface profile η(x, t) (large file)")
+        self.save_fig_check = QCheckBox("figures")
+        self.save_fig_check.setToolTip("Save the .png figures")
+        self.prefix_edit = QLineEdit()
+        self.prefix_edit.setPlaceholderText("e.g. 064 → cm_x_064_0960.png")
+        f.addRow("Decoder", with_info(self.decoder_box, "decoder", "Video decoders",
+                                      lambda: self.decoder_box.currentData()))
+        f.addRow("Reading", with_info(self.read_mode_box, "read_mode", "Reading mode"))
+        f.addRow("Error bars", with_info(self.error_box, "error_type", "Error bars"))
+        ow = QWidget()
+        h = QHBoxLayout(ow)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.save_eta_check)
+        h.addWidget(self.save_fig_check)
+        h.addStretch(1)
+        f.addRow("Files", with_info(ow, "files", "Optional outputs"))
+        f.addRow("Figure prefix", self.prefix_edit)
+        self._watch(self.decoder_box, self.read_mode_box, self.error_box, self.save_eta_check,
+                    self.save_fig_check, self.prefix_edit)
+        return g
+
+    def _build_calibration(self):
+        g, f = self._group("Calibration (slosh calibrate)")
+        self.wall_video_edit = QLineEdit()
+        self.wall_video_edit.setPlaceholderText("first run")
+        self.wall_video_edit.setToolTip("Frequency code (0900) or path of the video where walls and dots are clicked")
+        self.wall_frame_spin = self._spin(1, 10_000_000)
+        self.decay_edit = QLineEdit()
+        self.decay_edit.setPlaceholderText("the only *_<f>d video next to the runs")
+        self.rest_start_spin = self._spin(0, 1e6, 1, 1, " s")
+        self.rest_frames_spin = self._spin(1, 100000)
+        self.px_spin = self._spin(1e-6, 100.0, 0.001, 9, " mm/px")
+        self.dots_check = QCheckBox("from the dot distance")
+        self.dots_check.setToolTip("Measure the scale from the real distance between the two dots")
+        self.dots_spin = self._spin(0.1, 100000, 1, 2, " mm")
+        self.dots_check.toggled.connect(self.dots_spin.setEnabled)
+        f.addRow("Wall video", self.wall_video_edit)
+        f.addRow("Wall frame", self.wall_frame_spin)
+        f.addRow("Free-decay video", self.decay_edit)
+        f.addRow("Rest from", self.rest_start_spin)
+        f.addRow("Rest frames", self.rest_frames_spin)
+        f.addRow("Scale", self.px_spin)
+        dr = QWidget()
+        h = QHBoxLayout(dr)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.dots_check)
+        h.addWidget(self.dots_spin, 1)
+        f.addRow("", dr)
+        self._watch(self.wall_video_edit, self.wall_frame_spin, self.decay_edit, self.rest_start_spin,
+                    self.rest_frames_spin, self.px_spin, self.dots_check, self.dots_spin)
+        return g
+
+    def _build_runs(self):
+        g = QGroupBox("Runs (steady-state window of each video)")
+        v = QVBoxLayout(g)
+        self.runs = QTableWidget(0, 8)
+        self.runs.setHorizontalHeaderLabels(["Frequency", "Ω", "t start (s)", "t end (s)",
+                                             "y_max_search", "x_min", "x_max", "Video"])
+        tips = ["Code of the video (0900 = 0.900)", "Ω (from the code)", "Start of the steady state",
+                "End of the steady state", "Optional: y_max_search for this frequency",
+                "Optional: narrower surface ROI for this frequency", "Optional: narrower surface ROI",
+                "Whether the video file exists"]
+        for c, t in enumerate(tips):
+            self.runs.horizontalHeaderItem(c).setToolTip(t)
+        self.runs.verticalHeader().setVisible(False)
+        self.runs.setSelectionBehavior(QAbstractItemView.SelectRows)
+        hdr = self.runs.horizontalHeader()
+        hdr.setSectionResizeMode(QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(7, QHeaderView.Stretch)
+        self.runs.setMinimumHeight(220)
+        self.runs.itemChanged.connect(self._run_item_changed)
+        self.runs.currentCellChanged.connect(lambda *_: self._rois_to_preview())
+        add = QPushButton("Add")
+        add.clicked.connect(lambda: self._add_run("", "", ""))
+        rem = QPushButton("Remove")
+        rem.clicked.connect(self._remove_runs)
+        find = QPushButton("Find videos")
+        find.setToolTip("Add a row for every video that matches the pattern and is not listed yet")
+        find.clicked.connect(self._find_videos)
+        sort = QPushButton("Sort")
+        sort.clicked.connect(self._sort_runs)
+        h = QHBoxLayout()
+        for b in (add, rem, find, sort):
+            h.addWidget(b)
+        h.addStretch(1)
+        v.addLayout(h)
+        v.addWidget(self.runs)
+        return g
+
+    def _build_preview(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(8, 0, 0, 0)
+        top = QHBoxLayout()
+        self.preview_video = QComboBox()
+        self.preview_video.setToolTip("Video shown")
+        self.preview_video.activated.connect(lambda *_: self._load_preview())
+        self.preview_frame = self._spin(1, 10_000_000)
+        self.preview_frame.setValue(5)
+        self.preview_frame.setPrefix("frame ")
+        self.preview_frame.valueChanged.connect(lambda *_: self._load_preview())
+        top.addWidget(self.preview_video, 1)
+        top.addWidget(self.preview_frame)
+        v.addLayout(top)
+        self.preview_tabs = QTabWidget()
+        self.preview_tabs.setDocumentMode(True)
+        v.addWidget(self.preview_tabs, 1)
+
+        # tab 1: the whole frame with the ROIs
+        frame_tab = QWidget()
+        fv = QVBoxLayout(frame_tab)
+        fv.setContentsMargins(0, 6, 0, 0)
+        self.preview = RoiPreview()
+        self.preview.roi_drawn.connect(self._roi_drawn)
+        fv.addWidget(self.preview, 1)
+        dr = QHBoxLayout()
+        self.draw_buttons = {}
+        for key in ("roi", "roi_dots"):
+            b = QPushButton(f"Draw {ROI_NAMES[key]}")
+            b.setCheckable(True)
+            b.setToolTip("Then drag a rectangle on the frame")
+            b.toggled.connect(lambda on, k=key: self._draw_mode(k, on))
+            self.draw_buttons[key] = b
+            dr.addWidget(b)
+        dr.addStretch(1)
+        fv.addLayout(dr)
+        self.preview_tabs.addTab(frame_tab, "Frame and ROIs")
+
+        # tab 2: what the processing sees (the animation of Processing, on this frame)
+        roi_tab = QWidget()
+        rv = QVBoxLayout(roi_tab)
+        rv.setContentsMargins(0, 6, 0, 0)
+        rv.setSpacing(4)
+        self.roi_caption = QLabel(" ")
+        self.roi_caption.setObjectName("frameCaption")
+        self.roi_caption.setWordWrap(True)
+        self.roi_view = FrameView()
+        self.roi_view.setMinimumSize(160, 100)
+        self.roi_view.set_placeholder("The surface ROI with the detection appears here.")
+        self.roi_view.setToolTip("Same drawing as the Processing animation: liquid, surface (red), walls (blue), "
+                                 "columns used (cyan), still water y_ref (orange), tank centre (green), "
+                                 "dots and centre of mass")
+        opts = QHBoxLayout()
+        self.roi_channel_check = QCheckBox("Show the filter channel")
+        self.roi_channel_check.setToolTip("Grey levels of the channel the filter uses (bright = high value): "
+                                          "the surface should be a clear edge")
+        self.roi_channel_check.toggled.connect(lambda *_: self._schedule_roi_view(0))
+        opts.addWidget(self.roi_channel_check)
+        opts.addStretch(1)
+        self.roi_info = QLabel()
+        self.roi_info.setObjectName("mutedText")
+        self.roi_info.setWordWrap(True)
+        rv.addWidget(self.roi_caption)
+        rv.addWidget(self.roi_view, 1)
+        rv.addLayout(opts)
+        rv.addWidget(self.roi_info)
+        self.preview_tabs.addTab(roi_tab, "ROI view (as processed)")
+        self.preview_tabs.setTabToolTip(1, "The detection run on this frame with the settings of the form "
+                                           "(also before saving).\nIt imitates the processing once it follows the "
+                                           "surface; the Replay of the Processing page shows the real "
+                                           "frame-by-frame result.")
+        self.preview_tabs.currentChanged.connect(lambda *_: self._schedule_roi_view(0))
+
+        self._preview_img = None
+        self._preview_fps = 60.0
+        self._cal_cache: tuple | None = None
+        self._roi_timer = QTimer(self, singleShot=True, timeout=self._update_roi_view)
+        return w
+
+    # ================================================================ files
+    def set_folder(self, folder: Path | None):
+        self.folder = folder
+        self._fill_file_box()
+
+    def _fill_file_box(self):
+        cur = self.doc.path if self.doc else None
+        self.file_box.blockSignals(True)
+        self.file_box.clear()
+        paths = config_candidates(self.folder)
+        if cur is not None and not any(_same(cur, p) for p in paths):
+            paths.insert(0, cur)
+        for p in paths:
+            self.file_box.addItem(f"{p.name}   —   {p.parent}", p)
+        if cur is None:
+            self.file_box.insertItem(0, "(new configuration — not saved yet)" if self.doc else "Choose a configuration…",
+                                     None)
+            self.file_box.setCurrentIndex(0)
+        else:
+            for i in range(self.file_box.count()):
+                if self.file_box.itemData(i) is not None and _same(self.file_box.itemData(i), cur):
+                    self.file_box.setCurrentIndex(i)
+        self.file_box.blockSignals(False)
+
+    def _confirm_discard(self) -> bool:
+        """True when there are no unsaved changes, or the user saves/discards them."""
+        if not self.dirty:
+            return True
+        ans = QMessageBox.question(self, "Unsaved changes", "The configuration has unsaved changes. Save them?",
+                                   QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+        if ans == QMessageBox.Save:
+            return self.save()
+        return ans == QMessageBox.Discard
+
+    def open(self, path, force: bool = False) -> bool:
+        if path is None:
+            return False
+        path = Path(path)
+        if self.doc and self.doc.path and _same(self.doc.path, path) and not force and not self.dirty:
+            return True
+        if not force and not self._confirm_discard():
+            self._fill_file_box()
+            return False
+        try:
+            doc = ConfigDoc.load(path)
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            QMessageBox.warning(self, "Configuration", f"Could not read {path.name}:\n{type(e).__name__}: {e}")
+            self._fill_file_box()
+            return False
+        self.doc = doc
+        _remember_config(path)
+        self._fill(doc.values())
+        self._fill_file_box()
+        if doc.converted:
+            self._banner("This file uses the old (Portuguese) names. It will be saved with the current names "
+                         "(its comments are lost in the conversion).")
+        else:
+            self._banner("")
+        self.config_opened.emit(path)
+        return True
+
+    def new(self):
+        if not self._confirm_discard():
+            return
+        name, ok = QInputDialog.getText(self, "New configuration", "Name of the test series (e.g. 064_4000):",
+                                        text="new_test")
+        if not ok or not name.strip():
+            return
+        name = re.sub(r"[^\w.-]+", "_", name.strip())
+        self.doc = ConfigDoc.new(name)
+        v = self.doc.values()
+        v["paths"]["output_data"] = (REPO_RESULTS / name / "data").as_posix()
+        v["paths"]["output_figures"] = (REPO_RESULTS / name / "figures").as_posix()
+        self._fill(v)
+        self._fill_file_box()
+        self._changed()
+        self._banner("New configuration: fill in the videos, the ROIs and the runs, then Save "
+                     "(choose where the .toml goes).")
+
+    def _browse(self):
+        start = str(self.folder or REPO_CONFIGS)
+        p, _ = QFileDialog.getOpenFileName(self, "Configuration file", start, "TOML (*.toml);;All files (*)")
+        if p:
+            self.open(Path(p))
+
+    def save(self) -> bool:
+        if self.doc is None:
+            return False
+        if self.doc.path is None:
+            return self.save_as()
+        return self._save_to(self.doc.path)
+
+    def save_as(self) -> bool:
+        if self.doc is None:
+            return False
+        name = self.name_edit.text().strip() or "config"
+        start = self.doc.path or (REPO_CONFIGS / f"{name}.toml")
+        p, _ = QFileDialog.getSaveFileName(self, "Save configuration", str(start), "TOML (*.toml)")
+        if not p:
+            return False
+        p = Path(p)
+        if p.suffix.lower() != ".toml":
+            p = p.with_suffix(".toml")
+        old_base = self.doc.path.parent if self.doc.path else None
+        if old_base is not None and not _same_dir(old_base, p.parent):
+            self._rebase_paths(old_base, p.parent)             # relative paths keep pointing to the same places
+        return self._save_to(p)
+
+    def _save_to(self, path: Path) -> bool:
+        values = self._collect()
+        if values is None:
+            return False
+        values = self._relative(values, path.parent)
+        self.doc.update(values)
+        try:
+            self.doc.save(path)
+        except Exception as e:  # noqa: BLE001 — shown to the user, the file is not touched
+            self._status(f"Not saved: {e}", error=True)
+            QMessageBox.warning(self, "Configuration not saved",
+                                f"The configuration has an error and was NOT saved:\n\n{e}")
+            return False
+        _remember_config(path)
+        self._filling = True
+        self._fill(self.doc.values())
+        self._filling = False
+        self.dirty = False
+        self._update_title()
+        self._fill_file_box()
+        self._banner("")
+        self._status(f"Saved: {path}")
+        self.message.emit(f"Configuration saved: {path.name}")
+        self.config_saved.emit(path)
+        return True
+
+    # ================================================================ widgets <-> values
+    def _set_enabled(self, on: bool):
+        for i in range(self.form_layout.count()):
+            w = self.form_layout.itemAt(i).widget()
+            if w is not None:
+                w.setEnabled(on)
+        for b in (self.save_button, self.save_as_button, self.reload_button):
+            b.setEnabled(on)
+
+    def _fill(self, v: dict):
+        self._filling = True
+        try:
+            self.name_edit.setText(str(v[""]["name"]))
+            p = v["paths"]
+            self.video_edit.setText(str(p["video"]))
+            self.data_edit.setText(str(p["output_data"]))
+            self.figures_edit.setText(str(p["output_figures"]))
+            self.calib_edit.setText(str(p["calibration"] or ""))
+            self.width_spin.setValue(float(v["tank"]["width_mm"]))
+            self.depth_spin.setValue(float(v["tank"]["water_depth_mm"]))
+            for key in ("roi", "roi_dots"):
+                for k, s in self.roi_spins[key].items():
+                    s.setValue(int(v[key][k]))
+            d = v["detection"]
+            ch, direction = parse_mode(d["filter_mode"])
+            if direction == "zero_cross":
+                self._select(self.channel_box, "M_zero_cross")
+            else:
+                self._select(self.channel_box, ch)
+                self._select(self.direction_box, direction)
+            self.threshold_check.setChecked(d["threshold"] is not None)
+            self.threshold_spin.setEnabled(d["threshold"] is not None)
+            self.threshold_spin.setValue(float(d["threshold"] or 0.0))
+            for spins, key, default in ((self.liquid_spins, "liquid_rgb", (255, 199, 0)),
+                                        (self.air_spins, "air_rgb", (255, 250, 183))):
+                for s, x in zip(spins, d[key] or default):
+                    s.setValue(int(x))
+            self.window_spin.setValue(int(d["search_window"]))
+            self.ymax_spin.setValue(int(d["y_max_search"]))
+            self.margin_spin.setValue(int(d["wall_margin_px"]))
+            self.enhance_check.setChecked(bool(d["dot_enhance"]))
+            self.enhance_method.setCurrentText(str(d["dot_enhance_method"]))
+            self._select(self.decoder_box, v["reading"]["decoder"])
+            self._select(self.read_mode_box, v["reading"]["mode"])
+            o = v["output"]
+            self._select(self.error_box, o["error_type"])
+            self.save_eta_check.setChecked(bool(o["save_eta"]))
+            self.save_fig_check.setChecked(bool(o["save_figures"]))
+            self.prefix_edit.setText(str(o["figure_prefix"]))
+            c = v["calibration"]
+            self.wall_video_edit.setText(str(c["wall_video"]))
+            self.wall_frame_spin.setValue(int(c["wall_frame"]))
+            self.decay_edit.setText(str(c["decay_video"]))
+            self.rest_start_spin.setValue(float(c["rest_start_s"]))
+            self.rest_frames_spin.setValue(int(c["rest_frames"]))
+            self.px_spin.setValue(float(c["px_to_mm"]))
+            self.dots_check.setChecked(c["dots_distance_mm"] is not None)
+            self.dots_spin.setEnabled(c["dots_distance_mm"] is not None)
+            self.dots_spin.setValue(float(c["dots_distance_mm"] or 300.0))
+
+            self.runs.setRowCount(0)
+            r = v["runs"]
+            ymf = {str(k): x for k, x in v["detection"]["y_max_search_freq"].items()}
+            rxf = {str(k): x for k, x in v["roi_x_freq"].items()}
+            for f, a, b in zip(r["freq"], r["t_start"], r["t_end"]):
+                xs = rxf.get(str(f), ("", ""))
+                self._add_run(str(f), a, b, ymf.get(str(f), ""), xs[0], xs[1])
+        finally:
+            self._filling = False
+        self._set_enabled(True)
+        self.dirty = False
+        self._update_title()
+        self._filter_changed()
+        self._videos_changed()
+        self._update_override_note()
+        self._status("")
+        self._schedule_roi_view(0)
+
+    @staticmethod
+    def _select(box: QComboBox, data):
+        i = box.findData(data)
+        if i >= 0:
+            box.setCurrentIndex(i)
+
+    def filter_mode(self) -> str:
+        ch = self.channel_box.currentData()
+        return "M_zero_cross" if ch == "M_zero_cross" else f"{ch}_{self.direction_box.currentData()}"
+
+    def _collect(self) -> dict | None:
+        """Widgets -> values (same shape as ConfigDoc.values); None (with a message) on an error."""
+        v = self.doc.values()
+        v[""]["name"] = self.name_edit.text().strip()
+        p = v["paths"]
+        p["video"] = self.video_edit.text().strip()
+        p["output_data"] = self.data_edit.text().strip()
+        p["output_figures"] = self.figures_edit.text().strip() or p["output_data"]
+        p["calibration"] = self.calib_edit.text().strip() or None
+        v["tank"]["width_mm"] = self.width_spin.value()
+        v["tank"]["water_depth_mm"] = self.depth_spin.value()
+        for key in ("roi", "roi_dots"):
+            for k, s in self.roi_spins[key].items():
+                v[key][k] = s.value()
+        d = v["detection"]
+        d["filter_mode"] = self.filter_mode()
+        d["threshold"] = self.threshold_spin.value() if self.threshold_check.isChecked() else None
+        if d["filter_mode"].startswith("color_"):
+            d["liquid_rgb"] = [s.value() for s in self.liquid_spins]
+            d["air_rgb"] = [s.value() for s in self.air_spins]
+        d["search_window"] = self.window_spin.value()
+        d["y_max_search"] = self.ymax_spin.value()
+        d["wall_margin_px"] = self.margin_spin.value()
+        d["dot_enhance"] = self.enhance_check.isChecked()
+        d["dot_enhance_method"] = self.enhance_method.currentText()
+        v["reading"]["decoder"] = self.decoder_box.currentData()
+        v["reading"]["mode"] = self.read_mode_box.currentData()
+        o = v["output"]
+        o["error_type"] = self.error_box.currentData()
+        o["save_eta"] = self.save_eta_check.isChecked()
+        o["save_figures"] = self.save_fig_check.isChecked()
+        o["figure_prefix"] = self.prefix_edit.text().strip()
+        c = v["calibration"]
+        c["wall_video"] = self.wall_video_edit.text().strip()
+        c["wall_frame"] = self.wall_frame_spin.value()
+        c["decay_video"] = self.decay_edit.text().strip()
+        c["rest_start_s"] = self.rest_start_spin.value()
+        c["rest_frames"] = self.rest_frames_spin.value()
+        c["px_to_mm"] = self.px_spin.value()
+        c["dots_distance_mm"] = self.dots_spin.value() if self.dots_check.isChecked() else None
+
+        freqs, t0s, t1s, ymf, rxf = [], [], [], {}, {}
+        for row in range(self.runs.rowCount()):
+            cell = lambda c: (self.runs.item(row, c).text().strip() if self.runs.item(row, c) else "")  # noqa: E731
+            f = cell(0)
+            if not f and not cell(2) and not cell(3):
+                continue                                       # empty row
+            try:
+                if not re.fullmatch(r"\d{4}", f):
+                    raise ValueError(f"frequency code {f!r} must have 4 digits (0900 = 0.900)")
+                a, b = float(cell(2)), float(cell(3))
+                if b <= a:
+                    raise ValueError(f"{f}: t end ({b:g}) must be after t start ({a:g})")
+                if cell(4):
+                    ymf[f] = int(cell(4))
+                if cell(5) or cell(6):
+                    rxf[f] = [int(cell(5)), int(cell(6))]
+            except ValueError as e:
+                self._status(f"Runs, row {row + 1}: {e}", error=True)
+                self.runs.selectRow(row)
+                return None
+            if f in freqs:
+                self._status(f"Runs: the frequency {f} is listed twice", error=True)
+                return None
+            freqs.append(f)
+            t0s.append(a)
+            t1s.append(b)
+        v["runs"] = {"freq": freqs, "t_start": t0s, "t_end": t1s}
+        d["y_max_search_freq"] = ymf
+        v["roi_x_freq"] = rxf
+        return v
+
+    def _relative(self, v: dict, base: Path) -> dict:
+        """Absolute paths chosen with the dialogs -> relative to the file's folder."""
+        p = v["paths"]
+        for k in ("video", "output_data", "output_figures", "calibration"):
+            if p.get(k) and Path(p[k]).is_absolute():
+                p[k] = rel_path(p[k], base)
+        return v
+
+    def _rebase_paths(self, old: Path, new: Path):
+        for e in (self.video_edit, self.data_edit, self.figures_edit, self.calib_edit):
+            t = e.text().strip()
+            if t and not Path(t).is_absolute():
+                e.setText(rel_path((old / t).resolve(), new))
+
+    def showEvent(self, ev):  # noqa: N802 (Qt API)
+        super().showEvent(ev)
+        self._update_override_note()               # it may have been changed on the Processing page
+
+    # ================================================================ reactions
+    def _changed(self, *_):
+        if self.doc is not None:
+            self._schedule_roi_view()
+        if self._filling or self.doc is None:
+            return
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+
+    def _update_title(self):
+        self.save_button.setText("Save •" if self.dirty else "Save")
+
+    def _banner(self, text: str):
+        self.banner.setText(text)
+        self.banner.setVisible(bool(text))
+
+    def _status(self, text: str, error: bool = False):
+        self.status.setObjectName("errorText" if error else "mutedText")
+        self.status.setStyleSheet("")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+        self.status.setText(text)
+
+    def _filter_changed(self, *_):
+        is_zero = self.channel_box.currentData() == "M_zero_cross"
+        self.direction_box.setEnabled(not is_zero)
+        mode = self.filter_mode()
+        try:
+            self.filter_label.setText(f"{mode}: {describe_mode(mode)}")
+        except ValueError:
+            self.filter_label.setText(mode)
+        self._detection_form.setRowVisible(self.color_field, mode.startswith("color_"))
+        self.colors_from_cal.setEnabled(self._calibration_colors() is not None)
+
+    def _base(self) -> Path:
+        return self.doc.path.parent if self.doc and self.doc.path else REPO_CONFIGS
+
+    def _abs(self, text: str) -> Path | None:
+        if not text:
+            return None
+        q = Path(text)
+        return q if q.is_absolute() else (self._base() / q)
+
+    def _calibration_colors(self):
+        cal = self._abs(self.calib_edit.text().strip()) or (
+            self._abs(self.data_edit.text().strip()) / "calibration.json" if self.data_edit.text().strip() else None)
+        if cal is None or not cal.is_file():
+            return None
+        try:
+            rest = json.loads(cal.read_text(encoding="utf-8")).get("rest", {})
+        except (OSError, ValueError):
+            return None
+        if rest.get("liquid_rgb") and rest.get("air_rgb"):
+            return rest["liquid_rgb"], rest["air_rgb"]
+        return None
+
+    def _colors_from_calibration(self):
+        c = self._calibration_colors()
+        if c is None:
+            return
+        for spins, rgb in zip((self.liquid_spins, self.air_spins), c):
+            for s, x in zip(spins, rgb):
+                s.setValue(int(x))
+
+    # ---- videos
+    def _video_of(self, code: str) -> Path | None:
+        pat = self.video_edit.text().strip()
+        if not pat or "{freq}" not in pat:
+            return None
+        return self._abs(pat.replace("{freq}", code))
+
+    def _pick_video(self):
+        start = self._video_of("0000")
+        p, _ = QFileDialog.getOpenFileName(self, "One of the videos of the series",
+                                           str(start.parent if start else self.folder or Path.home()),
+                                           "Videos (*.mp4 *.avi *.mov *.mkv);;All files (*)")
+        if not p:
+            return
+        p = Path(p)
+        m = list(FREQ_RX.finditer(p.stem))
+        if not m:
+            QMessageBox.information(self, "Video", "No 4-digit frequency code (e.g. 0960) in the file name.")
+            return
+        last = m[-1]
+        stem = p.stem[:last.start()] + "{freq}" + p.stem[last.end():]
+        self.video_edit.setText(rel_path(p.with_name(stem + p.suffix), self._base()))
+        if self.runs.rowCount() == 0:
+            self._find_videos()
+
+    def _videos_changed(self, *_):
+        for row in range(self.runs.rowCount()):
+            self._update_run_row(row)
+        # preview choices: runs whose video exists + the free-decay video
+        cur = self.preview_video.currentData()
+        self.preview_video.blockSignals(True)
+        self.preview_video.clear()
+        for code, path in self._existing_videos():
+            self.preview_video.addItem(f"{code} — {path.name}", str(path))
+        i = self.preview_video.findData(cur)
+        self.preview_video.setCurrentIndex(max(0, i))
+        self.preview_video.blockSignals(False)
+        if self.preview_video.count() and (cur is None or i < 0):
+            self._load_preview()
+        elif not self.preview_video.count():
+            self.preview.set_image(None)
+            self.preview.text = ("Save the configuration first (relative video paths start at its folder)."
+                                 if self.doc and self.doc.path is None and not Path(self.video_edit.text()).is_absolute()
+                                 else "No video found with this pattern.")
+
+    def _existing_videos(self) -> list[tuple[str, Path]]:
+        pat = self._video_of("0000")
+        if pat is None or not pat.parent.is_dir():
+            return []
+        stem = Path(self.video_edit.text().strip()).name
+        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"(\d{4}d?)") + "$", re.IGNORECASE)
+        out = []
+        for f in sorted(pat.parent.iterdir()):
+            m = rx.match(f.name)
+            if m:
+                out.append((m.group(1), f))
+        return out
+
+    def _find_videos(self):
+        listed = {self.runs.item(r, 0).text().strip() for r in range(self.runs.rowCount()) if self.runs.item(r, 0)}
+        found = [c for c, _ in self._existing_videos() if not c.endswith("d") and c not in listed]
+        for code in found:
+            self._add_run(code, "", "")
+        if found:
+            self._status(f"{len(found)} video(s) added: fill in t start and t end "
+                         "(the steady-state window of each video).")
+        else:
+            self._status("No new video found with this pattern.")
+
+    # ---- runs table
+    def _add_run(self, freq, t0, t1, ymax="", xmin="", xmax=""):
+        filling = self._filling
+        self._filling = True
+        r = self.runs.rowCount()
+        self.runs.insertRow(r)
+        for c, val in enumerate((freq, "", t0, t1, ymax, xmin, xmax, "")):
+            it = QTableWidgetItem("" if val == "" else f"{val:g}" if isinstance(val, float) else str(val))
+            if c in (1, 7):
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+            self.runs.setItem(r, c, it)
+        self._update_run_row(r)
+        self._filling = filling
+        self._changed()
+
+    def _update_run_row(self, r):
+        it = self.runs.item(r, 0)
+        if it is None:
+            return
+        code = it.text().strip()
+        filling = self._filling
+        self._filling = True
+        try:
+            om = f"{omega_nondim(code):.3f}" if re.fullmatch(r"\d{4}", code) else ""
+            self.runs.item(r, 1).setText(om)
+            v = self._video_of(code) if code else None
+            cell = self.runs.item(r, 7)
+            if v is None:
+                cell.setText("")
+            elif v.is_file():
+                cell.setText(f"✓ {v.name}")
+                cell.setForeground(QColor(80, 170, 90))
+            else:
+                cell.setText(f"not found: {v.name}")
+                cell.setForeground(QColor(220, 140, 40))
+            cell.setToolTip(str(v) if v else "")
+        finally:
+            self._filling = filling
+
+    def _run_item_changed(self, it: QTableWidgetItem):
+        if self._filling:
+            return
+        if it.column() == 0:
+            self._update_run_row(it.row())
+        if it.column() in (5, 6):
+            self._rois_to_preview()
+        self._changed()
+
+    def _remove_runs(self):
+        rows = sorted({i.row() for i in self.runs.selectedItems()}, reverse=True)
+        for r in rows:
+            self.runs.removeRow(r)
+        if rows:
+            self._changed()
+
+    def _sort_runs(self):
+        self.runs.sortItems(0)
+        self._changed()
+
+    # ---- results folder
+    def _browse_path(self, edit: QLineEdit, folder: bool):
+        start = str(self._abs(edit.text().strip()) or self._base())
+        if folder:
+            p = QFileDialog.getExistingDirectory(self, "Folder", start)
+        else:
+            p, _ = QFileDialog.getOpenFileName(self, "File", start, "JSON (*.json);;All files (*)")
+        if p:
+            edit.setText(rel_path(p, self._base()) if self.doc and self.doc.path else Path(p).as_posix())
+
+    def _set_results_folder(self, folder: Path):
+        conv = (lambda q: rel_path(q, self._base())) if self.doc and self.doc.path else (lambda q: q.as_posix())
+        self.data_edit.setText(conv(folder / "data"))
+        self.figures_edit.setText(conv(folder / "figures"))
+
+    def _choose_results_folder(self):
+        cur = self._abs(self.data_edit.text().strip())
+        p = QFileDialog.getExistingDirectory(self, "Results folder (data/ and figures/ are created inside)",
+                                             str(cur.parent if cur else REPO_RESULTS))
+        if p:
+            self._set_results_folder(Path(p))
+
+    def _default_results_folder(self):
+        name = self.name_edit.text().strip() or "results"
+        self._set_results_folder(REPO_RESULTS / name)
+
+    def _open_results(self):
+        d = self._abs(self.data_edit.text().strip())
+        if d is not None and d.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
+        else:
+            self.message.emit("The data folder does not exist yet (it is created by the processing).")
+
+    def _update_override_note(self):
+        ov = output_override(self.doc.path) if self.doc and self.doc.path else None
+        if ov is None:
+            self.override_note.setText("")
+            self.override_note.hide()
+        else:
+            self.override_note.setText(
+                f"⚠ On the Processing page the results of this file are redirected to <b>{ov}</b> "
+                "(only on this computer). <a href='clear'>Use the folders above</a>")
+            self.override_note.show()
+
+    def _clear_override(self, *_):
+        if self.doc and self.doc.path:
+            set_output_override(self.doc.path, None)
+            self._update_override_note()
+            self.config_saved.emit(self.doc.path)         # Processing reloads it
+
+    # ---- preview
+    def _load_preview(self):
+        path = self.preview_video.currentData()
+        if not path:
+            return
+        self._token += 1
+        self.preview.set_image(None, "")
+        self.preview.text = "Reading the frame…"
+        job = _FrameJob(self._token, path, self.preview_frame.value(), self.decoder_box.currentData() or "opencv")
+        job.setAutoDelete(False)
+        self._jobs[self._token] = job           # keeps its signal object alive until it answers
+        job.signals.done.connect(self._preview_ready)
+        self._pool.start(job)
+
+    def _preview_ready(self, token, img, err):
+        self._jobs.pop(token, None)
+        if token != self._token:
+            return                                          # an older request
+        if img is None:
+            self._preview_img = None
+            self.preview.set_image(None)
+            self.preview.text = f"Could not read the frame: {err}"
+            self.preview.update()
+            self.roi_view.set_placeholder(f"Could not read the frame: {err}")
+            return
+        img, self._preview_fps = img
+        self._preview_img = img
+        self._schedule_roi_view(0)
+        h, w = img.shape[:2]
+        self.preview.set_image(img, f"{Path(self.preview_video.currentData()).name} — frame "
+                                    f"{self.preview_frame.value()} — {w} × {h} px")
+        self._rois_to_preview()
+
+    # ---- ROI view
+    def _schedule_roi_view(self, delay_ms: int = 400):
+        if hasattr(self, "_roi_timer") and self.preview_tabs.currentIndex() == 1:
+            self._roi_timer.start(delay_ms)
+
+    def _config_from_form(self):
+        """The Config the form describes now (not saved): validated like a saved file."""
+        values = self._collect()
+        if values is None:
+            return None
+        base = self._base()
+        doc = ConfigDoc(__import__("tomlkit").parse(self.doc.dumps()), self.doc.path)
+        doc.update(self._relative(values, base))
+        return doc.validate(self.doc.path or base / "unsaved.toml")
+
+    def _calibration_for(self, cfg, notes: list):
+        from ..calibration import load_for_config
+        src = cfg.calibration if cfg.calibration and Path(cfg.calibration).is_file() else cfg.decay_calibration
+        key = (str(src), Path(src).stat().st_mtime if src and Path(src).is_file() else 0,
+               cfg.roi.y0, cfg.roi_dots, cfg.dot_enhance)
+        if self._cal_cache is not None and self._cal_cache[0] == key:
+            return self._cal_cache[1]
+        try:
+            cal = load_for_config(cfg, log=lambda m: notes.append(m.replace("WARNING: ", "")))
+        except FileNotFoundError:
+            cal = None
+        except ValueError as e:                         # made for other ROIs
+            notes.append(str(e))
+            cal = None
+        self._cal_cache = (key, cal)
+        return cal
+
+    def _update_roi_view(self):
+        if self.doc is None or self.preview_tabs.currentIndex() != 1:
+            return
+        if self._preview_img is None:
+            self.roi_view.set_placeholder("Choose a video above: its frame is analysed here.")
+            self.roi_caption.setText(" ")
+            return
+        from .roi_view import detect_one_frame
+        notes: list[str] = []
+        try:
+            cfg = self._config_from_form()
+            if cfg is None:
+                self.roi_info.setText("Fix the error shown below the form first.")
+                return
+            cal = self._calibration_for(cfg, notes)
+            text = self.preview_video.currentText()
+            code = text.split(" — ")[0].strip() if " — " in text else ""
+            res = detect_one_frame(self._preview_img, cfg, cal, code, self.preview_frame.value(),
+                                   self._preview_fps, self.roi_channel_check.isChecked())
+        except Exception as e:  # noqa: BLE001 — shown in the tab
+            self.roi_view.set_placeholder(f"The detection could not run with these settings:\n{e}")
+            self.roi_caption.setText(" ")
+            self.roi_info.setText("")
+            return
+        self.roi_view.set_frame(res.frame)
+        self.roi_caption.setText(res.frame["caption"])
+        lines = [f"Surface found in {100 * res.coverage:.0f} % of the columns between the walls"
+                 + (" — try another filter or threshold" if res.coverage < 0.9 else "") + "."]
+        if cal is not None:
+            lines.append("Dots: " + ", ".join(f"{s} {'found' if ok else 'NOT found'}"
+                                              for s, ok in zip(("left", "right"), res.dots_found)) + ".")
+        lines += [n[0].upper() + n[1:] + ("" if n.endswith(".") else ".") for n in res.notes + notes]
+        self.roi_info.setText("\n".join(lines))
+
+    def _rois_to_preview(self, *_):
+        self.preview.rois = {k: tuple(s.value() for s in self.roi_spins[k].values()) for k in ("roi", "roi_dots")}
+        self.preview.extra = []
+        r = self.runs.currentRow()
+        if r >= 0 and self.runs.item(r, 5) and self.runs.item(r, 6):
+            try:
+                x0, x1 = int(self.runs.item(r, 5).text()), int(self.runs.item(r, 6).text())
+                y0, y1 = self.roi_spins["roi"]["y_min"].value(), self.roi_spins["roi"]["y_max"].value()
+                self.preview.extra = [(y0, y1, x0, x1)]
+            except ValueError:
+                pass
+        self.preview.update()
+
+    def _draw_mode(self, key, on):
+        if on:
+            other = "roi_dots" if key == "roi" else "roi"
+            self.draw_buttons[other].setChecked(False)
+            self.preview.draw_mode = key
+            self.preview.setCursor(Qt.CrossCursor)
+        elif self.preview.draw_mode == key:
+            self.preview.draw_mode = None
+            self.preview.unsetCursor()
+
+    def _roi_drawn(self, key, r):
+        for s, val in zip(self.roi_spins[key].values(), r):
+            s.setValue(val)
+        self.draw_buttons[key].setChecked(False)
+        self._status(f"{ROI_NAMES[key]}: y {r[0]}–{r[1]}, x {r[2]}–{r[3]} (remember to Save; the calibration "
+                     "must be redone when the ROIs change).")
+
+
+def _same(a, b) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return str(a) == str(b)
+
+
+def _same_dir(a: Path, b: Path) -> bool:
+    return _same(a, b)

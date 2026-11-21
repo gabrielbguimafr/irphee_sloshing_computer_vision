@@ -46,13 +46,65 @@ opens directly in it.
   results — with a type filter, search and a preview (first frame and
   metadata of a video, calibration values, content of the `.dat` files,
   figures).
+- **Configuration** edits the `.toml` of a test series in a form (details below).
 - **Processing** runs one or more videos with live feedback (details below).
 - **Results** plots the `.dat` files interactively, with overlay of several
   folders/files (details below).
 
-The Configuration and Calibration pages are being developed; until then the
-`.toml` file is edited in a text editor (section 3) and the calibration is
-made with `slosh calibrate` (section 2).
+The Calibration page is being developed; until then the calibration is made
+with `slosh calibrate` (section 2).
+
+### Configuration page
+
+Everything of the `.toml` (section 3) in a form, without a text editor:
+
+- **File** (top): choose a configuration (the same list as on Processing),
+  *New…* (from a template with comments), *Open…*, *Revert*, *Save as…* and
+  *Save* (Ctrl+S). *Save* first checks the configuration exactly as
+  `slosh run` reads it: if something is wrong, nothing is written and the
+  error is shown. The comments and the layout of the file are kept: only the
+  values that changed are rewritten. A saved configuration is used by
+  Processing right away. *Edit…* on the Processing page opens the same file
+  here.
+- **Videos and results**: the video pattern (*Pick a video…* turns one of
+  the videos into the pattern with `{freq}`) and **where the results go**:
+  *Choose folder…* (creates `data/` and `figures/` inside), *slosh results/*
+  (the `results/<name>` folder of this repository) or the two folders one by
+  one. Paths are written relative to the `.toml`. When Processing redirects
+  this file to another folder (*Change…* there), a note says so here.
+- **Tank and regions**: tank size and the two ROIs. On the right, a frame of
+  one of the videos (choose the video and the frame number):
+  - *Frame and ROIs*: the whole frame with both ROIs; *Draw surface ROI* /
+    *Draw dots ROI* and a rectangle dragged on the frame set them.
+  - *ROI view (as processed)*: the surface ROI with the detection run on
+    that frame with the settings of the form, also before saving — the same
+    drawing as the Processing animation (liquid, surface, walls, columns,
+    `y_ref`, dots, CM), and how much of the width has a surface. *Show the
+    filter channel* shows the grey levels the filter works on (the surface
+    should be a clear edge), handy to compare filters and decoders. It
+    imitates the processing once it follows the surface; the *Replay* of the
+    Processing page shows the real frame-by-frame result. Without a
+    calibration the whole ROI is searched and no walls or CM are drawn.
+- **Surface detection**: filter (channel and direction, with its
+  description), threshold, liquid/air colours for `color_*` (*From
+  calibration* copies the ones measured at rest), search window,
+  `y_max_search`, wall margin, dot enhancement.
+- **Video reading and outputs**: decoder, reading mode, error bars, files
+  and figure prefix.
+- **Calibration**: the `[calibration]` section of `slosh calibrate`.
+- **Runs**: one row per video with t start / t end, the optional
+  per-frequency `y_max_search` and narrower x ROI, Ω, and whether the video
+  exists. *Find videos* adds a row for every video of the pattern.
+
+The **ⓘ** next to the detection and reading settings explains them: a
+one-line summary on hover, and on a click a panel with the details — every
+filter with what it measures and when to use it, the decoders and how much
+they differ (measured on 4000/0960), threshold, search window, wall margin,
+dot enhancement, reading mode, error bars. The panel highlights the option
+currently selected.
+
+Leaving the program (or opening another file) with unsaved changes asks
+first.
 
 ### Processing page
 
@@ -664,6 +716,8 @@ src/slosh/
   plots.py          per-video figures and response curves
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (scan.py: Qt-free folder logic)
+    configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
+                      info.py + help_texts.py: the ⓘ buttons and their explanations
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue, live.py the animation/traces
     results.py        Results page (Matplotlib inside Qt, hover read-out);
@@ -684,8 +738,7 @@ convention of the ROIs and of the calibration only happens in `config.py` and
 ## Roadmap
 
 - Calibration page in the interface (the calibration code is ready: `slosh calibrate`).
-- Filter and decoder choice in the interface; later, chosen automatically (machine learning)
-  from labelled frames.
+- Filter and decoder chosen automatically (machine learning) from labelled frames.
 - Export of a replay recording as a video file (the frames are in the temporary cache).
 - Processing several frequencies in parallel.
 - Sub-pixel precision and temporal smoothing in the surface detection.

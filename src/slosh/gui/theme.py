@@ -185,6 +185,13 @@ def stylesheet(pal: QPalette) -> str:
     QMainWindow::separator {{ background: {_rgba(text, 0.06)}; width: 6px; height: 6px; }}
     QMainWindow::separator:hover {{ background: {_rgba(accent, 0.55)}; }}
     QTabBar::tab {{ padding: 4px 12px; }}
+
+    /* ⓘ panels of the Configuration page */
+    QFrame#infoPopup {{ background: {pal.color(QPalette.ToolTipBase).name()};
+                        border: 1px solid {_rgba(text, 0.30)}; border-radius: 8px; }}
+    QFrame#infoPopup QScrollArea, QFrame#infoPopup QScrollArea > QWidget > QWidget {{ background: transparent; }}
+    #infoPopupTitle {{ font-weight: 700; font-size: 11pt; color: {pal.color(QPalette.ToolTipText).name()}; }}
+    #infoPopupText {{ color: {pal.color(QPalette.ToolTipText).name()}; }}
     #frameCaption {{ color: {muted}; font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 8.5pt; }}
     QPushButton#linkButton {{ border: none; background: transparent; color: {pal.color(QPalette.Link).name()};
                               padding: 3px 6px; text-decoration: underline; }}

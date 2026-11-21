@@ -36,7 +36,7 @@ if [ ! -x "$VENV_PY" ]; then
     "$PY" -m venv .venv
 fi
 
-if ! "$VENV_PY" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib" >/dev/null 2>&1; then
+if ! "$VENV_PY" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib, tomlkit, av" >/dev/null 2>&1; then
     echo "[2/2] Installing slosh and the interface dependencies ..."
     "$VENV_PY" -m pip install --upgrade pip --quiet
     "$VENV_PY" -m pip install -e ".[gui]"

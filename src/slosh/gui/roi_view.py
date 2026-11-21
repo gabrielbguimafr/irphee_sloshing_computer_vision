@@ -1,0 +1,128 @@
+"""Detection on ONE frame, for the "ROI view" tab of the Configuration page.
+
+Same steps as one iteration of :func:`slosh.pipeline.analyze_video` (dots →
+tank centre → columns between the walls → surface → spatial filtering →
+CM), on a frame already in memory and with the settings of the form, so the
+user sees what the processing would see before running it. The result is
+the same dict the Processing animation draws (``FrameSink`` format).
+
+Without a usable calibration the whole ROI is searched (as on the first
+frame of the calibration) and no walls or CM are drawn. No Qt in this module
+apart from the shared payload builder.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..dots import detect_dots_template, enhance_dot
+from ..matlab_compat import round_half_away
+from ..physics import frame_metrics
+from ..surface import SurfaceParams, detect_surface, detection_channel, postprocess_profile
+
+SEARCH_X, SEARCH_Y, SCORE_MIN = 80, 30, 0.3     # wider than at rest: the tank may be displaced
+
+
+@dataclass
+class RoiCheck:
+    frame: dict                                  # payload for live.FrameView
+    coverage: float = 0.0                        # fraction of the columns with a raw detection
+    dots_found: tuple[bool, bool] = (False, False)
+    notes: list[str] = field(default_factory=list)
+
+
+def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: int = 1, fps: float = 60.0,
+                     show_channel: bool = False) -> RoiCheck:
+    from .worker import FrameSink                # the same drawing data as the Processing animation
+
+    notes: list[str] = []
+    code = freq.rstrip("d")
+    roi = cfg.roi_for(code) if code else cfg.roi
+    w = roi.w
+    ymb = min(cfg.y_max_for(code) if code else cfg.y_max_search, roi.h)
+    roi_rgb = np.ascontiguousarray(roi.crop(frame_rgb))
+    if roi_rgb.shape[0] < roi.h or roi_rgb.shape[1] < w:
+        raise ValueError(f"the surface ROI ({roi.w} × {roi.h} px) goes beyond the frame "
+                         f"({frame_rgb.shape[1]} × {frame_rgb.shape[0]} px)")
+
+    dots_xy, found = [], (False, False)
+    if cal is not None:
+        # ---- PART 1: dots -> tank centre
+        rd = cfg.roi_dots
+        roi_d = enhance_dot(rd.crop(frame_rgb), cfg.dot_enhance, cfg.dot_enhance_method)
+        center = cal.rest_center_x
+        if cal.tpl_l is not None and cal.tpl_r is not None:
+            (xl, yl, okl, _), (xr, yr, okr, _) = detect_dots_template(
+                roi_d, cal.tpl_l, cal.tpl_r, cal.rest, SEARCH_X, SEARCH_Y, SCORE_MIN)
+            found = (bool(okl), bool(okr))
+            dx, dy = rd.x0 - roi.x0, rd.y0 - roi.y0
+            dots_xy = [(x + dx, y + dy) for x, y, ok in ((xl, yl, okl), (xr, yr, okr)) if ok and np.isfinite(x)]
+            if okl and okr:
+                center = (xl + xr) / 2 + rd.x0
+            else:
+                notes.append("dots not both found: tank centre at rest used")
+        else:
+            notes.append("no dot templates in the calibration: tank centre at rest used")
+        y_ref = cal.y_ref
+        mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
+        col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
+        col_r = min(w - 1, mid + cal.offset_r - cfg.wall_margin_px)
+        if col_r - col_l < 10:
+            col_l, col_r = max(0, mid + cal.offset_l), min(w - 1, mid + cal.offset_r)
+        wall_l, wall_r = max(0, mid + cal.offset_l), min(w - 1, mid + cal.offset_r)
+        rest_center = cal.rest_center_x - roi.x0
+        px = cal.px_to_mm
+    else:
+        notes.append("no calibration: the whole ROI is searched, no walls / CM")
+        y_ref = np.nan
+        mid = w // 2
+        col_l, col_r = cfg.wall_margin_px, w - 1 - cfg.wall_margin_px
+        wall_l, wall_r = 0, w - 1
+        rest_center = np.nan
+        px = np.nan
+
+    # ---- PART 2-3: surface
+    # The processing follows the surface from frame to frame (window around the
+    # previous profile). A single frame has no previous one, so the "tracked"
+    # state is imitated: a first pass over the whole band, then the normal
+    # search around that profile.
+    sp = SurfaceParams.from_config(cfg)
+    first = detect_surface(roi_rgb[:ymb], col_l, col_r, np.full(w, np.nan), np.nan, ymb, sp)
+    prev = postprocess_profile(first, None, col_l, col_r) if np.isfinite(first).any() else np.full(w, np.nan)
+    raw = detect_surface(roi_rgb[:ymb], col_l, col_r, prev, y_ref, ymb, sp)
+    coverage = float(np.isfinite(raw[col_l:col_r + 1]).mean()) if col_r >= col_l else 0.0
+    profile = postprocess_profile(raw, None, col_l, col_r)
+
+    # ---- PART 4: CM (only with a calibration: y_ref and the scale are needed)
+    cm_xy, cm_mm = (np.nan, np.nan), (np.nan, np.nan)
+    if cal is not None and np.isfinite(profile).any():
+        m = frame_metrics(profile, y_ref, mid, col_l, col_r, cfg.water_depth_mm / px, px)
+        cm_mm = (m.cm_x_mm, m.cm_y_mm)
+        cm_xy = (mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan,
+                 m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref)
+
+    image = roi_rgb
+    if show_channel:                              # what the filter "sees", as grey levels
+        ch = detection_channel(roi_rgb[:ymb], cfg.filter_mode, cfg.liquid_rgb, cfg.air_rgb).astype(float)
+        lo, hi = np.nanpercentile(ch, [1, 99])
+        g = np.clip((ch - lo) / max(hi - lo, 1e-9), 0, 1)
+        grey = np.zeros(roi_rgb.shape[:2])
+        grey[:ymb] = g
+        image = np.repeat((grey * 255).astype(np.uint8)[..., None], 3, axis=2)
+
+    sink = FrameSink(lambda _f: None, cfg.filter_mode, liquid_rgb=cfg.liquid_rgb)
+    f = sink._payload(dict(
+        freq=freq or "—", k=k, fps=fps, roi_rgb=image, profile=profile, y_max=ymb,
+        y_ref=0.0, mid=mid, col_l=col_l, col_r=col_r,
+        wall_l=wall_l, wall_r=wall_r, rest_center=rest_center, dots_xy=dots_xy, cm_xy=cm_xy, cm_mm=cm_mm))
+    f["y_ref"] = float(y_ref)                    # NaN without a calibration: no line drawn
+    parts = [freq or "—", f"frame {k}", f"t = {k / fps:.2f} s", cfg.filter_mode,
+             f"surface in {100 * coverage:.0f} % of the columns"]
+    if np.isfinite(y_ref):
+        parts.insert(3, f"y_ref = {y_ref + 1:.0f}")
+    if np.isfinite(cm_mm[0]):
+        parts.append(f"CM x = {cm_mm[0]:+.2f} mm  y = {cm_mm[1]:+.2f} mm")
+    f["caption"] = "  |  ".join(parts)
+    return RoiCheck(f, coverage, found, notes)
