@@ -1,0 +1,189 @@
+"""Explanations shown by the ⓘ buttons of the Configuration page (no Qt).
+
+Each entry has a one-line ``summary`` (tooltip) and an HTML ``body`` (the
+panel opened by a click). ``body`` can be a function of the current choice,
+so the panel highlights what is selected.
+"""
+
+from __future__ import annotations
+
+from ..surface import CHANNELS
+
+# channel -> (what it measures, typical use)
+CHANNEL_USE = {
+    "V": ("brightness, max(R, G, B)",
+          "<b>V_drop</b>: liquid darker than the background, e.g. amber water lit from behind "
+          "(V12 default). Sensitive to reflections and shadows."),
+    "S": ("saturation (colour intensity)", "<b>S_rise</b>: white light, coloured liquid."),
+    "RG": ("R − G", "<b>RG_rise</b>: magenta/purple liquid on a grey background."),
+    "M": ("R + B − 2G (magenta against green)", "<b>M_rise</b>: magenta liquid on a cream background."),
+    "L": ("brightness with the BT.709 weights (0.21 R + 0.72 G + 0.07 B)",
+          "<b>L_drop</b>: any liquid darker than the background; smoother than V."),
+    "R": ("red channel only", "<b>R_drop</b>: blue or green dyes (they absorb red)."),
+    "G": ("green channel only", "<b>G_drop</b>: red or magenta dyes."),
+    "B": ("blue channel only", "<b>B_drop</b>: yellow or amber dyes (they absorb blue)."),
+    "Lab_L": ("CIE L* lightness (as the eye sees it)", "<b>Lab_L_drop</b>: like L, perceptually uniform."),
+    "Lab_a": ("CIE a*: red (+) / green (−)", "<b>Lab_a_rise</b>: red or pink dye; <b>Lab_a_drop</b>: green dye."),
+    "Lab_b": ("CIE b*: yellow (+) / blue (−)",
+              "<b>Lab_b_rise</b>: yellow or amber dye; <b>Lab_b_drop</b>: blue dye. "
+              "Hardly affected by the lighting level."),
+    "color": ("position between the air colour (0) and the liquid colour (1)",
+              "<b>color_rise</b>: any dye. Needs the two colours (measured by <i>slosh calibrate</i>)."),
+}
+
+
+def _filter_body(current: str | None = None) -> str:
+    rows = []
+    for ch in CHANNELS:
+        what, use = CHANNEL_USE[ch]
+        style = " style='background: rgba(80,140,255,0.22)'" if ch == current else ""
+        rows.append(f"<tr{style}><td><b>{ch}</b></td><td>{what}</td><td>{use}</td></tr>")
+    zero = " style='background: rgba(80,140,255,0.22)'" if current == "M_zero_cross" else ""
+    rows.append(f"<tr{zero}><td><b>M zero</b></td><td>where R + B − 2G changes sign</td>"
+                "<td><b>M_zero_cross</b>: like M_rise, more robust with strong sloshing and run-up at the walls.</td></tr>")
+    return (
+        "<p>The filter turns the image into <b>one number per pixel</b> (the <i>channel</i>). In each column the "
+        "free surface is where that number changes the most going down, from the air into the liquid.</p>"
+        "<table cellspacing='0' cellpadding='4' border='0'>"
+        "<tr><th align='left'>Channel</th><th align='left'>Measures</th><th align='left'>Typical use</th></tr>"
+        + "".join(rows) + "</table>"
+        "<p><b>Which one?</b> Brightness filters (V, L, Lab_L) are simple but follow every reflection and shadow; "
+        "colour filters (Lab_a, Lab_b, single channels, color) look at the dye and are steadier when the lighting "
+        "is uneven. To compare: <code>slosh run cfg.toml --filter Lab_b_rise --freq 0960 --max-frames 300 "
+        "--show-frames</code>.</p>"
+        "<p>After changing the filter, calibrate again: <i>y_ref</i> is measured with it.</p>"
+    )
+
+
+def _decoder_body(current: str | None = None) -> str:
+    def row(key, name, text):
+        style = " style='background: rgba(80,140,255,0.22)'" if key == current else ""
+        return f"<tr{style}><td><b>{name}</b></td><td>{text}</td></tr>"
+    return (
+        "<p>Cameras store colour as <b>YUV</b> (brightness + two colour differences). Turning it into RGB needs a "
+        "<b>colour matrix</b>, and the matrix changes the colours every filter sees.</p>"
+        "<table cellspacing='0' cellpadding='4' border='0'>"
+        + row("opencv", "opencv", "OpenCV always uses the old <b>BT.601</b> matrix (SD television), whatever the "
+                                  "file says. The IRPHE 4K videos are tagged BT.709, so saturated colours come out "
+                                  "shifted by up to ~25 levels. Default only to keep older results comparable.")
+        + row("auto", "auto", "Reads the matrix and the range from the file (PyAV). For the IRPHE videos: "
+                              "<b>BT.709</b>, the same colours as MATLAB <i>VideoReader</i> — 95 % of the pixels "
+                              "identical, 99.7 % within one level (OpenCV: 25 % and 56 %). "
+                              "<b>Recommended.</b>")
+        + row("bt709", "bt709", "Forces BT.709 (HD/4K). For files without colour tags or with wrong ones.")
+        + row("bt601", "bt601", "Forces BT.601 (SD). Same matrix as opencv, but with the conversion of slosh.")
+        + "</table>"
+        "<p><b>Measured on 4000/0960</b> (1801 frames, against MATLAB): CM-x RMS 0.177 → <b>0.112 mm</b>, crest "
+        "RMS 0.19 → <b>0.06 %w</b>, and an isolated frame where the right amplitude jumped by 250 mm disappeared. "
+        "The response values do not change beyond the error bars.</p>"
+        "<p>Speed: auto only converts the two ROIs, so it is not slower than OpenCV (49 vs 62 ms per 4K frame). "
+        "After changing the decoder, calibrate again.</p>"
+    )
+
+
+HELP: dict[str, dict] = {
+    "filter": {
+        "summary": "How the free surface is found: which channel of the image, and its direction",
+        "body": _filter_body,
+    },
+    "direction": {
+        "summary": "Does the channel decrease (_drop) or increase (_rise) from the air into the liquid?",
+        "body": lambda _c=None: (
+            "<p>Going down a column, from the air into the liquid, the channel either <b>decreases</b> "
+            "(<code>_drop</code>) or <b>increases</b> (<code>_rise</code>). The surface is the strongest change in "
+            "that direction.</p>"
+            "<p>Examples: amber water darker than the background → <b>V_drop</b>; yellow dye → <b>Lab_b_rise</b> "
+            "(b* grows with yellow) or <b>B_drop</b> (yellow absorbs blue); blue dye → <b>Lab_b_drop</b>.</p>"
+            "<p>With the wrong direction no surface is found (the profile stays empty).</p>"),
+    },
+    "threshold": {
+        "summary": "Smallest change of the channel accepted as the surface (default of the filter if unticked)",
+        "body": lambda _c=None: (
+            "<p>The change of the channel (per pixel, after a 9-pixel moving average) must pass this value for a "
+            "column to have a surface. Negative for <code>_drop</code>, positive for <code>_rise</code>.</p>"
+            "<ul><li>Surface <b>lost</b> in some columns or frames → lower |threshold|.</li>"
+            "<li><b>Noise</b> (reflections, bubbles) taken for the surface → raise |threshold|.</li></ul>"
+            "<p>Defaults: V_drop −0.001, S_rise 0.005, RG_rise / M_rise 0.01 (V12 values); the other filters "
+            "±0.002.</p>"),
+    },
+    "colors": {
+        "summary": "Median colours of the liquid and of the air, for the color_rise filter",
+        "body": lambda _c=None: (
+            "<p>The <b>color</b> channel measures where each pixel lies on the line from the air colour (0) to "
+            "the liquid colour (1). It works with any dye, as long as the two colours differ.</p>"
+            "<p><i>slosh calibrate</i> measures both on the rest frames (15–75 px above and below the surface) "
+            "and prints them; <b>From calibration</b> copies them from calibration.json. Calibrate once with "
+            "another filter that already works (e.g. V_drop) to get them.</p>"),
+    },
+    "search_window": {
+        "summary": "Half-height (px) of the search around the surface of the previous frame",
+        "body": lambda _c=None: (
+            "<p>In each frame the surface is searched only within ± this many pixels of where it was in the "
+            "previous frame (in the first frame: around <i>y_ref</i>).</p>"
+            "<p><b>Larger</b>: follows violent sloshing, but can jump to a reflection. <b>Smaller</b>: steadier, "
+            "but can lose a fast wave. V12 value: 200.</p>"),
+    },
+    "y_max_search": {
+        "summary": "Row of the surface ROI below which the surface is never searched (avoids the tank bottom)",
+        "body": lambda _c=None: (
+            "<p>Rows of the surface ROI (counted from its top) beyond which nothing is searched. It keeps the "
+            "detection away from the bottom of the tank, the dots and their reflections.</p>"
+            "<p>If the surface \"dives\" to the bottom in some frequency, lower it for that frequency only "
+            "(column <i>y_max_search</i> in the Runs table).</p>"),
+    },
+    "wall_margin": {
+        "summary": "Columns ignored next to each wall (meniscus and wall reflections)",
+        "body": lambda _c=None: (
+            "<p>The liquid climbs the walls (meniscus) and the walls reflect light, so the columns right next to "
+            "them give a wrong surface. These columns are left out of the profile and of the centre of mass.</p>"
+            "<p>Increase it when the profile is wrong next to the walls. V12 value: 2 px.</p>"),
+    },
+    "dot_enhance": {
+        "summary": "Image processing that makes the tracking dots stand out in low-contrast scenes",
+        "body": lambda _c=None: (
+            "<p>The two dots on the tank are followed by template matching. When they are hard to see:</p>"
+            "<ul><li><b>channel</b>: max(R, B) instead of the red channel alone (a dark dot stays dark in both, "
+            "the amber liquid becomes brighter).</li>"
+            "<li><b>tophat</b>: max(R, B), then a black top-hat with a 25-px disk — keeps small dark spots and "
+            "removes the smooth background (uneven light, gradients).</li></ul>"
+            "<p>Off by default (red channel). It must be the same as in the calibration: changing it means "
+            "calibrating again.</p>"),
+    },
+    "decoder": {
+        "summary": "YUV → RGB conversion of the video: auto = matrix of the file, the same colours as MATLAB",
+        "body": _decoder_body,
+    },
+    "read_mode": {
+        "summary": "seek jumps straight to t start (fast); sequential decodes from the beginning (MATLAB parity)",
+        "body": lambda c=None: (
+            "<p><b>seek</b>: jumps to the first frame of the time window. With windows starting at 40–90 s this "
+            "avoids decoding 2 400–5 400 4K frames for nothing. <b>Recommended.</b></p>"
+            "<p><b>sequential</b>: decodes every frame from the start of the file, as V12 does (MATLAB seeking "
+            "was unreliable). Only for strict comparisons with MATLAB; the frames are the same.</p>"),
+    },
+    "error_type": {
+        "summary": "Error bars: std (cycle-to-cycle spread) or sem (std / √cycles)",
+        "body": lambda _c=None: (
+            "<p>Each value of the response curves is a mean over the oscillation cycles of the window.</p>"
+            "<ul><li><b>std</b>: standard deviation between cycles — how much the motion varies (V12).</li>"
+            "<li><b>sem</b>: standard error of the mean, std / √(number of cycles) — how precisely the mean "
+            "is known. Smaller with longer windows.</li></ul>"),
+    },
+    "files": {
+        "summary": "Optional outputs: the full profile η(x, t) and the .png figures",
+        "body": lambda _c=None: (
+            "<p><b>profile η(x, t)</b>: the surface height at every x and every frame (eta_profile_&lt;f&gt;.dat, "
+            "tens of MB per video). Needed for space-time plots; the CM and the response curves do not use it.</p>"
+            "<p><b>figures</b>: the per-video and response .png figures (can be redrawn later with "
+            "<code>slosh plot</code>).</p>"),
+    },
+}
+
+
+def summary(key: str) -> str:
+    return HELP[key]["summary"]
+
+
+def body(key: str, current=None) -> str:
+    b = HELP[key]["body"]
+    return b(current) if callable(b) else b

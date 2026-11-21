@@ -42,11 +42,11 @@ if errorlevel 1 goto failed
 
 :check
 REM --- does the environment have everything the interface needs? ---
-"%VENV_PY%" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib" >nul 2>nul
+"%VENV_PY%" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib, tomlkit, av" >nul 2>nul
 if not errorlevel 1 goto open
 
 echo [2/2] Installing slosh and the interface dependencies ...
-echo       (OpenCV, NumPy, SciPy, Matplotlib, PySide6)
+echo       (OpenCV, PyAV, NumPy, SciPy, Matplotlib, PySide6, tomlkit)
 echo.
 "%VENV_PY%" -m pip install --upgrade pip --quiet
 "%VENV_PY%" -m pip install -e ".[gui]"

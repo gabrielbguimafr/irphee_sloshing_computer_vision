@@ -1,0 +1,196 @@
+"""Configuration page (Qt offscreen): open, edit, save, ROIs drawn on the frame."""
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("tomlkit")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from slosh.config import load_config  # noqa: E402
+
+EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+
+
+@pytest.fixture(scope="module")
+def app():
+    yield QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def page(app, tmp_path, monkeypatch):
+    ini = str(tmp_path / "cfg.ini")
+    monkeypatch.setattr("slosh.gui.processing._settings", lambda: QSettings(ini, QSettings.IniFormat))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+    from slosh.gui.configuration import ConfigurationPage
+    p = ConfigurationPage()
+    yield p
+    p._confirm_discard = lambda: True
+
+
+def _series(tmp_path):
+    (tmp_path / "videos").mkdir()
+    for f in ("0900", "0950", "1000", "1000d"):
+        (tmp_path / "videos" / f"t_{f}.mp4").write_bytes(b"0")
+    cfg = tmp_path / "configs" / "t.toml"
+    cfg.parent.mkdir()
+    text = EXAMPLE.read_text(encoding="utf-8").replace(
+        'video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"')
+    cfg.write_text(text, encoding="utf-8")
+    return cfg
+
+
+def test_open_edit_and_save_keeps_the_file_tidy(page, tmp_path):
+    cfg = _series(tmp_path)
+    saved = []
+    page.config_saved.connect(saved.append)
+    assert page.open(cfg)
+    assert page.name_edit.text() == "064_4000" and page.filter_mode() == "V_drop"
+    assert page.runs.rowCount() == 18 and not page.dirty
+    assert page.runs.item(0, 7).text().startswith("✓")              # t_0900.mp4 exists
+    assert "not found" in page.runs.item(1, 7).text()               # 0905 does not
+
+    page.depth_spin.setValue(410)
+    assert page.dirty and page.save_button.text() == "Save •"
+    page._select(page.channel_box, "Lab_b")
+    page._select(page.direction_box, "rise")
+    page.runs.item(0, 2).setText("95")
+    page.runs.item(0, 4).setText("700")                              # y_max_search for 0900
+    page._choose_results_folder = None
+    page._set_results_folder(tmp_path / "out")                       # "Choose results folder…"
+    assert page.save()
+    assert saved == [cfg] and not page.dirty
+
+    c = load_config(cfg)
+    assert c.water_depth_mm == 410 and c.filter_mode == "Lab_b_rise" and c.runs[0].t_start == 95
+    assert c.y_max_for("0900") == 700
+    assert c.output_data == tmp_path / "out" / "data" and c.output_figures == tmp_path / "out" / "figures"
+    text = cfg.read_text(encoding="utf-8")
+    assert 'output_data = "../out/data"' in text                     # written relative to the .toml
+    assert "# window containing the free surface" in text            # comments kept
+
+
+def test_invalid_runs_are_not_saved(page, tmp_path):
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    before = cfg.read_text(encoding="utf-8")
+    page.runs.item(2, 3).setText("10")                               # t end before t start
+    assert not page.save()
+    assert "t end" in page.status.text() and cfg.read_text(encoding="utf-8") == before
+    page.runs.item(2, 3).setText("110")
+    page.runs.item(3, 0).setText("0900")                             # duplicate frequency
+    assert not page.save() and "twice" in page.status.text()
+
+
+def test_find_videos_and_drawn_roi(page, tmp_path):
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    page.runs.setRowCount(0)
+    page._find_videos()
+    assert [page.runs.item(r, 0).text() for r in range(page.runs.rowCount())] == ["0900", "0950", "1000"]
+    assert page.preview_video.count() == 4                           # + the free-decay video
+
+    page.preview.set_image(np.zeros((2160, 3840, 3), np.uint8))      # a frame was read
+    page.draw_buttons["roi_dots"].setChecked(True)
+    page.preview.roi_drawn.emit("roi_dots", (1800, 1950, 400, 1500))
+    assert [s.value() for s in page.roi_spins["roi_dots"].values()] == [1800, 1950, 400, 1500]
+    assert not page.draw_buttons["roi_dots"].isChecked() and page.dirty
+    assert page.preview.rois["roi_dots"] == (1800, 1950, 400, 1500)
+
+
+def test_override_of_processing_is_shown_and_can_be_removed(page, tmp_path):
+    from slosh.gui.processing import output_override, set_output_override
+    cfg = _series(tmp_path)
+    set_output_override(cfg, tmp_path / "elsewhere")
+    page.open(cfg)
+    assert not page.override_note.isHidden() and "elsewhere" in page.override_note.text()
+    page._clear_override()
+    assert output_override(cfg) is None and page.override_note.isHidden()
+
+
+def test_new_configuration(page, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QInputDialog
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("my test", True))
+    page.new()
+    assert page.name_edit.text() == "my_test" and page.data_edit.text().endswith("results/my_test/data")
+    (tmp_path / "videos").mkdir()
+    (tmp_path / "videos" / "x_0900.mp4").write_bytes(b"0")
+    page.video_edit.setText((tmp_path / "videos" / "x_{freq}.mp4").as_posix())
+    page._find_videos()
+    page.runs.item(0, 2).setText("40")
+    page.runs.item(0, 3).setText("90")
+    target = tmp_path / "cfgs" / "my_test.toml"
+    target.parent.mkdir()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
+    assert page.save()
+    c = load_config(target)
+    assert c.name == "my_test" and c.runs[0].freq == "0900" and c.runs[0].video.is_file()
+    assert 'video = "../videos/x_{freq}.mp4"' in target.read_text(encoding="utf-8")
+
+
+def test_info_buttons_explain_filters_and_decoders(page, tmp_path):
+    from slosh.gui import help_texts
+    from slosh.gui.info import InfoButton
+
+    page.open(_series(tmp_path))
+    buttons = {b.key: b for b in page.findChildren(InfoButton)}
+    assert {"filter", "direction", "threshold", "colors", "search_window", "y_max_search", "wall_margin",
+            "dot_enhance", "decoder", "read_mode", "error_type", "files"} <= set(buttons)
+    for key, b in buttons.items():                                   # every text renders
+        assert help_texts.summary(key) in b.toolTip() and len(b.html()) > 100
+
+    page._select(page.decoder_box, "auto")
+    b = buttons["decoder"]
+    b.open_panel()
+    assert b.popup.isVisible() and "BT.709" in b.popup.text.text()
+    assert "rgba(80,140,255" in b.html().split("<b>auto</b>")[0][-120:]   # the selected decoder is highlighted
+    b.popup.close()
+
+    page._select(page.channel_box, "Lab_b")
+    assert "rgba(80,140,255" in buttons["filter"].html().split("<b>Lab_b</b>")[0][-80:]
+    assert all(ch in buttons["filter"].html() for ch in ("Lab_a", "color", "M zero"))
+
+
+# ---------------------------------------------------------------- ROI view
+def _tank_frame(h=2160, w=3840, surface=1300):
+    """Bright air above row `surface` (global), amber liquid below, two dark dots."""
+    f = np.empty((h, w, 3), np.uint8)
+    f[:] = (250, 248, 200)
+    f[surface:] = (240, 170, 10)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for cx in (620, 1340):
+        m = np.hypot(xx - cx, yy - 1900) <= 6
+        f[m] = (20, 20, 20)
+    return f
+
+
+def test_detection_on_one_frame_without_calibration(tmp_path):
+    from slosh.gui.roi_view import detect_one_frame
+    cfg = load_config(_series(tmp_path))
+    res = detect_one_frame(_tank_frame(), cfg, None, "0960", 3200, 60.0)
+    assert res.coverage == 1.0 and any("no calibration" in n for n in res.notes)
+    prof = res.frame["profile"]
+    assert np.nanmedian(prof) == pytest.approx(1300 - 990, abs=6)     # row in the ROI (0-based)
+    assert np.isnan(res.frame["y_ref"]) and "surface in 100 %" in res.frame["caption"]
+    ch = detect_one_frame(_tank_frame(), cfg, None, "0960", 3200, 60.0, show_channel=True)
+    img = ch.frame["image"]
+    assert img.ndim == 3 and np.all(img[..., 0] == img[..., 1])         # grey levels of the channel
+
+
+def test_roi_view_tab_follows_the_form(page, tmp_path):
+    page.open(_series(tmp_path))
+    page.preview_tabs.setCurrentIndex(1)
+    page._preview_img, page._preview_fps = _tank_frame(), 60.0
+    page._update_roi_view()
+    assert page.roi_view.has_frame() and "Surface found in 100 %" in page.roi_info.text()
+    assert "V_drop" in page.roi_caption.text()
+    page._select(page.direction_box, "rise")                          # V_rise: wrong direction here
+    page._update_roi_view()
+    assert "V_rise" in page.roi_caption.text() and "try another filter" in page.roi_info.text()
+    assert not page.dirty or page.save_button.text() == "Save •"      # nothing saved by the preview

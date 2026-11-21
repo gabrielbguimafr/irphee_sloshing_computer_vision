@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
+from .configuration import ConfigurationPage
 from .home import HomePage
 from .processing import ProcessingPage
 from .results import ResultsPage
@@ -29,7 +30,7 @@ from .theme import THEMES, apply_theme, save_theme, saved_theme
 # shown disabled to make the direction of the integration visible.
 STEPS = [
     ("Home", "Open the experiment folder and browse its files", "home"),
-    ("Configuration", "ROIs, frequencies and time windows (coming soon)", None),
+    ("Configuration", "Videos, results folder, ROIs, detection and the runs of a test series", "configuration"),
     ("Calibration", "Walls, rest state and scale (coming soon)", None),
     ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
     ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
@@ -50,6 +51,13 @@ class MainWindow(QMainWindow):
         self.processing.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self.processing.running_changed.connect(self._running_changed)
 
+        self.configuration = ConfigurationPage()
+        self.configuration.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        # a saved configuration is used by Processing right away (unless it is running)
+        self.configuration.config_saved.connect(self._config_saved)
+        self.configuration.config_opened.connect(self._config_opened)
+        self.processing.edit_requested.connect(self._edit_config)
+
         self.results = ResultsPage()
         self.results.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         # every finished video shows up in Results right away
@@ -60,7 +68,8 @@ class MainWindow(QMainWindow):
 
         self.pages = QStackedWidget()
         self._page_of_row: dict[int, QWidget] = {}
-        pages = {"home": self.home, "processing": self.processing, "results": self.results}
+        pages = {"home": self.home, "configuration": self.configuration, "processing": self.processing,
+                 "results": self.results}
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
@@ -81,7 +90,7 @@ class MainWindow(QMainWindow):
         brand = QLabel("slosh")
         brand.setObjectName("brand")
         notice = QLabel("Greyed-out steps arrive in upcoming versions.")
-        notice.setToolTip("Configuration and Calibration: for now edit the .toml file and use the MATLAB calibration.")
+        notice.setToolTip("Calibration: for now run `slosh calibrate <config.toml>` in a terminal.")
         notice.setObjectName("mutedText")
         notice.setWordWrap(True)
         version = QLabel(f"v{__version__}")
@@ -161,6 +170,20 @@ class MainWindow(QMainWindow):
         if folder:
             self.statusBar().showMessage(str(folder))
         self.processing.set_folder(folder)
+        self.configuration.set_folder(folder)
+
+    def _config_saved(self, path):
+        if not self.processing.is_running():
+            self.processing.load_config(path)
+
+    def _config_opened(self, path):
+        p = self.processing
+        if not p.is_running() and (p.cfg_path is None or Path(p.cfg_path).resolve() != Path(path).resolve()):
+            p.load_config(path)
+
+    def _edit_config(self, path):
+        self.show_step("Configuration")
+        self.configuration.open(path)
 
     # ------------------------------------------------------------------ steps
     def show_step(self, name: str):
@@ -172,6 +195,8 @@ class MainWindow(QMainWindow):
     def _show_step(self, row: int):
         page = self._page_of_row.get(row)
         if page is not None:
+            if page is self.configuration and self.configuration.doc is None and self.processing.cfg_path:
+                self.configuration.open(self.processing.cfg_path)   # start on the file Processing uses
             if self.pages.currentWidget() is self.processing:
                 self.processing.save_layout()          # panel sizes, while the page is still visible
             self.pages.setCurrentWidget(page)
@@ -195,6 +220,9 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
             self.processing.stop_and_wait()
+        if not self.configuration._confirm_discard():
+            ev.ignore()
+            return
         self.processing.save_layout()
         self.processing.shutdown()                    # deletes the temporary replay cache
         super().closeEvent(ev)

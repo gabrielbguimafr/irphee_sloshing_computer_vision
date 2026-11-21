@@ -173,6 +173,7 @@ class ProcessingPage(QWidget):
     message = Signal(str)            # text for the status bar
     results_saved = Signal(object, str, str)   # output folder, config name, frequency
     show_results_requested = Signal()
+    edit_requested = Signal(object)  # Path of the config to open on the Configuration page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -246,6 +247,9 @@ class ProcessingPage(QWidget):
         self.reload_button = QPushButton(st.standardIcon(QStyle.SP_BrowserReload), "")
         self.reload_button.setToolTip("Reload the configuration (after editing it)")
         self.reload_button.clicked.connect(lambda: self.cfg_path and self.load_config(self.cfg_path))
+        self.form_button = QPushButton("Edit…")
+        self.form_button.setToolTip("Edit this configuration on the Configuration page")
+        self.form_button.clicked.connect(lambda: self.cfg_path and self.edit_requested.emit(self.cfg_path))
         self.edit_button = QPushButton("Open in editor")
         self.edit_button.setToolTip("Open the .toml file in the default text editor")
         self.edit_button.clicked.connect(
@@ -257,6 +261,7 @@ class ProcessingPage(QWidget):
         bar.addWidget(self.config_box, 1)
         bar.addWidget(self.reload_button)
         bar.addWidget(self.browse_button)
+        bar.addWidget(self.form_button)
         bar.addWidget(self.edit_button)
         return bar
 
