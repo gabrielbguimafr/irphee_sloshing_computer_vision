@@ -1,0 +1,1422 @@
+% =====================================================================
+%  slosh — User and developer manual
+%  Compile: latexmk -pdf slosh_manual.tex   (or pdflatex twice; Overleaf works too)
+%  Figures: ./figures/*.png (screenshots of the interface, light theme)
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.18}
+
+% ---------------------------------------------------------------- style
+\definecolor{accent}{RGB}{38,120,210}
+\definecolor{codebg}{RGB}{246,247,249}
+\definecolor{noteframe}{RGB}{38,120,210}
+\definecolor{warnframe}{RGB}{214,120,20}
+
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!12},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true,
+  xleftmargin=4pt, xrightmargin=4pt, aboveskip=6pt, belowskip=6pt,
+  commentstyle=\color{black!55}, keywordstyle=\color{accent}\bfseries,
+}
+\lstdefinelanguage{toml}{
+  morecomment=[l]{\#}, morestring=[b]", sensitive=true,
+}
+
+\newtcolorbox{note}[1][Note]{colback=noteframe!5,colframe=noteframe,
+  fonttitle=\bfseries\small,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newtcolorbox{warning}[1][Warning]{colback=warnframe!6,colframe=warnframe,
+  fonttitle=\bfseries\small,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\slosh}{\textsf{slosh}}
+\newcommand{\key}[1]{\fbox{\footnotesize\ttfamily #1}}
+\newcommand{\menu}[1]{\textsf{\textbf{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\slosh{} --- user and developer manual}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small,labelfont=bf}
+
+% =====================================================================
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries \slosh\par}
+  \vspace{0.6cm}
+  {\Large Liquid sloshing analysis with computer vision\par}
+  \vspace{0.3cm}
+  {\large User and developer manual\par}
+  \vspace{1.5cm}
+  \includegraphics[width=0.85\textwidth]{processing.png}\par
+  \vspace{1.5cm}
+  {\large Version 0.1.0.dev0\par}
+  \vspace{0.3cm}
+  {\normalsize Python port of the IRPHE MATLAB code \code{COD\_IRPHE\_V12}\par}
+  \vfill
+  {\small Method: B.~B\"auerlein and K.~Avila, \emph{Phase lag predicts nonlinear response maxima in
+  liquid-sloshing experiments}, J.~Fluid Mech.\ 925, A22 (2021).\par}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+
+\slosh{} measures the response of a liquid in a rectangular tank that is
+oscillated horizontally. From one video per forcing frequency it
+
+\begin{itemize}
+  \item tracks the tank motion with two dark markers (\emph{dots}) on the tank wall;
+  \item detects the liquid free surface column by column, in every frame;
+  \item computes the horizontal and vertical centre of mass (CM) of the liquid;
+  \item measures the crest and trough elevations, the CM amplitude and the
+        phase lag between the CM and the forcing, each with an error bar;
+  \item writes plain-text files (\code{.dat}), NumPy archives (\code{.npz}) and figures (\code{.png}).
+\end{itemize}
+
+It is a line-by-line port of the MATLAB code \code{COD\_IRPHE\_V12.m} and its
+helper functions, reorganised as a Python package with a command-line tool
+(\code{slosh}) and a graphical interface (\code{slosh-gui}). The numerical
+results reproduce the MATLAB ones (Section~\ref{sec:parity}); the MATLAB code
+is no longer needed, neither for processing nor for calibration.
+
+\subsection{How this manual is organised}
+
+\begin{description}[leftmargin=0pt]
+  \item[Part A --- Using \slosh] Installation (\S\ref{sec:install}), the
+        experiment and its conventions (\S\ref{sec:concepts}), calibration
+        (\S\ref{sec:calibration}), the configuration file (\S\ref{sec:config}),
+        the graphical interface (\S\ref{sec:gui}), the command line
+        (\S\ref{sec:cli}) and the outputs (\S\ref{sec:outputs}).
+  \item[Part B --- How it works] The processing pipeline step by step with its
+        equations (\S\ref{sec:pipeline}), surface filters and video decoders
+        (\S\ref{sec:filters}), dot tracking (\S\ref{sec:dots}), statistics and
+        error bars (\S\ref{sec:stats}).
+  \item[Part C --- Inside the code] Package layout, the interface
+        architecture, parity with MATLAB, testing and how to extend the code
+        (\S\ref{sec:code}--\S\ref{sec:dev}), plus troubleshooting
+        (\S\ref{sec:trouble}).
+\end{description}
+
+\subsection{Quick start}
+
+\begin{enumerate}
+  \item Install Python 3.10 or newer (on Windows tick \emph{Add python.exe to PATH}).
+  \item Double-click \code{START\_GUI.bat} (Windows) or run \code{bash start\_gui.sh}
+        (Linux/macOS). The first start creates the \code{.venv} environment and
+        installs everything (a few minutes, needs internet).
+  \item \menu{Home}: open the experiment folder with the videos.
+  \item \menu{Configuration}: open or create the \code{.toml} of the series,
+        check the ROIs on a frame and save.
+  \item Calibrate once per setup: \code{slosh calibrate configs/my\_test.toml}.
+  \item \menu{Processing}: tick the videos and press \menu{Start}.
+  \item \menu{Results}: plot the response curves and the time series.
+\end{enumerate}
+
+% =====================================================================
+\part*{Part A --- Using \slosh}
+\addcontentsline{toc}{part}{Part A --- Using slosh}
+% =====================================================================
+
+\section{Installation}\label{sec:install}
+
+\subsection{With the launcher (recommended)}
+
+The only requirement is Python 3.10 or newer. The launchers
+\code{START\_GUI.bat} (Windows) and \code{start\_gui.sh} (Linux/macOS)
+
+\begin{enumerate}
+  \item look for a suitable Python;
+  \item create the virtual environment \code{.venv} the first time;
+  \item install the package with the interface extras (\code{pip install -e ".[gui]"});
+  \item check that \code{PySide6}, \code{tomlkit} and \code{av} import;
+  \item open the window without a console (\code{pythonw}).
+\end{enumerate}
+
+Dropping an experiment folder onto \code{START\_GUI.bat} opens the interface
+directly in that folder. To force a reinstallation, delete \code{.venv} and run
+the launcher again.
+
+\subsection{Manual installation}
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+cd irphee_sloshing_computer_vision
+python -m venv .venv
+.venv\Scripts\activate            # Windows   (Linux/macOS: source .venv/bin/activate)
+pip install -e .                  # core: slosh command
+pip install -e ".[gui]"           # + graphical interface
+pip install -e ".[dev]"           # + pytest
+\end{lstlisting}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Dependency & Used for \\
+\midrule
+\code{numpy}, \code{scipy} & arrays, filters, peak detection, least squares \\
+\code{opencv-python-headless} & video reading (decoder \code{opencv}), template matching, morphology \\
+\code{av} (PyAV) & video reading with the decoders \code{auto}, \code{bt709}, \code{bt601}; H.264 export of the replay \\
+\code{matplotlib} & figures (\code{.png}) and the Results page \\
+\code{PySide6} (extra \code{gui}) & graphical interface (Qt 6) \\
+\code{tomlkit} (extra \code{gui}) & editing the \code{.toml} while keeping comments and layout \\
+\code{numba} (extra \code{fast}) & optional acceleration of some kernels \\
+\code{pytest} (extra \code{dev}) & test suite \\
+\bottomrule
+\end{tabularx}
+\caption{Dependencies (\code{pyproject.toml}).}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{The experiment and its conventions}\label{sec:concepts}
+
+\subsection{Videos and frequency codes}
+
+There is one video per forcing frequency, with the frequency in the file name:
+
+\begin{lstlisting}
+experiment/
+  064_4000_0900.mp4      Omega = 0.900
+  064_4000_0905.mp4      Omega = 0.905
+  ...
+  064_4000_1000d.mp4     free decay (motor stopped)
+\end{lstlisting}
+
+The frequency code is $1000\,\Omega$ written with four digits, where
+$\Omega = f/f_1$ is the forcing frequency divided by the natural frequency of
+the first sloshing mode. A trailing \code{d} marks a free-decay video, used by
+the calibration. The natural frequency is computed from the tank width $w$
+and the still-water depth $h$ (linear potential theory):
+\begin{equation}
+  \omega_1 = \sqrt{g\,\frac{\pi}{w}\,\tanh\!\left(\frac{\pi h}{w}\right)},\qquad f_1 = \frac{\omega_1}{2\pi}.
+  \label{eq:f1}
+\end{equation}
+
+The recording needs a fixed camera facing the tank, contrast between liquid and
+air (dyed liquid and/or backlight), and two dark dots on the tank wall that stay
+visible during the whole test.
+
+\subsection{Regions of interest (ROIs)}
+
+Only two rectangles of each frame are read:
+
+\begin{description}
+  \item[Surface ROI] (\code{[roi]}) contains the free surface over the whole
+        tank width, at every instant of the test.
+  \item[Dots ROI] (\code{[roi\_dots]}) a horizontal band that contains both dots.
+\end{description}
+
+In the configuration file the ROIs use \textbf{1-based, inclusive} pixel
+coordinates (the convention of MATLAB and of image viewers). Inside the code
+everything is \textbf{0-based}; the conversion happens only in
+\code{config.py} and \code{calibration.py}. The surface is searched only above
+the row \code{y\_max\_search} of the surface ROI (to avoid the tank bottom).
+
+\subsection{Coordinates and signs}
+
+\begin{itemize}
+  \item Image rows grow downwards. The free-surface elevation is
+        $\zeta(x) = (y_\text{ref} - y_s(x))\,s$, positive for a crest, where
+        $y_s$ is the detected surface row, $y_\text{ref}$ the still-water row
+        and $s$ the scale in mm/px.
+  \item The horizontal CM is positive to the right, the vertical CM positive upwards.
+  \item The CM time series are stored with their mean removed (DC removal).
+  \item The profile $\eta(x,t)$ is stored in the tank frame of reference, from
+        $x=0$ (left wall) to $x=w$ (right wall).
+\end{itemize}
+
+\subsection{Typical workflow}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm and 9mm,
+  box/.style={draw, rounded corners=3pt, fill=accent!8, align=center, minimum height=11mm,
+              text width=27mm, font=\small},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, accent}]
+  \node[box] (vid) {Record videos\\(one per $\Omega$ + decay)};
+  \node[box, right=of vid] (cfg) {Write the \code{.toml}\\(Configuration page)};
+  \node[box, right=of cfg] (cal) {Calibrate\\\code{slosh calibrate}};
+  \node[box, below=of cal] (run) {Process\\(Processing page /\\\code{slosh run})};
+  \node[box, left=of run] (res) {Inspect\\(Results page,\\figures, \code{.dat})};
+  \node[box, left=of res] (ana) {Analyse / compare\\(\code{analysis/},\\your scripts)};
+  \draw[arr] (vid) -- (cfg);
+  \draw[arr] (cfg) -- (cal);
+  \draw[arr] (cal) -- (run);
+  \draw[arr] (run) -- (res);
+  \draw[arr] (res) -- (ana);
+  \draw[arr, dashed] (res.north) to[bend left=20] node[above, font=\scriptsize, black]{adjust filter / ROI} (cfg.south);
+\end{tikzpicture}
+\caption{From the videos to the response curves.}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Calibration}\label{sec:calibration}
+
+The calibration tells the program where the tank walls are, where the still
+water is, what the scale is and what the dots look like. It is made
+\textbf{once per setup} (camera position, lighting, depth):
+
+\begin{lstlisting}
+slosh calibrate configs/my_test.toml
+\end{lstlisting}
+
+It follows \code{calibrar\_paredes.m} and \code{calibrar\_por\_decaimento.m}
+and gives the same numbers. There are two steps.
+
+\subsection{Step 1 --- walls and dots (four clicks)}
+
+A window shows the surface ROI of a frame with the tank at rest (frame
+\code{wall\_frame} of the video \code{wall\_video}). Click, in this order:
+
+\begin{enumerate}
+  \item the inner edge of the \textbf{left wall};
+  \item the inner edge of the \textbf{right wall};
+  \item the centre of the \textbf{left dot};
+  \item the centre of the \textbf{right dot}.
+\end{enumerate}
+
+Right click or \key{Backspace} undoes the last point; \key{Enter} accepts.
+From the clicks the program obtains the wall offsets (distance of each inner
+wall from the tank centre, in px), the dot positions and a $25\times25$~px
+\emph{template} of each dot (an image patch used for tracking; it shrinks to
+at least $13\times13$ near the ROI border).
+
+\subsection{Step 2 --- rest state (automatic)}
+
+The last \code{rest\_frames} frames (default 180) of the free-decay video,
+with the liquid at rest, are analysed:
+
+\begin{itemize}
+  \item the dots are tracked with the templates (or found as dark blobs when
+        there are no templates); the median of their mid-point is the tank
+        centre at rest;
+  \item the free surface is detected between the walls with \emph{exactly}
+        the algorithm of the processing, which gives the still-water row
+        $y_\text{ref}$;
+  \item the scale $s$ is \code{px\_to\_mm}, or it is measured from the dot
+        distance when \code{dots\_distance\_mm} is given;
+  \item the median colours of liquid and air are printed (for the
+        \code{color\_rise} filter).
+\end{itemize}
+
+\subsection{Result and checks}
+
+The result is \code{calibration.json} (by default in \code{output\_data}) and an
+image \code{calibration\_check.png} with the clicks, the walls, the median
+profile, $y_\text{ref}$, the centre at rest and both templates. \textbf{Look at
+it after every calibration}: a template with the dot off-centre means that a
+click missed the dot.
+
+The calibration records the ROIs, the decoder, the filter and the dot
+enhancement it was made with. When the configuration no longer matches (dot
+ROI, top of the surface ROI, \code{dot\_enhance}), \code{slosh run} stops and
+asks for a new calibration instead of producing wrong numbers; a different
+decoder or filter gives a warning.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Command & Use \\
+\midrule
+\code{slosh calibrate cfg.toml --picks points.json} & the four points from a file instead of clicking (a previous \code{calibration.json} works too) \\
+\code{slosh calibrate cfg.toml --rest-only} & keep walls, dots and templates; redo only step 2 \\
+\code{slosh calibrate cfg.toml --export-matlab DIR} & also write the MATLAB files \code{calibracao\_decaimento.mat} and \code{offsets\_paredes.mat} \\
+\code{slosh calibrate cfg.toml --walls-from-mat} & take the walls from a MATLAB \code{offsets\_paredes.mat} \\
+\code{--decoder}, \code{--filter}, \code{--out} & override the decoder, the filter, the output file \\
+\bottomrule
+\end{tabularx}
+\caption{Calibration options.}
+\end{table}
+
+\begin{note}[MATLAB calibrations]
+While no \code{calibration.json} exists, \code{[paths] decay\_calibration} and
+\code{wall\_offsets} can point to the two MATLAB files
+(\code{calibracao\_decaimento.mat}, \code{offsets\_paredes.mat}); they are read
+directly. The Calibration page of the interface is planned; until then, use
+the command above.
+\end{note}
+
+% ---------------------------------------------------------------------
+\section{The configuration file}\label{sec:config}
+
+Every test series has one TOML file. Relative paths are resolved from the
+folder of the \code{.toml} itself. Start from \code{configs/example\_064\_4000.toml}
+or from \menu{New\ldots} on the Configuration page.
+
+\begin{lstlisting}[language=toml]
+name = "064_4000"
+
+[paths]
+video          = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"  # {freq} -> 0900, 0905...
+output_data    = "../results/064_4000/data"      # .dat, .npz, calibration.json
+output_figures = "../results/064_4000/figures"   # .png
+
+[calibration]
+wall_video = "0900"     # video of the four clicks ("" = first run)
+wall_frame = 5          # frame with the tank at rest
+decay_video = "1000d"   # free-decay video
+rest_frames = 180
+px_to_mm = 0.431034482758620
+
+[tank]
+width_mm = 500
+water_depth_mm = 400
+
+[roi]                   # free surface (1-based, inclusive)
+y_min = 990
+y_max = 2000
+x_min = 380
+x_max = 1580
+
+[roi_dots]              # band with the two dots
+y_min = 1848
+y_max = 1951
+x_min = 380
+x_max = 1580
+
+[detection]
+filter_mode = "V_drop"
+search_window = 200
+y_max_search = 808
+wall_margin_px = 2
+crest_trough_exclude_pct = 1.0
+
+[reading]
+mode = "seek"
+decoder = "auto"
+
+[output]
+error_type = "std"
+figure_prefix = "064"
+
+[runs]                  # one entry per video, same order in the three lists
+freq    = ["0900", "0905", "0910"]
+t_start = [  90,     90,     60  ]   # start of the steady state (s)
+t_end   = [ 140,    140,    110  ]   # end of the steady state (s)
+\end{lstlisting}
+
+\subsection{All options}
+
+{\small
+\begin{longtable}{@{}p{0.36\textwidth}p{0.13\textwidth}p{0.45\textwidth}@{}}
+\toprule
+Key & Default & Meaning \\
+\midrule
+\endhead
+\multicolumn{3}{@{}l}{\textbf{[paths]}}\\
+\code{video} & --- & pattern of the videos; \code{\{freq\}} is replaced by the code \\
+\code{output\_data} & --- & results folder (\code{.dat}, \code{.npz}, calibration) \\
+\code{output\_figures} & \code{output\_data} & figures folder \\
+\code{calibration} & \code{<data>/calibration.json} & calibration file \\
+\code{decay\_calibration}, \code{wall\_offsets} & --- & MATLAB calibration (only while there is no JSON) \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[tank]}}\\
+\code{width\_mm} & 500 & inner width $w$ \\
+\code{water\_depth\_mm} & 400 & still-water depth $h$ \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[roi]}, \textbf{[roi\_dots]}}\\
+\code{y\_min}, \code{y\_max}, \code{x\_min}, \code{x\_max} & --- & rectangle, 1-based inclusive pixels \\
+\code{[roi\_x\_freq]} & --- & narrower x range for some frequencies: \code{"0950" = [400, 1560]} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[detection]}}\\
+\code{filter\_mode} & \code{V\_drop} & surface filter (\S\ref{sec:filters}) \\
+\code{threshold} & filter's own & minimum gradient accepted as the surface (negative for \code{\_drop}) \\
+\code{liquid\_rgb}, \code{air\_rgb} & --- & colours for \code{color\_rise} / \code{color\_drop} \\
+\code{search\_window} & 200 & half-height (px) of the search around the previous surface \\
+\code{y\_max\_search} & 808 & last ROI row searched (avoids the bottom) \\
+\code{[detection.y\_max\_search\_freq]} & --- & per-frequency \code{y\_max\_search} \\
+\code{wall\_margin\_px} & 2 & columns ignored next to each wall (meniscus) \\
+\code{crest\_trough\_exclude\_pct} & 1.0 & \% of the columns left out at each end for the crest/trough of a frame (0 = plain max/min) \\
+\code{dot\_enhance} & false & dot enhancement for low-contrast scenes (must match the calibration) \\
+\code{dot\_enhance\_method} & \code{tophat} & \code{tophat} or \code{channel} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[reading]}}\\
+\code{mode} & \code{seek} & \code{seek} jumps to \code{t\_start}; \code{sequential} decodes from frame 1 (strict MATLAB parity) \\
+\code{decoder} & \code{opencv} & \code{opencv}, \code{auto}, \code{bt709}, \code{bt601} (\S\ref{sec:decoders}); use \code{auto} for new work \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[output]}}\\
+\code{save\_eta} & true & write the full profile $\eta(x,t)$ \\
+\code{error\_type} & \code{std} & \code{std} (cycle-to-cycle spread) or \code{sem} (standard error of the mean) \\
+\code{save\_figures} & true & write the \code{.png} figures \\
+\code{figure\_prefix} & \code{""} & inserted in figure names: \code{cm\_x\_064\_0960.png} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[display]}}\\
+\code{show\_frames} & false & frame-by-frame window of \code{slosh run} \\
+\code{step} & 1 & draw 1 frame out of $N$ \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[calibration]}}\\
+\code{wall\_video}, \code{wall\_frame} & first run, 5 & video and frame of the four clicks \\
+\code{decay\_video} & the only \code{*d} video & free-decay video \\
+\code{rest\_start\_s}, \code{rest\_frames} & 9999, 180 & rest window (beyond the end = last frames) \\
+\code{px\_to\_mm} & 0.431034\ldots & scale when \code{dots\_distance\_mm} is not given \\
+\code{dots\_distance\_mm} & --- & real distance between the dots: scale measured \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[runs]}}\\
+\code{freq}, \code{t\_start}, \code{t\_end} & --- & one entry per video; the window must be the steady state \\
+\bottomrule
+\end{longtable}
+}
+
+\begin{note}[Choosing \code{t\_start} and \code{t\_end}]
+Every mean and every error bar is computed inside $[t_\text{start}, t_\text{end}]$.
+Use only the part where the oscillation is already steady, without the
+start-up transient.
+\end{note}
+
+\begin{note}[Old Portuguese keys]
+Files written for earlier versions (\code{[caminhos]}, \code{saida\_dados},
+\code{[ensaios]}, \code{t\_inicio}, \ldots) still load; \code{slosh run}
+prints which keys to rename and the Configuration page rewrites them on save.
+\end{note}
+
+% ---------------------------------------------------------------------
+\section{The graphical interface}\label{sec:gui}
+
+The interface has a sidebar with the steps \menu{Home}, \menu{Configuration},
+\menu{Calibration} (planned, greyed out), \menu{Processing} and
+\menu{Results}. \menu{View $\rightarrow$ Theme} switches between dark (default),
+light and the system theme. Unexpected errors are shown in a dialog with the
+details; the program stays open.
+
+\subsection{Home}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home.png}
+\caption{Home page: the experiment folder with the frequency videos ($\Omega$
+from the file name), the free-decay video, calibrations and results. The
+preview shows the first frame and the metadata of the selected video.}
+\end{figure}
+
+\begin{itemize}
+  \item \menu{Open another folder\ldots} (\key{Ctrl+O}), navigation with the
+        arrow button, \menu{Refresh} (\key{F5}); recent folders are remembered.
+  \item Chips summarise the folder: number of frequency videos and their
+        $\Omega$ range, free-decay video, calibration found, result folders.
+  \item The table can be filtered by type and searched by name.
+  \item The preview shows: first frame, resolution, frame rate, number of
+        frames, duration and codec of a video; values of a calibration; the
+        content of a \code{.dat}; a figure.
+  \item \menu{Show in Results} sends a \code{.dat} file or a results folder to
+        the Results page.
+\end{itemize}
+
+\subsection{Configuration}\label{sec:gui-config}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{config_frame.png}
+\caption{Configuration page, \emph{Frame and ROIs} tab: the form on the left,
+a frame of a video with both ROIs on the right. A rectangle dragged on the
+frame after \menu{Draw surface ROI} / \menu{Draw dots ROI} sets the ROI.}
+\end{figure}
+
+The whole \code{.toml} in a form. The bar at the top chooses a file (same list
+as on Processing) and offers \menu{New\ldots} (template with comments),
+\menu{Open\ldots}, \menu{Revert}, \menu{Save as\ldots} and \menu{Save}
+(\key{Ctrl+S}).
+
+\begin{note}[How saving works]
+\menu{Save} first checks the configuration exactly as \code{slosh run} would
+read it (it writes a temporary copy and loads it with
+\code{slosh.config.load\_config}). If something is wrong nothing is written
+and the error is shown. The comments, the order and the alignment of the file
+are kept: only the values that changed are rewritten (\code{tomlkit}). A
+default value is not added to a file that does not have the key.
+\end{note}
+
+The form groups:
+
+\begin{description}
+  \item[Videos and results] name, video pattern (\menu{Pick a video\ldots}
+        turns one file into a pattern with \code{\{freq\}}), results folder
+        (\menu{Choose folder\ldots} creates \code{data/} and \code{figures/};
+        \menu{slosh results/} uses \code{results/<name>} of the repository),
+        calibration file.
+  \item[Tank and regions] width, depth and the two ROIs.
+  \item[Surface detection] filter (channel and direction), threshold,
+        liquid/air colours (\menu{From calibration} copies the measured ones),
+        search window, \code{y\_max\_search}, wall margin, crest/trough
+        exclusion, dot enhancement.
+  \item[Video reading and outputs] decoder, reading mode, error bars, files,
+        figure prefix.
+  \item[Calibration] the \code{[calibration]} section.
+  \item[Runs] one row per video: $t_\text{start}$, $t_\text{end}$, optional
+        per-frequency \code{y\_max\_search} and x range, $\Omega$, whether the
+        video exists. \menu{Find videos} adds every video of the pattern.
+\end{description}
+
+\paragraph{The \textcircled{\scriptsize i} buttons.} Next to the detection and
+reading settings, a one-line summary appears on hover; a click opens a panel
+with the details of every option, the current one highlighted.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{info_popup.png}
+\caption{Information panel of the decoder setting, with the selected option highlighted.}
+\end{figure}
+
+\paragraph{ROI view (as processed).} The second tab runs the detection on the
+chosen frame with the settings of the form, before saving: it shows exactly
+what the Processing animation would draw (liquid, surface, walls, analysed
+columns, $y_\text{ref}$, dots, CM) and the fraction of the columns where a
+surface was found. Because a single frame has no previous frame, the
+detection is done in two passes: first over the whole band, then in the
+normal window around that first profile. Without a usable calibration, the
+whole ROI is searched and no walls or CM are drawn. Dots are searched with the
+templates and, when a template does not match, as dark blobs (as in the
+processing, \S\ref{sec:dots}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\textwidth]{config_roiview_crop.png}\hfill
+\includegraphics[width=0.48\textwidth]{config_channel_crop.png}
+\caption{ROI view of the same frame. Left: as the animation draws it. Right:
+with \emph{Show the filter channel}, the grey levels the filter works on (the
+surface must be a clear edge). Useful to compare filters and decoders.}
+\end{figure}
+
+Other details: the mouse wheel scrolls the form and never changes a field
+that has not been clicked; leaving the page or the program with unsaved
+changes asks first; \menu{Edit\ldots} on the Processing page opens the same
+file here.
+
+\subsection{Processing}\label{sec:gui-processing}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{processing.png}
+\caption{Processing page after a run, replaying frame 151 of 240: queue and log on the
+left, the animation in the centre with the replay bar, the CM X and CM Y traces
+synchronised with the replayed frame, and the Information panel.}
+\end{figure}
+
+\paragraph{Configuration bar.} Pick the \code{.toml}: the list has the configs of
+the open folder, the recent ones and those in \code{configs/}; the one whose
+videos are in the folder opened on Home is chosen automatically. Chips tell
+whether every video exists, whether the calibration is usable, the filter /
+decoder / depth / error type, and where the results go. \menu{Change\ldots}
+saves the results of this configuration in another folder without editing the
+file (remembered per configuration; \menu{Use the folders of the configuration
+file} undoes it).
+
+\paragraph{Queue.} Every run with $\Omega$ and its state: \emph{Waiting \#n},
+\emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- will resume},
+\emph{Video not found}. \menu{All}, \menu{None} and \menu{Not processed} help
+ticking. Videos can be ticked or unticked while the queue runs.
+
+\paragraph{Animation.} The same drawing as MATLAB's \code{MOSTRAR\_FRAMES}:
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Element & Meaning \\
+\midrule
+translucent colour & liquid, from the surface down to \code{y\_max\_search} \\
+red line & detected (filtered) surface profile \\
+orange dashed line & still-water row $y_\text{ref}$ \\
+blue vertical lines & inner walls (from the tank centre and the wall offsets) \\
+cyan vertical lines & first/last analysed column (walls minus \code{wall\_margin\_px}) \\
+green dashed line & tank centre in this frame (from the dots) \\
+magenta dotted line & tank centre at rest \\
+grey dotted line & centre of the ROI \\
+green circles & tracked dots \\
+blue disc & centre of mass \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Panels.} \emph{Queue}, \emph{Log}, \emph{CM X}, \emph{CM Y} and
+\emph{Information} are dockable: drag a border to resize, drag a title to move
+a panel or stack it as a tab, $\times$ closes it, the \menu{Panels} menu opens it
+again or restores the default layout. \menu{Animation only} (\key{F11}, or a
+double click on the animation) hides every panel and the same action brings
+them back. The layout is remembered between sessions.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{processing_focus.png}
+\caption{\emph{Animation only} mode.}
+\end{figure}
+
+\paragraph{Replay.} Every frame of the animation is recorded in a temporary
+cache, so the videos processed in this session can be scrubbed, also while
+the next frames are still being processed:
+
+\begin{itemize}
+  \item drag the slider or click anywhere on it (it jumps to that point);
+        \key{$\leftarrow$}/\key{$\rightarrow$} after clicking the animation
+        (\key{Shift} = 10 frames); \menu{Play} at 0.1$\times$ to 4$\times$;
+  \item the list on the left chooses the recording (stopped and failed videos
+        are kept, useful to see where the detection failed);
+  \item the CM X / CM Y panels follow the slider: 10~s around the replayed
+        frame with a cursor; clicking a CM plot jumps the video to that instant;
+  \item \menu{Live} returns to the frame being processed.
+\end{itemize}
+
+\begin{note}[Where the replay lives]
+Frames are JPEG files (about 25~kB each, about 40~MB per 1800-frame video) in
+\code{<system temp>/slosh-replay-cache/session-<pid>-*}, plus the overlay data
+in memory. Writing costs about 3~ms per frame in the worker thread. The folder
+is deleted when the program closes; folders left by a crash are deleted at the
+next start (a lock file tells live sessions apart). Above 6~GB the oldest
+recordings are dropped. The bin button deletes them earlier, and
+\menu{Replay} in the bottom bar switches the recording off. These files are
+never results.
+\end{note}
+
+\paragraph{Export.} The save button of the replay bar (or \menu{File $\rightarrow$
+Export replay\ldots}, \key{Ctrl+E}) writes a recording as a video or a single
+frame as a PNG.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{export_dialog.png}
+\caption{Export dialog.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Frames}: range of the recording (\menu{All}, \menu{From the current frame}).
+  \item \textbf{Speed}: 0.1$\times$--4$\times$ the real time. Output above 60~fps
+        skips frames instead of raising the frame rate.
+  \item \textbf{Size}: 1$\times$, 1.5$\times$, 2$\times$ the recorded image (the
+        animation keeps the ROI at half resolution, so 2$\times$ is about the
+        original ROI size).
+  \item \textbf{Show}: detection overlay, caption line, CM X and CM Y traces
+        under the frame (synchronised, 10~s window).
+  \item \textbf{File}: \code{.mp4} (H.264 via PyAV; MPEG-4 Part~2 if H.264 is not
+        available) or \code{.avi} (MPEG-4). The file is written under a
+        temporary name and renamed at the end, so a cancelled export leaves
+        nothing behind.
+\end{itemize}
+
+\paragraph{Bottom bar.} \menu{CM X motion}, \menu{CM Y motion} (= the panels)
+and \menu{Frame animation} choose what is shown and never change the results.
+Turning the animation off saves the drawing time (about 4~ms per frame);
+closing panels does not speed up the processing. \menu{Frames per video} limits a
+quick test (0 = the whole window). \menu{Start}, \menu{Pause}/\menu{Resume},
+\menu{Next frame} (while paused) and \menu{Stop} (the current video is not
+saved; finished videos keep their results).
+
+\begin{note}[Partial series]
+When only some frequencies are processed, the response files are
+\emph{merged}: the rows of the processed frequencies are replaced, the others
+are kept, and the response figures are redrawn from the merged files.
+\end{note}
+
+\subsection{Results}\label{sec:gui-results}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_response.png}
+\caption{Results page with a complete MATLAB V12 series loaded: phase lag of
+the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Loading}: \menu{Add folder\ldots} (slosh names or MATLAB
+        \code{dados\_*.dat}; a folder without \code{.dat} adds each of its
+        sub-folders that has some), \menu{Add files\ldots}, drag and drop,
+        \menu{Show in Results} on Home, and automatically after every video
+        finished on the Processing page.
+  \item \textbf{Overlay}: every ticked entry is drawn on the same axes
+        (compare depths, Python vs MATLAB, frequencies). Double click renames,
+        right click changes the colour or removes.
+  \item \textbf{Plots}: response curves $\times\,\Omega$ (phase lag,
+        $\hat X$, $\hat Y$, crests/troughs, wave height, crest/trough in mm,
+        mean $|\Delta X|$ and $|\Delta Y|$, optional error bars); time series
+        per frequency (CM X, CM Y, tank, amplitude at the walls,
+        crests/troughs, hysteresis loop CM $\times$ tank; \menu{Align start});
+        any other \code{.dat} (column 1 = $x$).
+  \item \textbf{Reading values}: hovering marks the nearest point and shows its
+        values; \menu{Peaks} marks one maximum and one minimum per cycle and
+        gives their mean, spread, semi-amplitude and period; zoom and pan;
+        \menu{Save figure\ldots} writes PNG/PDF/SVG with a white background.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_series.png}
+\caption{Time series view: horizontal CM at $\Omega=0.900$, frequencies chosen on the left.}
+\end{figure}
+
+\subsection{Settings remembered by the interface}
+
+Stored with \code{QSettings} (organisation \code{slosh}, application
+\code{slosh-gui}; the Windows registry or the platform's settings file):
+recent folders, theme, recent configurations, output folder per
+configuration, panel layout, bottom-bar options, export options and the last
+export folder. Nothing of this changes the results.
+
+% ---------------------------------------------------------------------
+\section{The command line}\label{sec:cli}
+
+\begin{lstlisting}
+slosh run configs/my_test.toml                    # every frequency
+slosh run configs/my_test.toml --freq 0960 0970   # only some
+slosh run configs/my_test.toml --max-frames 300   # quick test
+slosh run configs/my_test.toml --show-frames      # frame-by-frame window
+slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto
+slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, test1/figures
+slosh calibrate configs/my_test.toml
+slosh plot configs/my_test.toml                   # redraw figures from the .dat files
+slosh gui [folder]                                # graphical interface
+\end{lstlisting}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\code{slosh run} option & Effect \\
+\midrule
+\code{--freq F [F ...]} & process only these frequency codes \\
+\code{--max-frames N} & at most $N$ frames per video (from \code{t\_start}) \\
+\code{--read-mode seek|sequential} & override \code{[reading] mode} \\
+\code{--decoder opencv|auto|bt709|bt601} & override \code{[reading] decoder} \\
+\code{--filter MODE} & override \code{[detection] filter\_mode} \\
+\code{--output DIR} & results in \code{DIR/data} and \code{DIR/figures} \\
+\code{--show-frames}, \code{--display-step N} & detection window (\key{space} pause, \key{$\rightarrow$} next frame, \key{q} close) \\
+\code{--no-figures} & do not write the \code{.png} files \\
+\midrule
+\code{slosh plot} option & \\
+\midrule
+\code{--data DIR}, \code{--out DIR} & read / write other folders (MATLAB folders work) \\
+\code{--freq}, \code{--response-only} & limit the figures \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Outputs}\label{sec:outputs}
+
+Everything goes to \code{output\_data}; figures go to \code{output\_figures}.
+The \code{.dat} files are plain text with space-separated columns
+(\code{numpy.loadtxt}, Excel, MATLAB).
+
+\subsection{Response curves (one row per frequency)}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+File & Columns \\
+\midrule
+\code{response\_cm\_x.dat} & $\Omega$, $\hat X$ (\%), error \\
+\code{response\_cm\_y.dat} & $\Omega$, $\hat Y$ (\%), error \\
+\code{response\_surface.dat} & $\Omega$, crest, trough, wave height, crest error, trough error (\% of $w$) \\
+\code{response\_phase.dat} & $\Omega$, CM--tank phase lag (deg), error \\
+\code{response\_crest\_trough\_mm.dat} & $\Omega$, crest (mm), trough (mm, negative) \\
+\code{response\_wave\_height.dat} & $\Omega$, wave height (mm), wave height (\% of $w$) \\
+\code{response\_mean\_abs\_cm\_x.dat}, \code{\_cm\_y} & $\Omega$, mean absolute CM displacement (mm) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Time series (one file per frequency \code{<f>})}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+File & Columns \\
+\midrule
+\code{cm\_x\_<f>.dat}, \code{cm\_y\_<f>.dat} & time (s), CM (mm, mean removed) \\
+\code{tank\_<f>.dat} & tank position (mm, mean removed) \\
+\code{amp\_left\_right\_<f>.dat} & time, elevation of largest magnitude in the left and right halves (mm) \\
+\code{crests\_troughs\_<f>.dat} & time, crest (\% of $w$), trough (\% of $w$) \\
+\code{eta\_profile\_<f>.dat} & $\eta(x,t)$: one row per position, one column per frame of the window (mm above the bottom) \\
+\code{result\_<f>.npz} & every series and every scalar result in one archive \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Outside $[t_\text{start}, t_\text{end}]$ the series are \code{NaN}.
+
+\begin{lstlisting}[language=Python]
+import numpy as np
+r = np.load("results/064_4000/data/result_0960.npz")
+print(r["phase_deg"], "+-", r["err_phase_deg"])
+eta, x, t = r["eta"], r["xi_mm"], r["time"]
+\end{lstlisting}
+
+\subsection{Figures}
+
+Per video: \code{cm\_x}, \code{cm\_y}, \code{tank}, \code{amp\_left\_right},
+\code{crests\_troughs}, \code{hysteresis} (file name
+\code{<kind>\_<prefix>\_<f>.png}). Per series, redrawn after every video:
+\code{response\_surface}, \code{response\_phase}, \code{response\_cm\_x},
+\code{response\_cm\_y}.
+
+% =====================================================================
+\part*{Part B --- How it works}
+\addcontentsline{toc}{part}{Part B --- How it works}
+% =====================================================================
+
+\section{The processing pipeline}\label{sec:pipeline}
+
+The heart of the program is \code{slosh.pipeline.analyze\_video}. It processes
+one video; \code{run\_batch} calls it for every run in order and passes the
+dot positions found at the end of one video to the next one (as V12 does). The
+block names below are those of \code{COD\_IRPHE\_V12.m}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=4.5mm,
+  stp/.style={draw, rounded corners=2pt, fill=accent!7, text width=0.62\textwidth,
+               align=left, font=\small, inner sep=4pt},
+  tag/.style={font=\scriptsize\bfseries, text=accent, anchor=east},
+  arr/.style={-{Stealth[length=2mm]}, thick, accent}]
+  \node[stp] (a) {\textbf{Setup}: $f_1$ (eq.~\ref{eq:f1}), ROI and \code{y\_max\_search} for this frequency, frame window $[k_s, k_e] = [\mathrm{round}(t_s\,\mathrm{fps}), \mathrm{round}(t_e\,\mathrm{fps})]$, open the video (only the ROIs are converted to RGB), create the \code{DotTracker}};
+  \node[stp, below=of a] (b) {\textbf{PART 1 --- dots}: enhance the dot band, track both dots, tank centre $c$ = mid-point of the dots (kept from the previous frame when a dot is missing or the jump exceeds 50~px)};
+  \node[stp, below=of b] (c) {\textbf{Columns}: $m = c - x_0$; walls at $m + \text{offset}_{L,R}$; analysed columns $[m+\text{offset}_L+\text{margin},\ m+\text{offset}_R-\text{margin}]$};
+  \node[stp, below=of c] (d) {\textbf{PART 2 --- surface}: filter channel, vertical moving mean, gradient, extremum in a window around the previous profile};
+  \node[stp, below=of d] (e) {\textbf{PART 3 --- spatial filter}: outliers, gap filling, moving median, temporal jump check, mask outside the walls};
+  \node[stp, below=of e] (f) {\textbf{PART 4 --- metrics}: CM $x$ and $y$, wall amplitudes, crest/trough percentiles, $\eta(x)$ in the tank frame};
+  \node[stp, below=of f] (g) {\textbf{PART 5 --- display} (optional): animation / replay / \code{--show-frames}};
+  \node[stp, below=of g, fill=OliveGreen!10] (h) {\textbf{After the loop} (BLOCKS 4.5--4.8): DC removal, phase fit and its error, CM amplitudes $\hat X$, $\hat Y$, crests and troughs per cycle, error bars};
+  \node[stp, below=of h, fill=OliveGreen!10] (i) {\textbf{Save} (BLOCKS 4.9, 6): time series, \code{.npz}, response files (merged for partial runs), figures};
+  \foreach \pa/\pb in {a/b,b/c,c/d,d/e,e/f,f/g,g/h,h/i} \draw[arr] (\pa) -- (\pb);
+  \draw[arr, dashed] (g.east) -- ++(6mm,0) |- node[pos=0.25, right, font=\scriptsize, black]{next frame} (b.east);
+\end{tikzpicture}
+\caption{Flow of \code{analyze\_video}. The steps in blue run once per frame.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Reading the video}
+
+\code{slosh.video.VideoSource} yields \code{(k, frame)} for
+$k = k_s,\dots,k_e$ (1-based, as in MATLAB). In \code{seek} mode it jumps to
+$k_s$; in \code{sequential} mode it decodes from the first frame (V12 did that
+because MATLAB seeking was unreliable; the results are the same, the time is
+not). With the PyAV decoders only the union of the two ROIs is converted from
+YUV to RGB, so a 4K frame costs about the same as with OpenCV
+(\S\ref{sec:decoders}).
+
+\subsection{PART 1 --- tank position}
+
+The dot band is reduced to one channel (\code{enhance\_dot}: the red channel,
+or an enhanced image when \code{dot\_enhance} is on) and passed to
+\code{DotTracker.update} (\S\ref{sec:dots}). When both dots are valid, the
+global tank centre is
+\begin{equation}
+  c_k = \frac{x_L + x_R}{2} + x_{0,\text{dots}},
+\end{equation}
+accepted if it moved less than 50~px from the previous frame. Otherwise the
+previous centre is kept. The tank position in mm is
+$X_\text{tank} = (c_k - c_\text{rest})\,s$.
+
+\subsection{PART 2 --- surface detection}\label{sec:detect}
+
+For every column $j$ between the walls (\code{surface.detect\_surface}):
+
+\begin{enumerate}
+  \item The RGB ROI is turned into a scalar channel $C(y,j)$ by the filter
+        (\S\ref{sec:filters}).
+  \item A vertical moving mean of 9 rows smooths it: $S = \mathrm{movmean}_9(C)$.
+  \item The central gradient $G(y) = \tfrac12\,[S(y+1) - S(y-1)]$ is computed.
+  \item Only a window around a reference row is searched:
+        $[\max(4, r_j - W),\ \min(y_\text{max}-1, r_j + W)]$, where
+        $W$ = \code{search\_window} and $r_j$ is the previous frame's surface in
+        that column (or $y_\text{ref}$ where there is none). Five rows at each
+        end of the window (at most a quarter of it) are ignored.
+  \item The surface is the row of the minimum of $G$ (\code{\_drop}) or the
+        maximum (\code{\_rise}), accepted only if it passes the threshold
+        ($G < \text{thr} < 0$ or $G > \text{thr} > 0$). Ties take the first
+        row, like MATLAB \code{min}/\code{max}.
+\end{enumerate}
+
+All columns are processed at once with NumPy. For integer channels (V, RG, M)
+the sums are done in integers, so the comparison of tied gradients is exact
+and independent of floating-point rounding. The special mode
+\code{M\_zero\_cross} finds the zero crossing of the smoothed M channel instead.
+
+\subsection{PART 3 --- spatial filtering}
+
+\code{surface.postprocess\_profile} cleans the raw profile:
+
+\begin{enumerate}
+  \item \code{filloutliers} with a moving median of 25 columns (outliers replaced by linear interpolation);
+  \item \code{fillmissing} with PCHIP interpolation;
+  \item moving median of 21 columns;
+  \item temporal check: if any column moved more than 300~px from the previous
+        frame, the previous profile is kept;
+  \item columns outside the analysed range are set to \code{NaN}.
+\end{enumerate}
+
+These functions are exact ports of the MATLAB ones (\code{slosh.matlab\_compat}).
+
+\subsection{PART 4 --- per-frame metrics}\label{sec:metrics}
+
+Let $y_s(j)$ be the filtered profile, $h_\text{px} = h/s$ the still depth in
+pixels, $m$ the tank-centre column and $N$ the number of valid columns
+(\code{physics.frame\_metrics}).
+
+\paragraph{Elevation and column height.}
+\begin{equation}
+  \zeta_j = y_\text{ref} - y_s(j),\qquad H_j = \max(0,\ h_\text{px} + \zeta_j).
+\end{equation}
+
+\paragraph{Horizontal centre of mass} (eq.~7.1 of B\"auerlein \& Avila):
+\begin{equation}
+  X_\text{CM} = \frac{\sum_j (j - m)\,H_j}{N\,h_\text{px}}\; s .
+\end{equation}
+
+\paragraph{Vertical centre of mass.} Each column is a rectangle of height
+$H_j$ standing on the bottom $y_b = y_\text{ref} + h_\text{px}$; its centroid is
+at $y_b - H_j/2$. With the area-weighted mean row
+$\bar y = \sum_j H_j\,(y_b - H_j/2) / \sum_j H_j$,
+\begin{equation}
+  Y_\text{CM} = \left[\Big(y_\text{ref} + \frac{h_\text{px}}{2}\Big) - \bar y\right] s ,
+\end{equation}
+positive upwards and zero for still water.
+
+\paragraph{Amplitude at the walls.} In each half of the tank, the value of
+$\zeta$ with the largest magnitude (signed), in mm.
+
+\paragraph{Crest and trough of the frame.} Instead of the plain maximum and
+minimum of $\zeta$ over the columns, the percentiles $100-p$ and $p$ are used,
+$p$ = \code{crest\_trough\_exclude\_pct} (V12: 1). This leaves out the run-up
+on the meniscus and isolated wrong columns. $p=0$ gives the plain max/min.
+
+\paragraph{Profile in the tank frame.} The water height
+$\eta = h + \zeta\,s$ is interpolated on a fixed grid from the left wall
+to the right wall (about one point per pixel), so $\eta(x,t)$ is expressed as
+if the tank were still.
+
+\subsection{After the loop --- the response of one video}
+
+\paragraph{DC removal (BLOCK 4.5).} The means over the window are removed from
+$X_\text{tank}$, $X_\text{CM}$, $Y_\text{CM}$ and the wall amplitudes.
+
+\paragraph{Phase lag (BLOCK 4.6).} With $\omega = 2\pi\,\Omega f_1$, both
+detrended signals are fitted together by least squares to
+$A\cos\omega t + B\sin\omega t$:
+\begin{equation}
+  \varphi = \operatorname{atan2}(-B, A),\qquad
+  \Delta\varphi = \operatorname{wrap}_{(-180^\circ,180^\circ]}\big(\varphi_\text{CM} - \varphi_\text{tank}\big).
+\end{equation}
+$\Delta\varphi \approx 0^\circ$ well below resonance, $-90^\circ$ at resonance
+and $\approx -180^\circ$ well above. The error bar comes from the same fit
+repeated on segments of two forcing periods: the deviations
+$\Delta\varphi_\text{seg} - \Delta\varphi$ (wrapped) feed the error formula of
+\S\ref{sec:stats}.
+
+\paragraph{CM amplitudes (BLOCK 4.7).} Peaks and troughs of the CM series are
+found with a prominence of $\max(0.05,\ 0.1\,\hat a)$ ($\hat a$ = half the
+peak-to-peak range). The semi-amplitude is the mean of the mean peak and the
+mean trough depth, and
+\begin{equation}
+  \hat X = \frac{\text{semi-amplitude of } X_\text{CM}}{w}\times 100\,\%,\qquad
+  \hat Y = \frac{\text{semi-amplitude of } Y_\text{CM}}{h}\times 100\,\%.
+\end{equation}
+Every peak and trough is one sample of the error bar.
+
+\paragraph{Crests and troughs (BLOCK 4.8).} The per-frame crest and trough
+series (in mm) first go through a temporal outlier filter (moving median of 5
+frames, $3\sigma$). Then \emph{one peak per forcing cycle} is kept (peaks at
+least $\lfloor 0.75\,\mathrm{fps}/f_\text{exc}\rfloor$ frames apart). The crest
+is the mean of those peaks, the trough the mean of the cycle minima; the wave
+height is crest $-$ trough. All are also given in \% of $w$.
+
+% ---------------------------------------------------------------------
+\section{Surface filters and video decoders}\label{sec:filters}
+
+\subsection{Filters}
+
+A filter mode is \code{<channel>\_drop} (the liquid is lower in the channel
+than the air above it) or \code{<channel>\_rise} (higher), or the special
+\code{M\_zero\_cross}. All channels are scaled to roughly $[0,1]$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Channel & Formula & Typical use \\
+\midrule
+\code{V} & $\max(R,G,B)$ & \code{V\_drop}: amber water darker than the background (V12 default) \\
+\code{S} & HSV saturation & \code{S\_rise}: white light, coloured liquid \\
+\code{RG} & $R - G$ & \code{RG\_rise}: magenta/purple on grey \\
+\code{M} & $R + B - 2G$ & \code{M\_rise}, \code{M\_zero\_cross}: magenta on cream \\
+\code{L} & $0.2126R + 0.7152G + 0.0722B$ & \code{L\_drop}: any liquid darker than the background \\
+\code{R}, \code{G}, \code{B} & one channel & \code{B\_drop} yellow/amber, \code{R\_drop} blue/green, \code{G\_drop} red/magenta \\
+\code{Lab\_L} & CIE $L^*$ & like \code{L}, perceptually uniform \\
+\code{Lab\_a} & CIE $a^*$ & \code{Lab\_a\_rise} red/pink dye, \code{Lab\_a\_drop} green dye \\
+\code{Lab\_b} & CIE $b^*$ & \code{Lab\_b\_rise} yellow/amber dye, \code{Lab\_b\_drop} blue dye \\
+\code{color} & projection on air$\to$liquid colour & \code{color\_rise}: any dye; needs \code{liquid\_rgb}, \code{air\_rgb} \\
+\bottomrule
+\end{tabularx}
+\caption{Channels (\code{surface.detection\_channel}).}
+\end{table}
+
+Default thresholds: the V12 filters keep their V12 values (\code{V\_drop}
+$-0.001$, \code{S\_rise} $0.005$, \code{RG\_rise} and \code{M\_rise} $0.01$,
+\code{M\_zero\_cross} 0); every other filter uses $\pm0.002$.
+Lower $|\text{thr}|$ if the surface is lost, raise it if noise is taken for the
+surface. The colour filters depend less on the lighting level than \code{V},
+which helps against reflections and shadows. Recalibrate after changing the
+filter, because $y_\text{ref}$ is measured with it.
+
+\subsection{Decoders}\label{sec:decoders}
+
+Cameras store YUV; turning it into RGB needs a colour matrix, and the matrix
+changes the colours every filter sees.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\code{decoder} & What it does \\
+\midrule
+\code{opencv} & OpenCV/FFmpeg conversion, always BT.601. Kept so that older results stay comparable. \\
+\code{auto} & reads matrix and range from the file (PyAV). For the IRPHE HEVC 4K videos (BT.709) it reproduces MATLAB \code{VideoReader}: 95\,\% of the pixels identical, 99.7\,\% within one level (OpenCV: 25\,\% and 56\,\%). \textbf{Recommended.} \\
+\code{bt709}, \code{bt601} & force a matrix, for files with missing or wrong tags \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The PyAV decoders convert in NumPy with lookup tables: chroma by pixel
+replication (what Windows Media Foundation does) and rounding to the nearest
+level; rotation metadata is honoured. Measured on 4000/0960 against MATLAB,
+\code{auto} reduced the CM-x RMS difference from 0.177 to 0.112~mm.
+
+% ---------------------------------------------------------------------
+\section{Dot tracking}\label{sec:dots}
+
+\code{dots.DotTracker} is the state machine of PART~1 of V12, with a blob
+fallback added in \slosh.
+
+\subsection{Template matching}
+
+Each dot is searched in its half of the dot band by normalised
+cross-correlation (\code{cv2.matchTemplate}, \code{TM\_CCOEFF\_NORMED}, the
+same formula as MATLAB \code{normxcorr2}) inside a window around an anchor,
+with sub-pixel refinement by a parabola through the peak.
+
+\begin{description}
+  \item[Acquisition] (first frame of a video): a targeted search around the
+        anchor inherited from the previous video ($\pm70\times45$~px, score
+        $\ge 0.45$), then a search of the whole half for a dot not found; a
+        result is accepted within 150~px ($x$) and 80~px ($y$) of the rest
+        position.
+  \item[Tracking]: window $\pm25\times20$~px around the last position (or the
+        video anchor), score $\ge 0.6$.
+  \item[Gates]: a detection is rejected if it moved more than 10~px from the
+        previous frame (\emph{step}) or lies more than 20~px from the video
+        anchor (\emph{jump}).
+  \item[Reconstruction]: when only one dot is valid, the other is rebuilt
+        from the dot distance measured at rest (the tank is rigid). This is the
+        ``anti-wave'' mechanism of V12.
+  \item[Anchor refinement]: during the first $\max(30,\,3\,\mathrm{fps}/f_\text{exc})$
+        frames with two genuine detections, the anchor becomes their mean.
+\end{description}
+
+\subsection{Blob detection and fallback}
+
+\code{detect\_dots\_blobs} is the port of \code{detectar\_dots.m} (V12
+\code{METODO\_DOTS='morfologico'}): in each half, the darkest 1\,\% of the
+pixels is thresholded, connected components touching the border or smaller
+than 10~px are removed, and blobs with area in $(20, 600)$~px and eccentricity
+below 0.9 are kept; the one closest in $x$ to the previous position is taken
+(rejected beyond 50~px).
+
+\begin{itemize}
+  \item \textbf{Dot without template} (calibration made by blobs): that dot is
+        found by blob detection in every frame, through the same gates and
+        reconstruction.
+  \item \textbf{Fallback} (not in V12): when the template loses \emph{both}
+        dots in a frame, so neither can be rebuilt from the other, blobs are
+        tried before the last position is held. A blob must also stay within
+        20~px of the last row. \code{TrackerParams.blob\_fallback} switches it off.
+\end{itemize}
+
+At the end of each video the log reports the percentage of reconstructed
+frames per dot (warning above 30\,\%) and, when it happened, the frames where
+both dots were lost, how many the fallback found and how many kept the last
+position (warning above 5\,\%).
+
+% ---------------------------------------------------------------------
+\section{Statistics and error bars}\label{sec:stats}
+
+Each point of a response curve is a mean over the steady-state window; its
+error bar measures the variation around that mean (\code{stats.error\_bar},
+port of \code{erro\_media.m}):
+\begin{equation}
+  \text{std:}\quad \sigma = \sqrt{\frac{1}{n-1}\sum_i (x_i - \bar x)^2},\qquad
+  \text{sem:}\quad \frac{\sigma}{\sqrt{n_\text{eff}}},
+\end{equation}
+where the samples $x_i$ are per-cycle quantities (peaks, troughs, segment
+phases) and $n_\text{eff}$ is the number of independent \emph{cycles}, not of
+frames (consecutive frames are correlated). \code{std} describes the
+cycle-to-cycle spread of the response; \code{sem} the uncertainty of the mean.
+With fewer than two samples the error is \code{NaN}.
+
+% =====================================================================
+\part*{Part C --- Inside the code}
+\addcontentsline{toc}{part}{Part C --- Inside the code}
+% =====================================================================
+
+\section{Package layout}\label{sec:code}
+
+{\small
+\begin{longtable}{@{}p{0.3\textwidth}p{0.65\textwidth}@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\endhead
+\code{cli.py} & the \code{slosh} command: \code{run}, \code{calibrate}, \code{plot}, \code{gui} \\
+\code{config.py} & reading and validation of the \code{.toml}; legacy keys; \code{Region} (ROI) \\
+\code{calibration.py} & calibration files (slosh JSON, MATLAB \code{.mat}), loading, compatibility checks \\
+\code{calibrate.py} & the calibration itself (walls/dots from four points, rest state) \\
+\code{calibration\_plot.py}, \code{calibration\_picker.py} & check image; click window \\
+\code{video.py} & \code{VideoSource}: OpenCV or PyAV reading, own YUV$\to$RGB conversion, seek/sequential \\
+\code{dots.py} & enhancement, templates, template matching, blobs, \code{DotTracker} \\
+\code{surface.py} & filters, \code{detect\_surface}, \code{postprocess\_profile} \\
+\code{physics.py} & $f_1$, per-frame metrics, phase fit, semi-amplitude \\
+\code{stats.py} & error bars, one peak per cycle \\
+\code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, saving, response files, merge \\
+\code{filenames.py} & output names and legacy MATLAB names \\
+\code{plots.py} & figures per video and response curves \\
+\code{viewer.py} & OpenCV window of \code{--show-frames} \\
+\code{matlab\_compat.py} & exact equivalents of MATLAB functions (\code{movmedian}, \code{filloutliers}, \code{fillmissing}, \code{prctile}, \code{findpeaks}, rounding) \\
+\code{analysis/} & analyses on the \code{.dat} files, without video \\
+\midrule
+\code{gui/app.py} & entry point, theme, error dialog \\
+\code{gui/main\_window.py} & window, sidebar, menus, page switching, close checks \\
+\code{gui/home.py}, \code{scan.py}, \code{preview.py} & Home page; folder scanning (no Qt); previews \\
+\code{gui/configuration.py} & Configuration page and ROI drawing \\
+\code{gui/config\_doc.py} & editing the \code{.toml} with \code{tomlkit} (no Qt) \\
+\code{gui/roi\_view.py} & detection on one frame for the ROI view (no Qt) \\
+\code{gui/info.py}, \code{help\_texts.py} & \textcircled{\scriptsize i} buttons and their texts \\
+\code{gui/wheel.py} & wheel guard for combo and spin boxes \\
+\code{gui/processing.py} & Processing page: queue, docks, replay bar, export entry \\
+\code{gui/worker.py} & \code{ProcessingWorker} (thread) and \code{FrameSink} \\
+\code{gui/jobs.py} & job queue (no Qt) \\
+\code{gui/live.py} & \code{FrameView} (animation), \code{TracePlot} (CM traces), \code{paint\_frame} \\
+\code{gui/replay.py} & temporary frame cache (\code{SessionCache}, \code{Recording}) \\
+\code{gui/export.py}, \code{export\_dialog.py} & replay export (rendering + PyAV encoding) and its dialog \\
+\code{gui/results.py}, \code{results\_data.py} & Results page; loading, views, peaks (no Qt) \\
+\code{gui/theme.py} & dark/light/system themes (QSS) \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Data model}
+
+\begin{description}
+  \item[\code{Config}] everything of the \code{.toml}, with absolute paths, the
+        list of \code{Run} (\code{freq}, \code{video}, \code{t\_start},
+        \code{t\_end}) and helpers \code{roi\_for(freq)}, \code{y\_max\_for(freq)},
+        \code{set\_output\_folder(dir)}.
+  \item[\code{Calibration}] \code{y\_ref}, \code{rest\_center\_x}, \code{offset\_l},
+        \code{offset\_r}, \code{px\_to\_mm}, \code{rest} (dot positions),
+        \code{tpl\_l}, \code{tpl\_r}, plus what it was made with (ROIs, decoder,
+        filter, enhancement).
+  \item[\code{VideoResult}] the series and scalars of one video (see
+        \S\ref{sec:outputs}), the timings and the dot anchor for the next video.
+\end{description}
+
+\section{Architecture of the interface}\label{sec:gui-arch}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 10mm,
+  ui/.style={draw, rounded corners=2pt, fill=accent!8, align=center, font=\small, minimum height=10mm, text width=30mm},
+  th/.style={draw, rounded corners=2pt, fill=OliveGreen!10, align=center, font=\small, minimum height=10mm, text width=30mm},
+  st/.style={draw, rounded corners=2pt, fill=black!5, align=center, font=\small, minimum height=10mm, text width=30mm},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+  \node[ui] (page) {\code{ProcessingPage}\\(UI thread)};
+  \node[th, right=25mm of page] (worker) {\code{ProcessingWorker}\\(QThread)};
+  \node[th, below=of worker] (pipe) {\code{pipeline.}\\\code{analyze\_video}};
+  \node[th, below=of pipe] (sink) {\code{FrameSink}};
+  \node[st, below=of sink] (cache) {\code{SessionCache}\\JPEG + overlay};
+  \node[ui, below=of page] (view) {\code{FrameView},\\\code{TracePlot}};
+  \node[ui, left=25mm of cache] (exp) {\code{ExportDialog}\\\code{export\_recording}};
+  \draw[arr] (page) -- node[lab]{start / stop / pause} (worker);
+  \draw[arr] (worker) -- node[lab]{one job at a time} (pipe);
+  \draw[arr] (pipe) -- node[lab]{viewer.show(frame)} (sink);
+  \draw[arr] (sink) -- node[lab]{every frame} (cache);
+  \draw[arr] (sink.north west) -- node[lab, sloped]{signals: frame ($\le$30/s), progress, log} (view.east);
+  \draw[arr] (cache) -- node[lab]{export} (exp);
+  \draw[arr] (cache.north west) -- node[lab, sloped]{replay} (view.south east);
+\end{tikzpicture}
+\caption{Threads and data flow on the Processing page.}
+\end{figure}
+
+\begin{itemize}
+  \item The pipeline runs in a worker thread; the UI thread only draws.
+  \item The pipeline calls a \emph{viewer} (\code{FrameSink}) for every frame.
+        It records every frame in the replay cache (about 3~ms) and sends a
+        frame to the UI at most 30 times per second, and only when the previous
+        one has been drawn (\code{busy} flag), so the animation never slows the
+        processing down.
+  \item \code{progress} callbacks carry the raw CM of each frame to the live
+        traces and the Information panel; raising inside them is how
+        \menu{Stop} interrupts a video.
+  \item Results are saved by the worker after each video (\code{save\_video\_result},
+        \code{merge\_summary}, figures); the Results page reloads that folder.
+  \item Qt-free modules (\code{jobs}, \code{scan}, \code{config\_doc},
+        \code{roi\_view}, \code{replay}, \code{results\_data}) hold the logic,
+        so it can be tested without a display.
+\end{itemize}
+
+\section{Parity with MATLAB}\label{sec:parity}
+
+\slosh{} is a port of V12, and the differences are deliberate and documented
+in \code{docs/matlab\_parity.md}. The main points:
+
+\begin{itemize}
+  \item MATLAB functions are reproduced exactly in \code{matlab\_compat.py}
+        (rounding half away from zero, \code{movmedian} end handling,
+        \code{filloutliers}, \code{fillmissing(pchip)}, \code{prctile},
+        \code{findpeaks}, \code{regionprops} eccentricity and label order).
+  \item \code{normxcorr2} is replaced by \code{cv2.matchTemplate} (same
+        formula, only full-overlap positions: faster, no spurious edge peaks).
+  \item \code{seek} reading instead of decoding from frame 1 (\code{sequential}
+        keeps strict parity).
+  \item The decoder \code{auto} reproduces MATLAB's colours; \code{opencv}
+        (BT.601) does not.
+  \item Additions of \slosh: more filters and decoders, the blob fallback of the
+        dot tracker, configurable crest/trough exclusion, merge of partial
+        series, the interface.
+\end{itemize}
+
+\section{Testing and development}\label{sec:dev}
+
+\begin{lstlisting}
+pip install -e ".[dev,gui]"
+pytest                     # about 160 tests, synthetic images, no video needed
+pytest tests/test_dots_tracker.py -q
+\end{lstlisting}
+
+The interface tests run with Qt's \code{offscreen} platform. Conventions:
+0-based indices everywhere except in the configuration and calibration files;
+English names in code, files and interface; comments explain \emph{why}.
+
+\subsection{Extending the code}
+
+\begin{description}
+  \item[A new surface channel] add it to \code{CHANNELS} and to
+        \code{detection\_channel} in \code{surface.py} (scaled to about
+        $[0,1]$), describe it in \code{gui/help\_texts.py}, add a test in
+        \code{tests/test\_video\_filters.py}. The Configuration page lists it
+        automatically.
+  \item[A new output] add the field to \code{VideoResult}, compute it in
+        \code{analyze\_video}, write it in \code{save\_video\_result} or
+        \code{\_summary\_tables}, name it in \code{filenames.py}, add a view in
+        \code{gui/results\_data.py}.
+  \item[A new setting] add it to \code{Config} and \code{load\_config}
+        (validation), to \code{FIELDS} and \code{TEMPLATE} of
+        \code{gui/config\_doc.py}, to the form in \code{gui/configuration.py}
+        (with an \textcircled{\scriptsize i} text), to the README table.
+\end{description}
+
+\subsection{Roadmap}
+
+\begin{itemize}
+  \item Calibration page in the interface.
+  \item Filter and decoder chosen automatically (machine learning on labelled frames).
+  \item Processing several frequencies in parallel.
+  \item Sub-pixel surface detection, calibrated scale and per-column $y_\text{ref}$.
+  \item Duffing model fit to the response curves.
+  \item Example video and continuous integration.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Troubleshooting}\label{sec:trouble}
+
+{\small
+\begin{longtable}{@{}p{0.42\textwidth}p{0.53\textwidth}@{}}
+\toprule
+Symptom & Cause / solution \\
+\midrule
+\endhead
+\code{Calibration INCOMPATIBLE with the dot ROI} & \code{[roi\_dots]} changed after the calibration: fix it or recalibrate \\
+\code{Dot enhancement INCOMPATIBLE} & \code{dot\_enhance} differs from the calibration \\
+\code{Calibration INCOMPATIBLE with the surface ROI} & \code{[roi] y\_min} changed ($y_\text{ref}$ is a row of the ROI): recalibrate \\
+\code{No calibration found} & run \code{slosh calibrate} (or point to the MATLAB files) \\
+\code{Set [calibration] decay\_video} & none or several \code{*d} videos: say which one \\
+\code{The free surface was not found on the rest frames} & check \code{[roi]}, \code{filter\_mode}, \code{y\_max\_search} on the decay video \\
+\code{TOMLDecodeError} at line 1, column 1 & file saved as UTF-8 \emph{with BOM} (PowerShell 5.1): save without BOM \\
+The surface dives to the bottom & lower \code{y\_max\_search} or set it per frequency \\
+Wrong surface next to the walls & increase \code{wall\_margin\_px} \\
+The surface is lost or jumps & another filter (\code{--filter \ldots\ --show-frames} or the ROI view), adjust \code{threshold}, use \code{decoder = "auto"} \\
+\code{a dot was reconstructed in >30\%} & check the dot ROI and the templates in \code{calibration\_check.png} \\
+\code{position held \ldots\ >5\%} & both dots lost often: dot ROI, lighting, recalibrate \\
+\code{calibration made with decoder = \ldots} & recalibrate with the current decoder/filter \\
+The interface does not start & delete \code{.venv} and run the launcher again (needs internet) \\
+Slow processing & test with \code{--max-frames 300} and one \code{--freq}; switch the animation off \\
+\bottomrule
+\end{longtable}
+}
+
+% ---------------------------------------------------------------------
+\appendix
+\section{Glossary}
+
+\begin{description}[style=nextline]
+  \item[$\Omega$] forcing frequency divided by $f_1$; frequency code $=1000\,\Omega$.
+  \item[$y_\text{ref}$] still-water row inside the surface ROI (from the calibration).
+  \item[$s$, \code{px\_to\_mm}] scale in mm per pixel.
+  \item[$\zeta$] free-surface elevation above still water (mm, positive = crest).
+  \item[$\eta(x,t)$] water height above the bottom in the tank frame (mm).
+  \item[$\hat X$, $\hat Y$] CM semi-amplitudes normalised by $w$ and $h$ (\%).
+  \item[$\Delta\varphi$] phase of the CM relative to the tank motion.
+  \item[Template] image patch of a dot, matched by normalised cross-correlation.
+  \item[Blob] connected dark region found by thresholding (morphological method).
+  \item[Steady-state window] $[t_\text{start}, t_\text{end}]$, where every mean is taken.
+  \item[Replay] temporary recording of the animation, deleted on exit.
+\end{description}
+
+\section{Reference}
+
+B.~B\"auerlein and K.~Avila (2021). Phase lag predicts nonlinear response
+maxima in liquid-sloshing experiments. \emph{Journal of Fluid Mechanics} 925,
+A22. \url{https://doi.org/10.1017/jfm.2021.576}
+
+\end{document}

@@ -18,3 +18,13 @@ results/*
 !results/README.md
 #checklist
 docs/CHECKLIST_pendencias.md
+docs/manual/figures/config_channel_crop.png
+docs/manual/figures/config_frame.png
+docs/manual/figures/config_roiview_crop.png
+docs/manual/figures/export_dialog.png
+docs/manual/figures/home.png
+docs/manual/figures/info_popup.png
+docs/manual/figures/processing_focus.png
+docs/manual/figures/processing.png
+docs/manual/figures/results_response.png
+docs/manual/figures/results_series.png
