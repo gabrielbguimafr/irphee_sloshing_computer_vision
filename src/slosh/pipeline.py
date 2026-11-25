@@ -232,6 +232,14 @@ def analyze_video(
     log(f"  Dot reconstruction: L={fL:.0f}% R={fR:.0f}% of frames")
     if fL > 30 or fR > 30:
         log("  WARNING: a dot was reconstructed in >30% of the frames — recalibrate the dot ROI.")
+    st = tracker.stats()
+    if st["both_lost"]:
+        n = max(st["frames"], 1)
+        log(f"  Both dots lost by the template in {st['both_lost']} frames ({100 * st['both_lost'] / n:.1f}%): "
+            f"blob fallback found L={st['blob_l']} R={st['blob_r']}; position held in {st['held']} frames")
+        if st["held"] > 0.05 * n:
+            log("  WARNING: the tank position was held (no dot found) in >5% of the frames — "
+                "check the dot ROI and the lighting.")
 
     # --- BLOCK 4.5: DC removal ---
     win = slice(fs - 1, fe)

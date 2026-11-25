@@ -240,15 +240,26 @@ class TrackerParams:
     acq_score_min: float = 0.45
     acq_max_dx: float = 150.0
     acq_max_dy: float = 80.0
+    # blob detection (detectar_dots.m) when the template loses BOTH dots in a
+    # frame, before the position is held; always for a dot without template
+    blob_fallback: bool = True
+    blob_max_dy: float = 20.0   # the blob centre must stay this close (px) to the last y
 
 
 @dataclass
 class DotTracker:
-    """Dot-tracking state machine, identical to V12.
+    """Dot-tracking state machine of V12, plus a blob fallback.
 
     rest: rest position from the calibration (ref_*_rest, 0-based).
     prev_anchor: anchor inherited from the previous video (targeted search of
     the acquisition step).
+
+    Each dot is found by template matching when the calibration has its
+    template, otherwise by blob detection (``detect_dots_blobs``, the
+    morphological method of V12). When the template loses BOTH dots in a
+    frame (so neither can be rebuilt from the other), blobs are tried before
+    the last position is held. Blob positions go through the same step and
+    jump gates as the template ones.
     """
 
     tpl_l: np.ndarray | None
@@ -258,6 +269,7 @@ class DotTracker:
     n_anchor_frames: int
     p: TrackerParams = field(default_factory=TrackerParams)
     log: callable = print
+    blob: BlobParams = field(default_factory=BlobParams)
 
     def __post_init__(self):
         cxL, cyL, cxR, cyR = self.rest
@@ -272,25 +284,54 @@ class DotTracker:
         self.dist_y = cyR - cyL
         self.n_frames = 0
         self.n_recon = [0, 0]
-        if (self.tpl_l is None or self.tpl_l.size == 0) or (self.tpl_r is None or self.tpl_r.size == 0):
-            # TODO(port): detectar_dots.m (morphological method) for the side without a template
-            raise NotImplementedError(
-                "Dot template missing from the calibration. The morphological method "
-                "(detectar_dots.m) has not been ported yet — recalibrate in MATLAB."
-            )
+        self.n_blob = [0, 0]        # frames rescued by the blob fallback, per dot
+        self.n_both_lost = 0        # frames where the primary detection lost both dots
+        self.n_held = 0             # frames with no dot at all (last position held)
+        self.has_tpl = [t is not None and np.asarray(t).size > 0 for t in (self.tpl_l, self.tpl_r)]
+        if not all(self.has_tpl):
+            sides = " and ".join(n for n, h in zip(("left", "right"), self.has_tpl) if not h)
+            self.log(f"  Dots: no template for the {sides} dot — blob detection (detectar_dots.m) used for it")
+
+    # -- detection of one dot ---------------------------------------------------
+    @staticmethod
+    def _half(roi, side):
+        hw = roi.shape[1] // 2
+        return (roi[:, :hw], 0) if side == 0 else (roi[:, hw:], hw)
+
+    def _blob(self, roi, side, prior_x, prior_y, max_dy):
+        """Blob in the dot's half of the ROI, closest in x to ``prior_x`` (the
+        biggest one without a prior), rejected beyond ``max_dy`` of ``prior_y``."""
+        img, off = self._half(roi, side)
+        px = prior_x - off if np.isfinite(prior_x) else np.nan
+        x, y, ok = _detect_half(img, px, self.blob)
+        if ok and np.isfinite(prior_y) and abs(y - prior_y) > max_dy:
+            ok = False
+        return (x + off, y, True) if ok else (np.nan, np.nan, False)
+
+    def _detect(self, roi, anc, sr_x, sr_y, score_min, max_dy):
+        """Primary detection of both dots: [(x, y, ok, score), ...] (score NaN for a blob)."""
+        out = []
+        for side, tpl in ((0, self.tpl_l), (1, self.tpl_r)):
+            i = 2 * side
+            if self.has_tpl[side]:
+                img, off = self._half(roi, side)
+                lx = anc[i] - off if not np.isnan(anc[i]) else np.nan
+                x, y, sc, ok = match_template_local(img, tpl, lx, anc[i + 1], sr_x, sr_y, score_min)
+                out.append((x + off if ok else x, y, ok, sc))
+            else:
+                x, y, ok = self._blob(roi, side, anc[i], anc[i + 1], max_dy)
+                out.append((x, y, ok, np.nan))
+        return out
 
     # -- acquisition on the first frame of the video ------------------------
     def _acquire(self, roi, label=""):
         p = self.p
-        (xl, yl, okl, sl), (xr, yr, okr, sr) = detect_dots_template(
-            roi, self.tpl_l, self.tpl_r, tuple(self.prev_anchor),
-            p.acq_radius_x, p.acq_radius_y, p.acq_score_min,
-        )
+        (xl, yl, okl, sl), (xr, yr, okr, sr) = self._detect(
+            roi, tuple(self.prev_anchor), p.acq_radius_x, p.acq_radius_y, p.acq_score_min, p.acq_max_dy)
         mode = "target"
         if not okl or not okr:
-            (wxl, wyl, wokl, wsl), (wxr, wyr, wokr, wsr) = detect_dots_template(
-                roi, self.tpl_l, self.tpl_r, (np.nan,) * 4, score_min=p.acq_score_min,
-            )
+            (wxl, wyl, wokl, wsl), (wxr, wyr, wokr, wsr) = self._detect(
+                roi, (np.nan,) * 4, p.acq_radius_x, p.acq_radius_y, p.acq_score_min, p.acq_max_dy)
             if not okl and wokl:
                 xl, yl, okl, sl = wxl, wyl, wokl, wsl
             if not okr and wokr:
@@ -304,11 +345,23 @@ class DotTracker:
             self.vid_anchor[2:4] = [xr, yr]
             self.prev_anchor = (self.prev_anchor[0], self.prev_anchor[1], xr, yr)
         a = self.vid_anchor
+        how = ["blob" if not self.has_tpl[0] else f"NCC={sl:.3f}",
+               "blob" if not self.has_tpl[1] else f"NCC={sr:.3f}"]
         self.log(
-            f"  Dot acquisition [{label}|{mode}]: L NCC={sl:.3f}@({a[0]:.0f},{a[1]:.0f}) ok={int(okl)} | "
-            f"R NCC={sr:.3f}@({a[2]:.0f},{a[3]:.0f}) ok={int(okr)}"
+            f"  Dot acquisition [{label}|{mode}]: L {how[0]}@({a[0]:.0f},{a[1]:.0f}) ok={int(okl)} | "
+            f"R {how[1]}@({a[2]:.0f},{a[3]:.0f}) ok={int(okr)}"
         )
         self.reacquired = True
+
+    def _gate(self, side, x, ok) -> bool:
+        p, i = self.p, 2 * side
+        # STEP gate (only while tracking)
+        if self.ok_prev[side] and ok and not np.isnan(self.last[i]) and abs(x - self.last[i]) > p.max_dot_step:
+            return False
+        # JUMP gate vs. the video's rest position
+        if ok and not np.isnan(self.vid_anchor[i]) and abs(x - self.vid_anchor[i]) > p.max_dot_jump:
+            return False
+        return bool(ok)
 
     # -- one frame ------------------------------------------------------------
     def update(self, roi, label="") -> tuple[float, float, float, float, bool, bool]:
@@ -327,20 +380,25 @@ class DotTracker:
             else:
                 anc += self.last[i : i + 2]
 
-        (xl, yl, okl, _), (xr, yr, okr, _) = detect_dots_template(
-            roi, self.tpl_l, self.tpl_r, tuple(anc), p.search_radius_x, p.search_radius_y, p.score_min
-        )
+        (xl, yl, okl, _), (xr, yr, okr, _) = self._detect(
+            roi, tuple(anc), p.search_radius_x, p.search_radius_y, p.score_min, p.blob_max_dy)
         now = [xl, yl, xr, yr]
-        ok = [okl, okr]
+        ok = [self._gate(0, xl, okl), self._gate(1, xr, okr)]
 
-        for side in (0, 1):
-            i = 2 * side
-            # STEP gate (only while tracking)
-            if self.ok_prev[side] and ok[side] and not np.isnan(self.last[i]) and abs(now[i] - self.last[i]) > p.max_dot_step:
-                ok[side] = False
-            # JUMP gate vs. the video's rest position
-            if ok[side] and not np.isnan(self.vid_anchor[i]) and abs(now[i] - self.vid_anchor[i]) > p.max_dot_jump:
-                ok[side] = False
+        # BLOB FALLBACK: both dots lost, so neither can be rebuilt from the other
+        fallback = [False, False]
+        if not ok[0] and not ok[1]:
+            self.n_both_lost += 1
+            if p.blob_fallback:
+                for side in (0, 1):
+                    if not self.has_tpl[side]:
+                        continue                       # already searched by blob
+                    i = 2 * side
+                    x, y, okb = self._blob(roi, side, anc[i], anc[i + 1], p.blob_max_dy)
+                    if self._gate(side, x, okb):
+                        now[i : i + 2] = [x, y]
+                        ok[side] = fallback[side] = True
+                        self.n_blob[side] += 1
 
         recon = [False, False]
         if ok[0] and not ok[1] and not np.isnan(self.dist_x):
@@ -353,13 +411,15 @@ class DotTracker:
         self.n_frames += 1
         self.n_recon[0] += recon[0]
         self.n_recon[1] += recon[1]
+        if not ok[0] and not ok[1]:
+            self.n_held += 1
 
         for side in (0, 1):
             if ok[side]:
                 self.last[2 * side : 2 * side + 2] = now[2 * side : 2 * side + 2]
 
         # anchor refinement: mean of genuine detections during the first period
-        if not self.anchor_refined and ok[0] and ok[1] and not any(recon):
+        if not self.anchor_refined and ok[0] and ok[1] and not any(recon) and not any(fallback):
             self.acc += np.array(now)
             self.n_acc += 1
             if self.n_acc >= self.n_anchor_frames:
@@ -379,3 +439,9 @@ class DotTracker:
         if self.n_frames == 0:
             return 0.0, 0.0
         return 100 * self.n_recon[0] / self.n_frames, 100 * self.n_recon[1] / self.n_frames
+
+    def stats(self) -> dict:
+        """Frame counts of the tracking (for the log)."""
+        return {"frames": self.n_frames, "recon_l": self.n_recon[0], "recon_r": self.n_recon[1],
+                "both_lost": self.n_both_lost, "blob_l": self.n_blob[0], "blob_r": self.n_blob[1],
+                "held": self.n_held}

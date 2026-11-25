@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..dots import detect_dots_template, enhance_dot
+from ..dots import detect_dots_blobs, detect_dots_template, enhance_dot
 from ..matlab_compat import round_half_away
 from ..physics import frame_metrics
 from ..surface import SurfaceParams, detect_surface, detection_channel, postprocess_profile
@@ -53,18 +53,28 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         rd = cfg.roi_dots
         roi_d = enhance_dot(rd.crop(frame_rgb), cfg.dot_enhance, cfg.dot_enhance_method)
         center = cal.rest_center_x
-        if cal.tpl_l is not None and cal.tpl_r is not None:
-            (xl, yl, okl, _), (xr, yr, okr, _) = detect_dots_template(
-                roi_d, cal.tpl_l, cal.tpl_r, cal.rest, SEARCH_X, SEARCH_Y, SCORE_MIN)
-            found = (bool(okl), bool(okr))
-            dx, dy = rd.x0 - roi.x0, rd.y0 - roi.y0
-            dots_xy = [(x + dx, y + dy) for x, y, ok in ((xl, yl, okl), (xr, yr, okr)) if ok and np.isfinite(x)]
-            if okl and okr:
-                center = (xl + xr) / 2 + rd.x0
-            else:
-                notes.append("dots not both found: tank centre at rest used")
+        # template when the calibration has one; blob detection (as the
+        # processing's fallback) for a dot without template or not found by it
+        (xl, yl, okl, _), (xr, yr, okr, _) = detect_dots_template(
+            roi_d, cal.tpl_l, cal.tpl_r, cal.rest, SEARCH_X, SEARCH_Y, SCORE_MIN)
+        if not (okl and okr):
+            (bxl, byl, bokl), (bxr, byr, bokr) = detect_dots_blobs(roi_d, cal.rest[0], cal.rest[2])
+            used = []
+            if not okl and bokl:
+                xl, yl, okl = bxl, byl, True
+                used.append("left")
+            if not okr and bokr:
+                xr, yr, okr = bxr, byr, True
+                used.append("right")
+            if used:
+                notes.append(f"{' and '.join(used)} dot found by blob detection (no template match)")
+        found = (bool(okl), bool(okr))
+        dx, dy = rd.x0 - roi.x0, rd.y0 - roi.y0
+        dots_xy = [(x + dx, y + dy) for x, y, ok in ((xl, yl, okl), (xr, yr, okr)) if ok and np.isfinite(x)]
+        if okl and okr:
+            center = (xl + xr) / 2 + rd.x0
         else:
-            notes.append("no dot templates in the calibration: tank centre at rest used")
+            notes.append("dots not both found: tank centre at rest used")
         y_ref = cal.y_ref
         mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
         col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
