@@ -476,6 +476,12 @@ class ConfigurationPage(QWidget):
         f.addRow("Search window", with_info(self.window_spin, "search_window", "Search window", stretch=False))
         f.addRow("y_max_search", with_info(self.ymax_spin, "y_max_search", "y_max_search", stretch=False))
         f.addRow("Wall margin", with_info(self.margin_spin, "wall_margin", "Wall margin", stretch=False))
+        self.crest_pct_spin = self._spin(0.0, 49.9, 0.5, 1, " %")
+        self.crest_pct_spin.setToolTip("Crest/trough of each frame: % of the columns ignored at each end "
+                                       "(V12: 1 %; 0 = plain max/min)")
+        self._watch(self.crest_pct_spin)
+        f.addRow("Crest / trough", with_info(self.crest_pct_spin, "crest_exclude", "Crest and trough: outliers left out",
+                                             stretch=False))
         self.enhance_check = QCheckBox("enhance (low contrast)")
         self.enhance_method = QComboBox()
         self.enhance_method.addItems(["tophat", "channel"])
@@ -850,6 +856,7 @@ class ConfigurationPage(QWidget):
             self.window_spin.setValue(int(d["search_window"]))
             self.ymax_spin.setValue(int(d["y_max_search"]))
             self.margin_spin.setValue(int(d["wall_margin_px"]))
+            self.crest_pct_spin.setValue(float(d["crest_trough_exclude_pct"]))
             self.enhance_check.setChecked(bool(d["dot_enhance"]))
             self.enhance_method.setCurrentText(str(d["dot_enhance_method"]))
             self._select(self.decoder_box, v["reading"]["decoder"])
@@ -921,6 +928,7 @@ class ConfigurationPage(QWidget):
         d["search_window"] = self.window_spin.value()
         d["y_max_search"] = self.ymax_spin.value()
         d["wall_margin_px"] = self.margin_spin.value()
+        d["crest_trough_exclude_pct"] = self.crest_pct_spin.value()
         d["dot_enhance"] = self.enhance_check.isChecked()
         d["dot_enhance_method"] = self.enhance_method.currentText()
         v["reading"]["decoder"] = self.decoder_box.currentData()

@@ -181,7 +181,7 @@ def analyze_video(
             prev_profile = profile
 
             # --- PART 4: CM, amplitudes, η ---
-            m = frame_metrics(profile, cal.y_ref, mid, col_l, col_r, rest_depth_px, px)
+            m = frame_metrics(profile, cal.y_ref, mid, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
             cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
             amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
             crest[i], trough[i] = m.crest_px, m.trough_px

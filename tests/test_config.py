@@ -170,3 +170,34 @@ def test_output_folder_override(tmp_path):
     (tmp_path / "elsewhere" / "data" / "calibration.json").write_text("{}")
     c.set_output_folder(tmp_path / "elsewhere")
     assert c.calibration == tmp_path / "elsewhere" / "data" / "calibration.json"
+
+
+def test_crest_trough_exclusion(tmp_path):
+    """[detection] crest_trough_exclude_pct: percentiles 100−p / p of ζ (V12: 1); 0 = max/min."""
+    import numpy as np
+
+    from slosh.config import load_config
+    from slosh.physics import frame_metrics
+
+    w = 200
+    profile = np.full(w, 100.0)                 # still water at y_ref = 100 ...
+    profile[60:110] = 80.0                      # ... a crest 20 px high, 50 columns wide
+    profile[150] = 40.0                         # one wrong column (run-up spike, 60 px)
+    profile[170] = 130.0                        # one wrong column below
+    args = (profile, 100.0, 100, 0, w - 1, 400.0, 0.5)
+    assert frame_metrics(*args).crest_px == pytest.approx(20.0)           # default 1 %: spike ignored
+    assert frame_metrics(*args, crest_exclude_pct=1.0).trough_px == pytest.approx(0.0)
+    m0 = frame_metrics(*args, crest_exclude_pct=0.0)                       # plain max / min
+    assert (m0.crest_px, m0.trough_px) == (60.0, -30.0)
+
+    base = ('[paths]\nvideo = "v_{freq}.mp4"\noutput_data = "d"\n'
+            "[roi]\ny_min = 1\ny_max = 10\nx_min = 1\nx_max = 10\n"
+            "[roi_dots]\ny_min = 1\ny_max = 10\nx_min = 1\nx_max = 10\n"
+            '[runs]\nfreq = ["0900"]\nt_start = [1]\nt_end = [2]\n')
+    (tmp_path / "a.toml").write_text(base, encoding="utf-8")
+    assert load_config(tmp_path / "a.toml").crest_exclude_pct == 1.0       # V12 default
+    (tmp_path / "b.toml").write_text(base + "[detection]\ncrest_trough_exclude_pct = 2.5\n", encoding="utf-8")
+    assert load_config(tmp_path / "b.toml").crest_exclude_pct == 2.5
+    (tmp_path / "c.toml").write_text(base + "[detection]\ncrest_trough_exclude_pct = 60\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="crest_trough_exclude_pct"):
+        load_config(tmp_path / "c.toml")

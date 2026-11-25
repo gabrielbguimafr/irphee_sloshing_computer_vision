@@ -51,6 +51,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("detection", "search_window", 200),
     ("detection", "y_max_search", 808),
     ("detection", "wall_margin_px", 2),
+    ("detection", "crest_trough_exclude_pct", 1.0),
     ("detection", "dot_enhance", False),
     ("detection", "dot_enhance_method", "tophat"),
     ("detection", "y_max_search_freq", {}),
@@ -106,6 +107,7 @@ filter_mode = "V_drop"
 search_window = 200
 y_max_search = 808
 wall_margin_px = 2
+crest_trough_exclude_pct = 1.0   # % of the columns ignored at each end for crest / trough (0 = max / min)
 dot_enhance = false
 dot_enhance_method = "tophat"
 
@@ -129,6 +131,10 @@ t_end   = []
 def _plain(v):
     """tomlkit item -> plain Python value."""
     return v.unwrap() if hasattr(v, "unwrap") else v
+
+
+def _both_numbers(a, b) -> bool:
+    return all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b))
 
 
 def _num(v):
@@ -181,6 +187,9 @@ class ConfigDoc:
             if sec not in values or (key is not None and key not in values[sec]):
                 continue
             new = values[sec] if key is None else values[sec][key]
+            present = (key in self.doc) if sec == "" else (sec in self.doc and key is not None and key in self.doc[sec])
+            if key is not None and not present and new == _default:
+                continue                    # a default value is not added to a file that does not have it
             if sec == "":
                 self._set(self.doc, key, new)
                 continue
@@ -230,8 +239,8 @@ class ConfigDoc:
             new = _num(new)
         if key in container:
             old = _plain(container[key])
-            if old == new and type(old) is type(new):
-                return
+            if old == new and (type(old) is type(new) or _both_numbers(old, new)):
+                return                                     # 1.0 in the file stays 1.0
             if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
                 arr = container[key]                       # element by element: keeps the alignment
                 for i, (a, b) in enumerate(zip(old, new)):
