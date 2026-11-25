@@ -23,7 +23,7 @@ Legend: ✅ ported · ⚠️ ported but outdated or different · ❌ missing · 
 | BLOCKS 0–2 | parameters, ROIs, paths, time windows | `config.py` + TOML | ✅ (only the TOML of depth 4000 exists) |
 | BLOCK 0 `TIPO_ERRO` | `'std'` or `'sem'` for the error bars | `[output] error_type` | ✅ |
 | BLOCK 0 `MODO_DETECCAO='canny'` | Canny detection (fallback) | — | ❌ |
-| BLOCK 0 `METODO_DOTS='morfologico'` | blob-based dots (`detectar_dots.m`) | `NotImplementedError` | ❌ |
+| BLOCK 0 `METODO_DOTS='morfologico'` | blob-based dots (`detectar_dots.m`) | `dots.DotTracker` (dot without template) | ✅ |
 | BLOCK 0 `offset_*_default` | default walls without a `.mat` | — | ❌ (the `.mat` is required) |
 | BLOCK 3 | natural frequency f₁ of mode 1 | `physics.natural_frequency` | ✅ |
 | BLOCK 3.5 | wall calibration (`calibrar_paredes.m`) | `calibrate.calibrate_walls` (`slosh calibrate`) | ✅ (2026-11-20) |
@@ -100,7 +100,7 @@ running any video** (`tools/validate_error_bars.py`).
 | `obter_roi_adaptativa.m`, `obter_y_max_busca.m` | `Config` | ✅ |
 | `picos_por_ciclo.m` | `stats.peaks_per_cycle` (+ `matlab_compat.findpeaks`) | ✅ |
 | `erro_media.m` | `stats.error_bar` | ✅ |
-| `detectar_dots.m` (morphological) | `dots.detect_dots_blobs` | ✅ used by the calibration; the tracker does not fall back to it yet |
+| `detectar_dots.m` (morphological) | `dots.detect_dots_blobs` | ✅ used by the calibration, by the tracker for a dot without template, and as fallback when the template loses both dots (slosh addition) |
 | `calibrar_paredes.m` (4 clicks + templates) | `calibrate.calibrate_walls` + `calibration_picker` | ✅ |
 | `extrair_template_dot.m` | `dots.extract_template` | ✅ |
 | `calibrar_por_decaimento.m` (22 kB) | `calibrate.calibrate_rest` | ✅ |
@@ -391,3 +391,20 @@ give the same profiles as before (integer path unchanged). `slosh calibrate`
 prints the median liquid/air colours at rest (4000/1000d with `auto`: liquid
 [255, 199, 0], air [255, 250, 183]). The calibration file records decoder and
 filter; `slosh run` warns when the config differs.
+
+## Update of 2026-11-25: blob detection in the tracker
+
+`dots.DotTracker` no longer requires the templates:
+
+* **Dot without template** (calibration made by blobs): that dot is tracked
+  with `detect_dots_blobs` every frame (V12 `METODO_DOTS='morfologico'`),
+  through the same step/jump gates and reconstruction. Checked on 064_4000
+  0900 (150 frames): tank position within 0.09 mm and CM x within 0.009 mm
+  of the template run.
+* **Fallback (slosh addition, not in V12):** when the template loses BOTH
+  dots in a frame, blobs are tried before the last position is held
+  (`TrackerParams.blob_fallback`, default on; `blob_max_dy` = 20 px). Frames
+  where only one dot is lost are unchanged (rebuilt from the other one).
+  With templates that always match, the results are identical to before.
+* The log reports, per video, the frames where both dots were lost, how many
+  the fallback found and how many kept the last position (warning above 5 %).

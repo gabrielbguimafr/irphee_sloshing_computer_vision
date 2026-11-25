@@ -10,7 +10,7 @@ Marque com `[x]` ao concluir.
 ## Detecção / física
 - [ ] **4. Investigar a queda do V_drop na parede (0960, frames ~3000–3200)**.
 - [ ] **5. Comando `slosh filters`** — ranking automático de filtros/decoders por vídeo (base para a escolha por ML).
-- [ ] **6. Fallback por blob no DotTracker** — quando o template matching falha.
+- [x] **6. Fallback por blob no DotTracker** — calibração sem template agora é processável (blob); quando o template perde os dois dots, o blob é tentado antes de congelar; o log conta os frames.
 - [ ] **7. `px_to_mm` calibrado** — escala a partir da distância medida entre os dots.
 - [ ] **8. `y_ref` por coluna** — referência de repouso coluna a coluna em vez de uma linha única.
 
