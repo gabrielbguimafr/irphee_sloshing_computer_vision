@@ -98,6 +98,7 @@ def analyze_video(
     log=print,
     viewer=None,
     progress=None,
+    decoder_threads: int = 0,
 ) -> VideoResult:
     """Processes one video. ``viewer`` (optional, ``slosh.viewer.FrameViewer``)
     shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
@@ -107,6 +108,9 @@ def analyze_video(
     raw CM of that frame (before the DC removal). An exception raised by it
     stops the processing of the video and is passed on to the caller (the
     interface uses this for its Stop button); the video file is closed anyway.
+
+    ``decoder_threads``: decoder threads for this video (0 = every core); set
+    by :mod:`slosh.parallel` when several videos are processed at once.
     """
     f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
     roi = cfg.roi_for(run.freq)
@@ -118,7 +122,7 @@ def analyze_video(
     y_ref = cal.y_ref_rows(roi.x0 + np.arange(w), cfg.y_ref_mode)
     y_ref_draw, y_ref_slope = still_water_drawing(y_ref, w)
 
-    vs = VideoSource(run.video, cfg.decoder, Region.union(roi, cfg.roi_dots))
+    vs = VideoSource(run.video, cfg.decoder, Region.union(roi, cfg.roi_dots), threads=decoder_threads)
     fps, nF = vs.fps, vs.n_frames
     fs = max(1, round_half_away(run.t_start * fps))
     fe = min(nF, round_half_away(run.t_end * fps))
@@ -161,7 +165,7 @@ def analyze_video(
     tick = t0
 
     try:
-        for k, frame in vs.frames(fs, fe, cfg.read_mode):
+        for k, frame in vs.frames(fs, fe, cfg.read_mode, prefetch=cfg.prefetch):
             now_ = time.perf_counter(); t_read += now_ - tick; tick = now_
             i = k - 1
 
@@ -323,7 +327,8 @@ def analyze_video(
         f"mean |ΔX| CM = {res.mean_abs_cm_x_mm:.2f} mm")
     t = timings
     log(
-        f"  Time: {t['total_s']:.1f} s for {t['frames']} frames — per frame: read {t['read_ms']:.1f} ms | "
+        f"  Time: {t['total_s']:.1f} s for {t['frames']} frames ({t['frames'] / max(t['total_s'], 1e-9):.1f} frames/s)"
+        f" — per frame: {'waiting for' if cfg.prefetch else 'reading'} the frame {t['read_ms']:.1f} ms | "
         f"dots {t['dots_ms']:.1f} ms | surface {t['surface_ms']:.1f} ms | post {t['post_ms']:.1f} ms"
         + (f" | display {t['display_ms']:.1f} ms" if t["display_ms"] > 0 else "")
     )

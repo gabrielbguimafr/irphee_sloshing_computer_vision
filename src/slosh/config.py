@@ -208,6 +208,8 @@ class Config:
     dot_enhance_method: str = "tophat"
     read_mode: str = "seek"       # 'seek' (fast) or 'sequential' (strict parity with MATLAB)
     decoder: str = "opencv"       # YUV -> RGB: opencv | auto | bt709 | bt601 (see slosh.video)
+    prefetch: int = 4             # frames decoded ahead in a thread while one is analysed (0 = off)
+    jobs: str | int = "auto"      # videos processed at the same time: "auto" or a number (see slosh.parallel)
     save_eta: bool = True
     error_type: str = "std"       # error bars: 'std' (spread) | 'sem' (standard error of the mean)
     save_figures: bool = True     # the 10 V12 figures (.png in output_figures)
@@ -345,6 +347,8 @@ def load_config(path: str | Path) -> Config:
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
         read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),
         decoder=_choice(d.get("reading", {}).get("decoder", "opencv"), DECODERS, "[reading] decoder"),
+        prefetch=_count(d.get("reading", {}).get("prefetch", 4), 0, 64, "[reading] prefetch"),
+        jobs=_jobs(d.get("processing", {}).get("jobs", "auto")),
         save_eta=out.get("save_eta", True),
         error_type=_error_type(out.get("error_type", "std")),
         save_figures=bool(out.get("save_figures", True)),
@@ -368,6 +372,22 @@ def _filter_mode(v) -> str:
     except ValueError as e:
         raise ValueError(f"[detection] {e}") from None
     return str(v)
+
+
+def _count(v, lo: int, hi: int, name: str) -> int:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v or not lo <= v <= hi:
+        raise ValueError(f"{name} must be a whole number from {lo} to {hi} (got {v!r})")
+    return int(v)
+
+
+def _jobs(v):
+    """``[processing] jobs``: "auto" or a number of videos at the same time (1 = one after the other)."""
+    if isinstance(v, str):
+        if v.strip().lower() == "auto":
+            return "auto"
+        if v.strip().isdigit():                  # from the command line
+            v = int(v.strip())
+    return _count(v, 1, 256, "[processing] jobs (or \"auto\")")
 
 
 def _percent(v) -> float:

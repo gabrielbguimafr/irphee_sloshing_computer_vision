@@ -34,6 +34,8 @@ def _install_error_dialog():
 
 
 def main(argv=None) -> int:
+    import multiprocessing
+    multiprocessing.freeze_support()          # child processes of a packaged app (parallel videos)
     argv = list(sys.argv if argv is None else argv)
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("slosh")

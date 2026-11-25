@@ -105,6 +105,26 @@ def clean_abandoned(root: Path | None = None) -> int:
 
 
 # =========================================================================
+# one frame: JPEG + overlay data
+# =========================================================================
+def encode_frame(f: dict) -> tuple[bytes | None, dict]:
+    """``f`` = a frame dict of the animation. Returns (JPEG bytes, overlay):
+    what is stored per frame. Usable in any process."""
+    ok, buf = cv2.imencode(".jpg", np.ascontiguousarray(f["image"][..., ::-1]),
+                           [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+    ov = {k: f[k] for k in OVERLAY_SCALARS if k in f}
+    ov["profile"] = np.asarray(f["profile"], np.float16)   # drawn at reduced scale: 0.5 px is plenty
+    ov["liquid_color"] = tuple(f["liquid_color"])
+    ov["dots"] = list(f["dots"])
+    ov["cm"] = tuple(f["cm"])
+    ov["caption"] = f.get("caption", "")
+    ov["k"] = int(f.get("k", 0))
+    ov["fps"] = float(f.get("fps", 0.0) or 0.0)
+    ov["cm_mm"] = tuple(float(v) for v in f.get("cm_mm", (np.nan, np.nan)))
+    return (buf.tobytes() if ok else None), ov
+
+
+# =========================================================================
 # one recorded video
 # =========================================================================
 class Recording:
@@ -135,24 +155,27 @@ class Recording:
         """``f`` = the frame dict of the animation (image in RGB + overlay)."""
         if self.deleted:
             return
-        i = self.count
-        ok, buf = cv2.imencode(".jpg", np.ascontiguousarray(f["image"][..., ::-1]),
-                               [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-        if not ok:
+        data, ov = encode_frame(f)
+        if data is None:
             return
-        (self.folder / f"{i:06d}.jpg").write_bytes(buf.tobytes())
-        ov = {k: f[k] for k in OVERLAY_SCALARS if k in f}
-        ov["profile"] = np.asarray(f["profile"], np.float16)   # drawn at reduced scale: 0.5 px is plenty
-        ov["liquid_color"] = tuple(f["liquid_color"])
-        ov["dots"] = list(f["dots"])
-        ov["cm"] = tuple(f["cm"])
-        ov["caption"] = f.get("caption", "")
-        k = int(f.get("k", i))
-        cx, cy = f.get("cm_mm", (np.nan, np.nan))
+        (self.folder / f"{self.count:06d}.jpg").write_bytes(data)
+        self.register(ov, len(data))
+
+    def register(self, ov: dict, nbytes: int) -> None:
+        """Adds a frame whose JPEG is already in the folder as ``<count>.jpg``
+        (written here by :meth:`add`, or by a child process in parallel mode)."""
+        if self.deleted:
+            return
+        i = self.count
+        k = int(ov.get("k", i))
+        cx, cy = ov.get("cm_mm", (np.nan, np.nan))
+        fps = float(ov.get("fps") or self.fps)
         with self._lock:
+            if not self.k:
+                self.fps = fps
             self.overlay.append(ov)
-            self.bytes += len(buf) + ov["profile"].nbytes
-            self.t.append(k / float(f.get("fps", self.fps) or self.fps))
+            self.bytes += nbytes + ov["profile"].nbytes
+            self.t.append(k / fps)
             self.cm_x.append(float(cx))
             self.cm_y.append(float(cy))
             self.k.append(k)                       # last: the frame is now readable

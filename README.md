@@ -194,8 +194,14 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    - *CM X motion*, *CM Y motion* (= the CM X / CM Y panels) and *Frame
      animation* choose what is shown, and can be changed while processing. They do not change the
      results: both CM components are always computed and saved.
-   - *Frames per video* limits a quick test (0, shown as "whole window" =
-     the whole time window of the config).
+   - *Frames* limits each video for a quick test (*all* = the whole time
+     window of the config).
+   - *Parallel* = videos processed at the same time (*auto* = from the cores
+     and the memory of this computer, see *Parallel processing* below; 1 =
+     one after the other). With several running, the queue shows the % of
+     each one; the animation, the CM traces and *Information* follow the one
+     marked ◉ — **double-click** another running video to follow it. Pause and
+     Stop act on all of them; *Next frame* is for one video at a time.
    - *Start*, *Pause*/*Resume*, *Next frame* (while paused) and *Stop*.
 
 The files written are the same as with `slosh run`. There is one
@@ -319,8 +325,35 @@ slosh run configs/my_test.toml --max-frames 300   # quick test
 slosh run configs/my_test.toml --show-frames      # window with the frame-by-frame detection
 slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try another filter / decoder
 slosh run configs/my_test.toml --output D:/sloshing/test1   # results in D:/sloshing/test1/data and /figures
+slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (default: auto)
+slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 ```
+
+### Parallel processing
+
+Two layers, both on by default, with **the same results** as one video
+after the other (checked file by file):
+
+1. **Inside a video**, a thread decodes the next frames while the current
+   one is analysed (`[reading] prefetch = 4`; 0 = off). On the IRPHE 4K
+   videos: 13.8 → 19.8 frames/s.
+2. **Several videos at once**, one process each (`--jobs`, `[processing]
+   jobs`, or *Parallel* in the interface). `auto` looks at this computer:
+   - the **physical** cores (Hyper-Threading adds little to video decoding),
+     or, on a Mac with an **M chip**, the **performance** cores only (a video
+     on an efficiency core would hold the queue back);
+   - about 2 cores per video (decoding + analysis);
+   - the **free memory**: ~700 MB per video (measured: ~360–480 MB peak);
+   - inside a container, its CPU quota.
+
+   Each process gets its share of threads (decoder, OpenCV, NumPy), so N
+   videos do not each start one thread per core. Processes are started the
+   same way on Windows, macOS and Linux (`spawn`), and only the parent writes
+   the response files and figures. `slosh bench <config>` measures 1, 2, 3…
+   videos at once on *this* computer and recommends a number. Measured on a
+   4-core / 8-thread Windows laptop: 1 → 17.9, 2 → 27.3, 3 → 29.9,
+   4 → 30.5 frames/s (about **2×** the original speed with both layers).
 
 `--show-frames` opens a window that follows the detection: liquid in a
 translucent colour, detected profile (red), still-water line (orange), walls,
@@ -516,6 +549,8 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[detection.y_max_search_freq]` | — | per-frequency `y_max_search`, e.g. `"0950" = 555` |
 | `[roi_x_freq]` | — | narrower horizontal ROI for some frequencies, e.g. `"0950" = [400, 1560]` |
 | `[reading] mode` | `"seek"` | `"seek"` jumps straight to `t_start` (fast); `"sequential"` decodes from the beginning |
+| `[reading] prefetch` | `4` | frames decoded ahead in a thread while one is analysed (0 = off; the results are the same) |
+| `[processing] jobs` | `"auto"` | videos processed at the same time: `"auto"` (cores and memory of this computer) or a number (1 = one after the other) |
 | `[reading] decoder` | `"opencv"` | colour conversion of the video (see *Video decoders* below); the example uses `"auto"` |
 | `[paths] output_figures` | = `output_data` | figures folder |
 | `[output] save_eta` | `true` | writes the full profile η(x, t) |
@@ -727,7 +762,8 @@ Portuguese names. They are still understood:
 | The video does not open | check the `video` pattern and the codec; OpenCV (or PyAV, for `decoder` other than `opencv`) must be able to decode the file |
 | The surface is lost or jumps | try another `filter_mode` (`--filter … --show-frames`), adjust `threshold`, or use `decoder = "auto"` |
 | `calibration made with decoder = …` | the calibration was made with another decoder or filter: run `slosh calibrate` again |
-| Slow processing | test first with `--max-frames 300` and one frequency (`--freq`) |
+| Slow processing | test first with `--max-frames 300` and one frequency (`--freq`); run `slosh bench` and use the recommended `--jobs` |
+| The computer becomes slow / runs out of memory while processing | fewer parallel videos (`--jobs 1` or 2, *Parallel* in the interface) |
 
 ---
 
@@ -750,6 +786,8 @@ src/slosh/
   physics.py        natural frequency, CM, amplitudes and phase lag
   stats.py          error bars and per-cycle peaks
   pipeline.py       processing of each video and writing of the outputs
+  parallel.py       several videos at once (processes, thread budget, slosh bench)
+  resources.py      cores (physical, Apple performance cores) and memory of this computer
   filenames.py      output file names (+ legacy MATLAB names)
   viewer.py         frame-by-frame display window
   plots.py          per-video figures and response curves
@@ -779,7 +817,6 @@ convention of the ROIs and of the calibration only happens in `config.py` and
 
 - Filter and decoder chosen automatically (machine learning) from labelled frames.
 - Export of a replay recording as a video file (the frames are in the temporary cache).
-- Processing several frequencies in parallel.
 - Sub-pixel precision and temporal smoothing in the surface detection.
 - Duffing model fit to the response curves.
 - Short example video and continuous integration running the tests.

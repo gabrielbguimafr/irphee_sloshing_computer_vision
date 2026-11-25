@@ -90,27 +90,45 @@ class VideoSource:
     pixels outside it are 0. Each frame is a new array.
     """
 
-    def __init__(self, path: str | Path, decoder: str = "opencv", region=None):
+    def __init__(self, path: str | Path, decoder: str = "opencv", region=None, threads: int = 0):
+        """``threads``: decoder threads (0 = the library decides, i.e. every core).
+        With several videos processed at once each one gets a share of the cores."""
         self.path = str(path)
         self.decoder = _check_decoder(decoder)
         if self.decoder == "opencv":
-            self._r = _OpenCvReader(self.path)
+            self._r = _OpenCvReader(self.path, threads)
         else:
-            self._r = _AvReader(self.path, self.decoder, region)
+            self._r = _AvReader(self.path, self.decoder, region, threads)
         self.fps, self.n_frames = self._r.fps, self._r.n_frames
         self.width, self.height = self._r.width, self._r.height
         self.matrix = self._r.matrix          # colour matrix actually used
         self.full_range = self._r.full_range
+        self._prefetch: Prefetcher | None = None
 
-    def frames(self, k_start: int, k_end: int, mode: str = "seek") -> Iterator[tuple[int, np.ndarray]]:
-        """Yields (k, frame_bgr) for k = k_start..k_end (1-based, as in MATLAB)."""
-        return self._r.frames(k_start, k_end, mode)
+    def frames(self, k_start: int, k_end: int, mode: str = "seek",
+               prefetch: int = 0) -> Iterator[tuple[int, np.ndarray]]:
+        """Yields (k, frame_bgr) for k = k_start..k_end (1-based, as in MATLAB).
+
+        ``prefetch`` > 0: a thread decodes up to that many frames ahead while
+        the caller analyses the current one (same frames, same order)."""
+        it = self._r.frames(k_start, k_end, mode)
+        if prefetch <= 0:
+            return it
+        self._stop_prefetch()
+        self._prefetch = Prefetcher(it, prefetch)
+        return iter(self._prefetch)
 
     def describe(self) -> str:
         rng = "full" if self.full_range else "limited"
         return f"{decoder_info(self.decoder)} — {self.matrix.upper()}, {rng} range"
 
+    def _stop_prefetch(self):
+        if self._prefetch is not None:
+            self._prefetch.close()             # the reading thread must stop before the file closes
+            self._prefetch = None
+
     def close(self):
+        self._stop_prefetch()
         self._r.close()
 
     def __enter__(self):
@@ -121,13 +139,80 @@ class VideoSource:
 
 
 # =========================================================================
+# reading ahead in a thread
+# =========================================================================
+class Prefetcher:
+    """Runs a frame iterator in a thread, ``depth`` frames ahead of the consumer.
+
+    Decoding (FFmpeg) and the NumPy/OpenCV work of the analysis release the
+    GIL, so reading frame k+1 overlaps with analysing frame k. The frames come
+    out unchanged and in order; an exception of the reader is raised in the
+    consumer. ``close()`` (also when the consumer stops early) ends the thread.
+    """
+
+    _END = object()
+
+    def __init__(self, it, depth: int = 4):
+        import queue
+        import threading
+        self._q: queue.Queue = queue.Queue(maxsize=max(1, depth))
+        self._stop = threading.Event()
+        self._it = it
+        self._t = threading.Thread(target=self._run, name="slosh-prefetch", daemon=True)
+        self._t.start()
+
+    def _put(self, item) -> bool:
+        import queue
+        while not self._stop.is_set():
+            try:
+                self._q.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _run(self):
+        try:
+            for item in self._it:
+                if not self._put(item):
+                    return
+            self._put(self._END)
+        except BaseException as e:  # noqa: BLE001 — passed on to the consumer
+            self._put(e)
+
+    def __iter__(self):
+        try:
+            while True:
+                item = self._q.get()
+                if item is self._END:
+                    return
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
+        finally:
+            self.close()
+
+    def close(self):
+        self._stop.set()
+        while self._t.is_alive():
+            try:                                  # unblock a reader waiting on a full queue
+                self._q.get_nowait()
+            except Exception:  # noqa: BLE001
+                pass
+            self._t.join(timeout=0.05)
+
+
+# =========================================================================
 # OpenCV
 # =========================================================================
 class _OpenCvReader:
     matrix, full_range = "bt601", False
 
-    def __init__(self, path: str):
-        self.cap = cv2.VideoCapture(path)
+    def __init__(self, path: str, threads: int = 0):
+        params = []
+        if threads > 0 and hasattr(cv2, "CAP_PROP_N_THREADS"):   # OpenCV >= 4.6, FFmpeg backend
+            params = [cv2.CAP_PROP_N_THREADS, int(threads)]
+        self.cap = cv2.VideoCapture(path, cv2.CAP_ANY, params) if params else cv2.VideoCapture(path)
         if not self.cap.isOpened():
             raise FileNotFoundError(f"Could not open the video: {path}")
         self.fps = float(self.cap.get(cv2.CAP_PROP_FPS))
@@ -212,7 +297,7 @@ _SUBSAMPLING = {"yuv420p": (2, 2), "yuvj420p": (2, 2), "yuv422p": (1, 2), "yuvj4
 
 
 class _AvReader:
-    def __init__(self, path: str, decoder: str, region):
+    def __init__(self, path: str, decoder: str, region, threads: int = 0):
         av = _import_av()
         try:
             self.c = av.open(path)
@@ -220,6 +305,8 @@ class _AvReader:
             raise FileNotFoundError(f"Could not open the video: {path} ({e})") from e
         self.s = self.c.streams.video[0]
         self.s.thread_type = "AUTO"
+        if threads > 0:
+            self.s.codec_context.thread_count = int(threads)   # a share of the cores (parallel videos)
         cc = self.s.codec_context
         self.tb = self.s.time_base
         rate = self.s.average_rate or self.s.guessed_rate

@@ -46,6 +46,8 @@ def _overrides(cfg, a) -> None:
 
 
 def main(argv=None) -> int:
+    import multiprocessing
+    multiprocessing.freeze_support()        # child processes of a packaged app (parallel videos)
     # The Windows console (cp1252) chokes on the symbols in the logs (Δφ, ζ, ±).
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
@@ -70,6 +72,8 @@ def main(argv=None) -> int:
     r.add_argument("--display-step", type=int, default=None,
                    help="in the display window, draw 1 out of N frames (all frames are still processed)")
     r.add_argument("--no-figures", action="store_true", help="do not save the .png figures")
+    r.add_argument("--jobs", help='videos processed at the same time: "auto" (from the cores and the memory of '
+                                  'this computer) or a number; 1 = one after the other ([processing] jobs)')
 
     c = sub.add_parser("calibrate", help="calibrate walls, dots and rest state (no MATLAB needed)")
     c.add_argument("config")
@@ -96,6 +100,12 @@ def main(argv=None) -> int:
     pl.add_argument("--out", help="figures folder (default: [paths] output_figures)")
     pl.add_argument("--response-only", action="store_true", help="only the 4 response curves")
 
+    b = sub.add_parser("bench", help="measure how many videos at once are fastest on this computer")
+    b.add_argument("config")
+    b.add_argument("--frames", type=int, default=300, help="frames per video in each measurement (default 300)")
+    b.add_argument("--max-jobs", type=int, default=None,
+                   help="largest number of videos at once to try (default: the cores of this computer)")
+
     g = sub.add_parser("gui", help='open the graphical interface (requires: pip install -e ".[gui]")')
     g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
@@ -104,6 +114,8 @@ def main(argv=None) -> int:
         return _cmd_plot(a)
     if a.cmd == "calibrate":
         return _cmd_calibrate(a)
+    if a.cmd == "bench":
+        return _cmd_bench(a)
     if a.cmd == "gui":
         try:
             from .gui.app import main as gui_main
@@ -134,12 +146,61 @@ def main(argv=None) -> int:
         if cfg.show_frames:
             from .viewer import FrameViewer  # Matplotlib is only imported when the window is used
             viewer = FrameViewer(cfg.filter_mode, step=cfg.display_step, liquid_rgb=cfg.liquid_rgb)
+        from .config import _jobs
+        from .parallel import plan_jobs, run_batch_parallel
+        runs = [r for r in cfg.runs if not a.freq or r.freq in a.freq]
         try:
-            run_batch(cfg, cal, freqs=a.freq, max_frames=a.max_frames, viewer=viewer)
+            plan = plan_jobs(len(runs), _jobs(a.jobs) if a.jobs else cfg.jobs)
+        except ValueError as e:
+            print(e)
+            return 1
+        if viewer is not None and plan.jobs > 1:
+            print("--show-frames shows one video at a time: processing one after the other.")
+            plan.jobs = 1
+        try:
+            if plan.jobs > 1:
+                print(f"Parallel: {plan.describe()}")
+                print(f"  {plan.resources.describe()}")
+                run_batch_parallel(cfg, cal, runs, plan, max_frames=a.max_frames)
+            else:
+                run_batch(cfg, cal, freqs=a.freq, max_frames=a.max_frames, viewer=viewer)
         finally:
             if viewer is not None:
                 viewer.close()
         print(f"\n=== Processing complete. Data in: {cfg.output_data}")
+    return 0
+
+
+def _cmd_bench(a) -> int:
+    """``slosh bench``: frames per second with 1, 2, … videos at once on this computer."""
+    from .parallel import benchmark, plan_jobs
+    from .resources import detect
+    cfg = load_config(a.config)
+    try:
+        cal = load_for_config(cfg, log=lambda m: None)
+    except (FileNotFoundError, ValueError) as e:
+        print(e)
+        return 1
+    runs = [r for r in cfg.runs if r.video.is_file()]
+    if not runs:
+        print("No video of the configuration was found.")
+        return 1
+    res = detect()
+    print(res.describe())
+    print(f'"auto" would use: {plan_jobs(len(cfg.runs), "auto", res).describe()}')
+    top = a.max_jobs or max(2, res.performance if res.efficiency else res.physical)
+    print(f"Measuring {a.frames} frames per video with 1 to {min(top, len(runs))} videos at once…")
+    out = benchmark(cfg, cal, runs, a.frames, list(range(1, top + 1)))
+    if not out:
+        return 1
+    top_fps = max(f for _j, f in out)
+    best = next(x for x in out if x[1] >= 0.95 * top_fps)     # fewest videos within 5 % of the fastest
+    base = out[0][1]
+    print()
+    print(f"Recommended: {best[0]} video{'s' if best[0] > 1 else ''} at once "
+          f"({best[1]:.1f} frames/s, {best[1] / base:.2f}× one at a time).")
+    print(f"Use it with: slosh run {a.config} --jobs {best[0]}   (or [processing] jobs = {best[0]} "
+          "in the configuration, or the Parallel videos field of the interface)")
     return 0
 
 

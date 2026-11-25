@@ -15,7 +15,7 @@ Marque com `[x]` ao concluir.
 - [x] **8. `y_ref` por coluna** — `[detection] y_ref_mode = "tilted"`: reta ajustada no perfil em repouso (opcional; padrão "flat" = V12).
 
 ## Processamento
-- [ ] **9. Processamento paralelo** — várias frequências ao mesmo tempo.
+- [x] **9. Processamento paralelo** — leitura antecipada em thread (1,43×) + vários vídeos em processos (`--jobs`, `[processing] jobs`, campo *Parallel*; `auto` pelos núcleos físicos / núcleos de desempenho do Mac M e pela memória); `slosh bench`; resultados idênticos ao sequencial.
 - [ ] **10. `merge_summary` para `slosh run --freq`** — juntar o resumo ao rodar só algumas frequências.
 - [ ] **11. Reprocessar 064_4000 com o decoder `auto`**.
 - [ ] **12. Configs para as outras profundidades**.
