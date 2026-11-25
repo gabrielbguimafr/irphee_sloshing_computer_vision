@@ -167,6 +167,61 @@ def test_scale_from_the_dot_distance(cfg):
     w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
     r = calibrate_rest(Frames(), cfg, w, log=lambda *_: None)
     assert r.px_to_mm == pytest.approx(100.0 / 200.0)
+    assert r.scale_from == "dots"
+
+
+def test_scale_from_the_wall_distance(cfg):
+    cfg.calib.scale_from = "walls"
+    w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
+    r = calibrate_rest(Frames(), cfg, w, log=lambda *_: None)
+    d = (WALLS[1] - 0.4) - (WALLS[0] + 0.3)                  # sub-pixel clicks, not the rounded offsets
+    assert r.px_to_mm == pytest.approx(cfg.tank_width_mm / d) and r.scale_from == "walls"
+    assert "walls" in r.px_to_mm_source
+
+
+def test_fixed_scale_and_auto(cfg):
+    w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
+    from slosh.calibrate import scale_px_to_mm
+    assert scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)[2] == "fixed"          # auto, no dot distance
+    cfg.calib.scale_from = "dots"
+    with pytest.raises(ValueError):                                         # no dots_distance_mm
+        scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)
+
+
+def test_scale_from_in_the_config(tmp_path):
+    (tmp_path / "c.toml").write_text(CONFIG + '\n[calibration]\nscale_from = "walls"\n', encoding="utf-8")
+    assert load_config(tmp_path / "c.toml").calib.scale_from == "walls"
+    (tmp_path / "d.toml").write_text(CONFIG + '\n[calibration]\nscale_from = "dots"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="dots_distance_mm"):
+        load_config(tmp_path / "d.toml")
+    (tmp_path / "e.toml").write_text(CONFIG + '\n[calibration]\nscale_from = "ruler"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="scale_from"):
+        load_config(tmp_path / "e.toml")
+
+
+def test_still_water_row_marked_by_hand(cfg):
+    from slosh.calibrate import set_still_water_row
+    w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
+    r = calibrate_rest(Frames(), cfg, w, log=lambda *_: None)
+    detected = r.y_ref
+    set_still_water_row(r, detected + 3.4, log=lambda *_: None)
+    assert r.y_ref == detected + 3 and r.y_ref_source == "manual" and r.y_ref_detected == detected
+    assert r.to_dict()["y_ref_source"] == "manual"
+    set_still_water_row(r, None)
+    assert r.y_ref == detected and r.y_ref_source == "detected"
+
+
+def test_clicks_snap_to_the_dot_centre_and_the_wall_edge(cfg):
+    from slosh.calibrate import refine_dot, refine_wall
+    f = scene()
+    x, y, ok = refine_dot(f, DOTS[0][0] + 7, DOTS[0][1] - 5, cfg)
+    assert ok and (x, y) == pytest.approx(DOTS[0], abs=0.6)
+    _, _, ok = refine_dot(f, 200, 100, cfg)                    # nothing dark near the click
+    assert not ok
+    x, ok = refine_wall(f, WALLS[0] + 6, 80)                   # dark wall | bright air at x = 40 / 41
+    assert ok and abs(x - (WALLS[0] + 0.5)) <= 1.0
+    x, ok = refine_wall(f, 200, 80)                            # flat region: the click is kept
+    assert not ok and x == 200
 
 
 # ---------------------------------------------------------------- files

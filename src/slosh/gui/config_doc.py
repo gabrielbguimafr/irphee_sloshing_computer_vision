@@ -40,6 +40,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("calibration", "rest_frames", 180),
     ("calibration", "px_to_mm", CalibrationParams.px_to_mm),
     ("calibration", "dots_distance_mm", None),
+    ("calibration", "scale_from", "auto"),
     ("tank", "width_mm", 500),
     ("tank", "water_depth_mm", 400),
     ("roi", "y_min", 1), ("roi", "y_max", 100), ("roi", "x_min", 1), ("roi", "x_max", 100),
@@ -85,6 +86,7 @@ decay_video = ""       # free-decay video ("" = the only *_<f>d video next to th
 rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
 rest_frames = 180
 px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
+scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
 
 [tank]
 width_mm = 500
@@ -150,18 +152,23 @@ class ConfigDoc:
         self.path = Path(path) if path else None
         self.converted = converted          # old names: rewritten with the current ones on save
         self.legacy = legacy or []
+        self.newline = os.linesep           # line endings written on save (those of the file when loaded)
 
     # ------------------------------------------------------------ creation
     @classmethod
     def load(cls, path: Path) -> "ConfigDoc":
         path = Path(path)
-        text = path.read_text(encoding="utf-8-sig")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8-sig").replace("\r\n", "\n")
         doc = tomlkit.parse(text)
         _, legacy = normalize_legacy(_plain(doc))
         if legacy:                          # rebuild with the current names
             d, _ = normalize_legacy(_plain(doc))
-            return cls(_doc_from_dict(d), path, converted=True, legacy=legacy)
-        return cls(doc, path)
+            out = cls(_doc_from_dict(d), path, converted=True, legacy=legacy)
+        else:
+            out = cls(doc, path)
+        out.newline = "\r\n" if b"\r\n" in raw else "\n"    # keep the file's own line endings
+        return out
 
     @classmethod
     def new(cls, name: str = "new_test") -> "ConfigDoc":
@@ -272,7 +279,8 @@ class ConfigDoc:
         path = Path(path or self.path)
         self.validate(path)                                 # raises: nothing is written
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(self.dumps(), encoding="utf-8")      # UTF-8 without BOM
+        text = self.dumps().replace("\r\n", "\n").replace("\n", self.newline)
+        tmp.write_text(text, encoding="utf-8", newline="")  # UTF-8 without BOM, line endings as read
         os.replace(tmp, path)
         self.path = path
         self.converted = False

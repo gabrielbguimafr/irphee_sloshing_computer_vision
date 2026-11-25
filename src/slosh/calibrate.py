@@ -231,10 +231,15 @@ class RestCalibration:
     roi_image: np.ndarray | None = field(default=None, repr=False)    # ROI of the first rest frame
     liquid_rgb: tuple[int, int, int] | None = None                    # median colours at rest
     air_rgb: tuple[int, int, int] | None = None
+    scale_from: str = "fixed"             # "walls" | "dots" | "fixed"
+    y_ref_detected: int | None = None     # what the detection gave (y_ref may be marked by hand)
+    y_ref_source: str = "detected"        # "detected" | "manual"
 
     def to_dict(self) -> dict:
         return {"video": self.video, "frames": [self.frame_start, self.frame_end], "fps": self.fps,
-                "y_ref_roi": self.y_ref, "y_ref_bootstrap_roi": self.y_ref_bootstrap,
+                "y_ref_roi": self.y_ref, "y_ref_source": self.y_ref_source,
+                "y_ref_detected_roi": self.y_ref_detected, "y_ref_bootstrap_roi": self.y_ref_bootstrap,
+                "scale_from": self.scale_from,
                 "center_x_global": self.center_x,
                 "dot_left_dots": list(self.dot_l), "dot_right_dots": list(self.dot_r),
                 "dot_detection": self.dot_method, "frames_with_both_dots": self.n_both_dots,
@@ -333,17 +338,11 @@ def calibrate_rest(video, cfg: Config, walls: WallCalibration, log=print, progre
             f"R {'ok' if tpl_r is not None else 'MISSING'}")
 
     # ---- scale
-    if cp.dots_distance_mm and np.isfinite(dot_l[0]) and np.isfinite(dot_r[0]):
-        px_to_mm = cp.dots_distance_mm / abs(dot_r[0] - dot_l[0])
-        px_src = f"dots_distance_mm = {cp.dots_distance_mm:g} mm over {abs(dot_r[0] - dot_l[0]):.1f} px"
-    else:
-        px_to_mm, px_src = cp.px_to_mm, "fixed value ([calibration] px_to_mm)"
+    px_to_mm, px_src, scale_mode = scale_px_to_mm(cfg, walls, dot_l, dot_r)
     log(f"  px_to_mm = {px_to_mm:.6f} mm/px ({px_src})")
-    width_px = walls.offset_r - walls.offset_l
-    if width_px > 0:
-        from_walls = cfg.tank_width_mm / width_px
-        log(f"  (check: the walls are {width_px} px apart → {from_walls:.6f} mm/px for {cfg.tank_width_mm:g} mm, "
-            f"{100 * (from_walls / px_to_mm - 1):+.2f} % from the value used)")
+    for name, v in scale_candidates(cfg, walls, dot_l, dot_r).items():
+        if name != scale_mode and np.isfinite(v):
+            log(f"  (check: from the {name}: {v:.6f} mm/px, {100 * (v / px_to_mm - 1):+.2f} % from the value used)")
 
     # ---- columns between the walls (as in the processing)
     w = roi.w
@@ -395,7 +394,107 @@ def calibrate_rest(video, cfg: Config, walls: WallCalibration, log=print, progre
 
     return RestCalibration(str(getattr(src, "path", src.name)), fs, fe, fps, y_ref, y_boot, center, dot_l, dot_r,
                            "template" if use_tpl else "blobs", n_both, px_to_mm, px_src, tpl_l, tpl_r, tpl_src,
-                           col_l, col_r, mid, mean_profile, first_roi, liquid_rgb, air_rgb)
+                           col_l, col_r, mid, mean_profile, first_roi, liquid_rgb, air_rgb,
+                           scale_from=scale_mode, y_ref_detected=y_ref)
+
+
+# =========================================================================
+# scale
+# =========================================================================
+def wall_distance_px(walls: WallCalibration) -> float:
+    """Distance between the inner walls (px): from the clicks (sub-pixel)
+    when they exist, otherwise from the wall offsets."""
+    if walls.picks is not None:
+        return float(walls.picks.right_wall[0] - walls.picks.left_wall[0])
+    return float(walls.offset_r - walls.offset_l)
+
+
+def scale_candidates(cfg: Config, walls: WallCalibration, dot_l, dot_r) -> dict[str, float]:
+    """mm/px given by each source (NaN when it cannot be computed)."""
+    out = {"fixed": float(cfg.calib.px_to_mm), "walls": np.nan, "dots": np.nan}
+    d = wall_distance_px(walls)
+    if d > 0:
+        out["walls"] = cfg.tank_width_mm / d
+    dd = cfg.calib.dots_distance_mm
+    if dd and np.isfinite(dot_l[0]) and np.isfinite(dot_r[0]) and abs(dot_r[0] - dot_l[0]) > 0:
+        out["dots"] = dd / abs(dot_r[0] - dot_l[0])
+    return out
+
+
+def scale_px_to_mm(cfg: Config, walls: WallCalibration, dot_l, dot_r) -> tuple[float, str, str]:
+    """(mm/px, description, source) according to ``[calibration] scale_from``.
+
+    ``walls``: the tank width (``[tank] width_mm``) over the distance between
+    the inner walls marked on the wall frame; ``dots``: ``dots_distance_mm``
+    over the distance between the dots at rest; ``fixed``: ``px_to_mm``.
+    """
+    mode = cfg.calib.scale_from
+    if mode == "auto":
+        mode = "dots" if cfg.calib.dots_distance_mm else "fixed"
+    c = scale_candidates(cfg, walls, dot_l, dot_r)
+    if mode == "walls":
+        if not np.isfinite(c["walls"]):
+            raise ValueError("scale from the walls: the right wall must be to the right of the left wall")
+        return c["walls"], (f"walls: {cfg.tank_width_mm:g} mm over {wall_distance_px(walls):.1f} px"), "walls"
+    if mode == "dots":
+        if not np.isfinite(c["dots"]):
+            raise ValueError("scale from the dots: dots_distance_mm and both dots at rest are needed")
+        return c["dots"], (f"dots_distance_mm = {cfg.calib.dots_distance_mm:g} mm over "
+                           f"{abs(dot_r[0] - dot_l[0]):.1f} px"), "dots"
+    return c["fixed"], "fixed value ([calibration] px_to_mm)", "fixed"
+
+
+def set_still_water_row(rest: RestCalibration, row: float | None, log=print) -> None:
+    """Replaces the detected still-water row by one marked by hand (ROI row,
+    0-based), or goes back to the detected one with ``None``."""
+    if row is None:
+        rest.y_ref, rest.y_ref_source = rest.y_ref_detected, "detected"
+        return
+    rest.y_ref = int(round_half_away(row))
+    rest.y_ref_source = "manual"
+    log(f"  y_ref marked by hand: {rest.y_ref} (detected: {rest.y_ref_detected}, "
+        f"{rest.y_ref - rest.y_ref_detected:+d} px)")
+
+
+# =========================================================================
+# snapping a click (interface)
+# =========================================================================
+def refine_dot(frame_rgb: np.ndarray, x: float, y: float, cfg: Config, radius: int = 25):
+    """Centre of the dark dot nearest to the click (x, y) (full-frame px),
+    with the blob detector of the tracking. Returns (x, y, found)."""
+    H, W = frame_rgb.shape[:2]
+    x0, x1 = max(0, int(x) - radius), min(W, int(x) + radius + 1)
+    y0, y1 = max(0, int(y) - radius), min(H, int(y) + radius + 1)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return x, y, False
+    img = enhance_dot(frame_rgb[y0:y1, x0:x1], cfg.dot_enhance, cfg.dot_enhance_method)
+    from .dots import _detect_half
+    cx, cy, ok = _detect_half(img, x - x0, BlobParams(threshold_pct=5.0, max_jump_px=radius))
+    if not ok or abs(cy - (y - y0)) > radius:
+        return x, y, False
+    return float(cx + x0), float(cy + y0), True
+
+
+def refine_wall(frame_rgb: np.ndarray, x: float, y: float, radius: int = 12, half_rows: int = 60):
+    """x of the strongest vertical edge within ``radius`` px of the click
+    (brightness averaged over ``half_rows`` rows above and below), sub-pixel.
+    Returns (x, found)."""
+    H, W = frame_rgb.shape[:2]
+    r0, r1 = max(0, int(y) - half_rows), min(H, int(y) + half_rows + 1)
+    x0, x1 = max(1, int(round(x)) - radius), min(W - 1, int(round(x)) + radius + 1)
+    if r1 - r0 < 3 or x1 - x0 < 3:
+        return x, False
+    prof = frame_rgb[r0:r1, x0 - 1:x1 + 1].astype(float).mean(axis=(0, 2))
+    g = np.abs(prof[2:] - prof[:-2]) / 2               # central gradient at x0..x1-1
+    i = int(np.argmax(g))
+    if g[i] < 2.0:                                     # no clear edge: keep the click
+        return x, False
+    d = 0.0
+    if 0 < i < g.size - 1:
+        den = g[i - 1] - 2 * g[i] + g[i + 1]
+        if abs(den) > 1e-9:
+            d = float(np.clip((g[i - 1] - g[i + 1]) / (2 * den), -0.5, 0.5))
+    return float(x0 + i + d), True
 
 
 def rest_colors(roi_rgb, profile, col_l: int, col_r: int, gap: int = 15, depth: int = 60):
@@ -448,7 +547,8 @@ class CalibrationResult:
                       "filter_mode": c.filter_mode, "threshold": c.threshold, "decoder": c.decoder,
                       "search_window": c.search_window,
                       "y_max_search": c.y_max_search, "wall_margin_px": c.wall_margin_px,
-                      "tank_width_mm": c.tank_width_mm, "water_depth_mm": c.water_depth_mm},
+                      "tank_width_mm": c.tank_width_mm, "water_depth_mm": c.water_depth_mm,
+                      "scale_from": self.rest.scale_from},
             "walls": self.walls.to_dict(),
             "rest": self.rest.to_dict(),
             "templates": {"left": self.rest.tpl_l, "right": self.rest.tpl_r},
@@ -492,9 +592,11 @@ def load_picks(path: Path) -> WallPicks:
 
 
 def run_calibration(cfg: Config, picks: WallPicks | None = None, walls: WallCalibration | None = None,
-                    log=print, progress=None) -> CalibrationResult:
+                    log=print, progress=None, y_ref_row: float | None = None) -> CalibrationResult:
     """Whole calibration: walls from ``picks`` (marked on the wall frame) or
-    ready-made ``walls``, then the rest state from the free-decay video."""
+    ready-made ``walls``, then the rest state from the free-decay video.
+    ``y_ref_row`` (ROI row, 0-based): still-water row marked by hand instead
+    of the detected one."""
     if walls is None:
         if picks is None:
             raise ValueError("Give the four points (picks) or the walls of an earlier calibration")
@@ -510,4 +612,6 @@ def run_calibration(cfg: Config, picks: WallPicks | None = None, walls: WallCali
                 pass
     log("Rest state (free-decay video):")
     rest = calibrate_rest(cfg.decay_video(), cfg, walls, log, progress)
+    if y_ref_row is not None:
+        set_still_water_row(rest, y_ref_row, log)
     return CalibrationResult(cfg, walls, rest)

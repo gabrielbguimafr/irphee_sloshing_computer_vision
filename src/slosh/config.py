@@ -163,6 +163,14 @@ class CalibrationParams:
     rest_frames: int = 180        # number of rest frames
     px_to_mm: float = 0.431034482758620   # scale used when dots_distance_mm is not given
     dots_distance_mm: float | None = None # real distance between the two dots, if known
+    # where the scale comes from: "walls" (tank width / distance between the
+    # inner walls), "dots" (dots_distance_mm / distance between the dots),
+    # "fixed" (px_to_mm), or "auto" = "dots" when dots_distance_mm is given,
+    # otherwise "fixed" (the behaviour of V12)
+    scale_from: str = "auto"
+
+
+SCALE_SOURCES = ("auto", "walls", "dots", "fixed")
 
 
 @dataclass
@@ -288,7 +296,10 @@ def load_config(path: str | Path) -> Config:
         rest_frames=max(1, int(cal.get("rest_frames", 180))),
         px_to_mm=float(cal.get("px_to_mm", CalibrationParams.px_to_mm)),
         dots_distance_mm=None if dd is None or (isinstance(dd, float) and math.isnan(dd)) else float(dd),
+        scale_from=_choice(cal.get("scale_from", "auto"), SCALE_SOURCES, "[calibration] scale_from"),
     )
+    if calib.scale_from == "dots" and not calib.dots_distance_mm:
+        raise ValueError('[calibration] scale_from = "dots" needs dots_distance_mm (the real distance between the dots)')
     output_data = p(paths["output_data"])
     opt = lambda k: p(paths[k]) if paths.get(k) else None  # noqa: E731
 

@@ -47,12 +47,11 @@ opens directly in it.
   metadata of a video, calibration values, content of the `.dat` files,
   figures).
 - **Configuration** edits the `.toml` of a test series in a form (details below).
+- **Calibration** marks the walls and the dots on a frame, sets the scale and
+  the still-water surface, and writes `calibration.json` (details below).
 - **Processing** runs one or more videos with live feedback (details below).
 - **Results** plots the `.dat` files interactively, with overlay of several
   folders/files (details below).
-
-The Calibration page is being developed; until then the calibration is made
-with `slosh calibrate` (section 2).
 
 ### Configuration page
 
@@ -105,6 +104,38 @@ currently selected.
 
 Leaving the program (or opening another file) with unsaved changes asks
 first.
+
+### Calibration page
+
+The same calibration as `slosh calibrate` (section 2), on the frame:
+
+1. **Frame with the tank at rest**: a video of the series and a frame number
+   (default: `[calibration] wall_video` / `wall_frame`). The wheel zooms where
+   the mouse is, dragging moves the image, **F** fits the surface ROI.
+2. **Points**: *Left wall*, *Right wall* (inner edges), *Left dot*, *Right
+   dot* — choose one and click it on the frame; the next missing point is
+   chosen by itself and × removes a point. *Snap dots to their centre* (on by
+   default) moves a click onto the dark centre of the dot (the blob detector
+   of the tracking); *Snap walls to the edge* onto the strongest vertical
+   edge nearby. The points of the calibration in use are shown when the page
+   opens, so it can be checked or redone.
+3. **Scale**: from the **walls** (tank width `[tank] width_mm` ÷ distance
+   between the inner walls — recommended), from the **dots** (real dot
+   distance ÷ their distance in px) or a **fixed** value. The three values
+   are shown live while marking, with their differences.
+4. **Still-water surface (`y_ref`)**: *Detect at rest* (recommended) finds it
+   on the last frames of the free-decay video with the algorithm of the
+   processing; *Mark by hand* uses a row clicked on the frame (the detected
+   value is still reported for comparison).
+5. **Run** works in the background (Cancel stops it) and shows the new values
+   next to those of the calibration in use (y_ref, tank centre at rest, wall
+   offsets, scale), the frames with both dots, the colours at rest, and draws
+   the median profile, `y_ref`, the centre and the columns on the frame
+   (*Show the first rest frame* puts the decay video inside the ROI).
+6. **Save calibration** writes `calibration.json` + `calibration_check.png`
+   where the configuration expects them (Processing uses it right away), and
+   — unless unticked — the settings used to `[calibration]` of the `.toml`
+   (comments kept). Changing a point after running asks to run again.
 
 ### Processing page
 
@@ -363,8 +394,13 @@ numbers. There are two steps:
      centre at rest;
    - the free surface is detected with **exactly** the algorithm of the
      processing, between the walls, which gives the still-water row `y_ref`;
-   - the scale is the `px_to_mm` of the config, or it is measured from
-     `dots_distance_mm` when given.
+   - the scale follows `[calibration] scale_from`: the tank width over the
+     distance between the clicked walls (`"walls"`), `dots_distance_mm` over
+     the dot distance (`"dots"`), or `px_to_mm` (`"fixed"`); the log also
+     prints the other values for comparison.
+
+The Calibration page of the interface does the same with the clicks on the
+frame (see *Calibration page* above).
 
 The result goes to `calibration.json`, in `output_data` by default. The
 program also writes `calibration_check.png`, which shows:
@@ -496,6 +532,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[calibration] rest_frames` | `180` | number of rest frames |
 | `[calibration] px_to_mm` | `0.431034482758620` | scale (mm/px) used when `dots_distance_mm` is not given |
 | `[calibration] dots_distance_mm` | — | real distance between the dots (mm): the scale is then measured |
+| `[calibration] scale_from` | `"auto"` | where mm/px comes from: `"walls"` (tank width ÷ distance between the inner walls), `"dots"` (`dots_distance_mm` ÷ dot distance), `"fixed"` (`px_to_mm`); `"auto"` = dots when `dots_distance_mm` is given, otherwise fixed (V12) |
 
 **Surface filters**
 
@@ -719,6 +756,7 @@ src/slosh/
     home.py           Home page (scan.py: Qt-free folder logic)
     configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
                       info.py + help_texts.py: the ⓘ buttons and their explanations
+    calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue, live.py the animation/traces
     results.py        Results page (Matplotlib inside Qt, hover read-out);
@@ -738,7 +776,6 @@ convention of the ROIs and of the calibration only happens in `config.py` and
 
 ## Roadmap
 
-- Calibration page in the interface (the calibration code is ready: `slosh calibrate`).
 - Filter and decoder chosen automatically (machine learning) from labelled frames.
 - Export of a replay recording as a video file (the frames are in the temporary cache).
 - Processing several frequencies in parallel.

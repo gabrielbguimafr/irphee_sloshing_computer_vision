@@ -100,3 +100,23 @@ def test_legacy_names_are_converted(tmp_path):
 
 def test_relative_paths(tmp_path):
     assert rel_path(tmp_path / "results" / "x", tmp_path / "configs") == "../results/x"
+
+
+def test_line_endings_are_kept(tmp_path):
+    from slosh.gui.config_doc import ConfigDoc
+    for nl in ("\r\n", "\n"):
+        p = tmp_path / f"c{len(nl)}.toml"
+        text = EXAMPLE.read_text(encoding="utf-8")
+        p.write_bytes(text.replace("\n", nl).encode("utf-8"))
+        doc = ConfigDoc.load(p)
+        doc.update({"tank": {"width_mm": 321}})
+        doc.save()
+        raw = p.read_bytes()
+        assert b"width_mm = 321" in raw
+        assert (b"\r\n" in raw) == (nl == "\r\n") and raw.count(b"\n") == text.count("\n")
+
+
+def test_px_to_mm_keeps_its_precision():
+    from slosh.gui.configuration import keep_precise
+    assert keep_precise(0.431034483, 0.43103448275862, 9) == 0.43103448275862     # shown rounded, not edited
+    assert keep_precise(0.432, 0.43103448275862, 9) == 0.432                       # edited
