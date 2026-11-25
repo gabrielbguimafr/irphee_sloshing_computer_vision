@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPalette
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPalette
 from PySide6.QtWidgets import QApplication
 
 from .live import TracePlot, frame_qimage, paint_frame
@@ -95,11 +95,16 @@ class FrameRenderer:
         if self.opts.caption:
             p.fillRect(QRectF(0, y, self.w, CAPTION_H), self.palette.color(QPalette.Window))
             p.setPen(self.palette.color(QPalette.WindowText))
+            text = f.get("caption", "")
+            avail = self.w - 16
             font = QFont(p.font())
             font.setPixelSize(13)
+            width = QFontMetricsF(font).horizontalAdvance(text)
+            if width > avail:                        # smaller letters first, then "…" at the end
+                font.setPixelSize(max(9, int(13 * avail / width)))
+                text = QFontMetricsF(font).elidedText(text, Qt.ElideRight, avail)
             p.setFont(font)
-            p.drawText(QRectF(8, y, self.w - 16, CAPTION_H), Qt.AlignVCenter | Qt.AlignLeft,
-                       f.get("caption", ""))
+            p.drawText(QRectF(8, y, avail, CAPTION_H), Qt.AlignVCenter | Qt.AlignLeft, text)
             y += CAPTION_H
         if self.traces:
             w = self.opts.window_s

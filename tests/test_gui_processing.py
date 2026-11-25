@@ -268,6 +268,34 @@ def test_layout_is_remembered_and_can_be_reset(page, monkeypatch):
     again.hide()
 
 
+def test_animation_only_survives_the_layout_autosave(page):
+    """Regression: the autosave showed the hidden panels for a moment, which ended
+    "animation only" and stored a layout with no panel at all."""
+    from slosh.gui.processing import ProcessingPage
+
+    page.resize(1300, 800)
+    page.show()
+    QApplication.processEvents()
+    page.focus_action.trigger()
+    page.save_layout()                                 # what the 400 ms timer does
+    assert page.focus_action.isChecked() and page._focus_saved
+    assert all(d.isHidden() for d in page.docks.values())
+    page.focus_action.trigger()                        # again: the panels come back
+    assert not page.focus_action.isChecked()
+    assert not page.docks["queue"].isHidden() and not page.docks["cm_x"].isHidden()
+
+    for d in page.docks.values():                      # a layout stored with every panel closed
+        d.hide()
+    page.save_layout()
+    page.hide()
+    again = ProcessingPage()
+    again.resize(1300, 800)
+    again.show()
+    QApplication.processEvents()
+    assert not again.docks["queue"].isHidden()         # starts over with the default layout
+    again.hide()
+
+
 # ---------------------------------------------------------------- replay
 def test_every_frame_is_recorded_and_can_be_replayed(app, page, tmp_path):
     page.record_box.setChecked(True)

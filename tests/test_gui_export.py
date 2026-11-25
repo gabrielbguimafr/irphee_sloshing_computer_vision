@@ -88,3 +88,43 @@ def test_dialog_range_and_export(app, tmp_path, monkeypatch):
     d.path.setText(str(tmp_path / "x"))               # no suffix: .mp4 added
     d._export()
     assert d.output == tmp_path / "x.mp4" and d.output.is_file()
+
+
+def test_long_caption_fits_the_width(app, tmp_path):
+    rec = _rec(tmp_path)
+    img = render_one(rec, 0, ExportOptions(traces=False))
+    assert img is not None and img.width() < 100                   # narrow: the caption is shrunk / elided
+
+
+def test_wheel_does_not_change_an_unfocused_field(app):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QComboBox, QScrollArea, QVBoxLayout, QWidget
+
+    from slosh.gui.wheel import guard_wheel
+    form = QWidget()
+    box = QComboBox(form)
+    box.addItems(["a", "b", "c"])
+    QVBoxLayout(form).addWidget(box)
+    guard_wheel(form)
+    ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, -120), Qt.NoButton,
+                     Qt.NoModifier, Qt.NoScrollPhase, False)
+    QApplication.sendEvent(box, ev)
+    assert box.currentIndex() == 0
+
+
+def test_slider_click_jumps_to_the_point(app):
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    from slosh.gui.processing import JumpSlider
+    s = JumpSlider(Qt.Horizontal)
+    s.setRange(0, 400)
+    s.resize(400, 20)
+    s.show()
+    QApplication.processEvents()
+    p = QPointF(300, 10)
+    QApplication.sendEvent(s, QMouseEvent(QMouseEvent.MouseButtonPress, p, p, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    QApplication.sendEvent(s, QMouseEvent(QMouseEvent.MouseButtonRelease, p, p, Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+    assert 270 <= s.value() <= 330                               # not one page step (30)
+    s.hide()

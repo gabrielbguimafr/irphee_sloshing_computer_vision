@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QSpinBox,
     QStyle,
+    QStyleOptionSlider,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -78,6 +79,26 @@ LAYOUT_KEY = "processing/layout"
 
 def _settings() -> QSettings:
     return QSettings("slosh", "slosh-gui")
+
+
+class JumpSlider(QSlider):
+    """A click on the track goes straight to that point (Qt only steps a page)
+    and the handle can be dragged on from there."""
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.button() == Qt.LeftButton and self.maximum() > self.minimum():
+            opt = QStyleOptionSlider()
+            self.initStyleOption(opt)
+            st = self.style()
+            handle = st.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+            pos = ev.position().toPoint()
+            if not handle.contains(pos):
+                groove = st.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+                span = max(1, groove.width() - handle.width())
+                x = pos.x() - groove.x() - handle.width() // 2
+                self.setValue(QStyle.sliderValueFromPosition(self.minimum(), self.maximum(),
+                                                             min(max(x, 0), span), span, opt.upsideDown))
+        super().mousePressEvent(ev)
 
 
 def recent_configs() -> list[str]:
@@ -226,6 +247,7 @@ class ProcessingPage(QWidget):
         self._dock("info", "Information", self._build_info())
         self._focus_saved: list[str] | None = None    # panels hidden by "Animation only"
         self._layout_ready = False
+        self._saving_layout = False
         self._default_layout()
         lay.addWidget(self.dock_host, 1)
         lay.addWidget(self._build_bottom_bar())
@@ -374,7 +396,7 @@ class ProcessingPage(QWidget):
         self.play_button.setCheckable(True)
         self.next_button = tool(QStyle.SP_MediaSeekForward, "Next frame (→ on the animation; "
                                 "Shift+→ = 10 frames)", lambda: self._replay_step(1), True)
-        self.replay_slider = QSlider(Qt.Horizontal)
+        self.replay_slider = JumpSlider(Qt.Horizontal)
         self.replay_slider.setMinimumWidth(60)
         self.replay_slider.setPageStep(30)
         self.replay_slider.setToolTip("Go back or forward in the recorded frames")
@@ -521,7 +543,7 @@ class ProcessingPage(QWidget):
         self.focus_action.setChecked(self._focus_saved is not None)
 
     def _panel_toggled(self, on: bool):
-        if not hasattr(self, "focus_action"):          # still building the page
+        if not hasattr(self, "focus_action") or self._saving_layout:   # building the page / saving
             return
         if on and self._focus_saved is not None:      # a panel opened by hand ends the focus mode
             self._focus_saved = None
@@ -551,13 +573,17 @@ class ProcessingPage(QWidget):
         if not self._layout_ready or not self.isVisible():
             return
         hidden = self._focus_saved
-        if hidden is not None:                         # save the layout as it was before
-            for k in hidden:
-                self.docks[k].setVisible(True)
-        state = self.dock_host.saveState(LAYOUT_VERSION)
-        if hidden is not None:
-            for k in hidden:
-                self.docks[k].setVisible(False)
+        self._saving_layout = True                     # the panels shown for a moment are not "opened by hand"
+        try:
+            if hidden is not None:                     # save the layout as it was before
+                for k in hidden:
+                    self.docks[k].setVisible(True)
+            state = self.dock_host.saveState(LAYOUT_VERSION)
+            if hidden is not None:
+                for k in hidden:
+                    self.docks[k].setVisible(False)
+        finally:
+            self._saving_layout = False
         _settings().setValue(LAYOUT_KEY, state)
 
     def _restore_layout(self):
@@ -565,6 +591,8 @@ class ProcessingPage(QWidget):
         if isinstance(st, (QByteArray, bytes)) and st:
             if self.dock_host.restoreState(QByteArray(st), LAYOUT_VERSION):
                 self._default_sizes_pending = False
+                if all(d.isHidden() for d in self.docks.values()):
+                    self._default_layout()             # a layout saved with no panel at all: start over
         self._sync_panel_options()
         self._layout_ready = True
 
