@@ -148,7 +148,7 @@ class FrameViewer:
 
     # ------------------------------------------------------------------ frame
     def show(self, *, freq, k, fps, roi_rgb, profile, y_max, y_ref, mid, col_l, col_r,
-             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm):
+             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm, y_ref_slope=0.0):
         """Draws one frame. Coordinates in 0-based px of the surface ROI."""
         if not self.active:
             return
@@ -163,7 +163,8 @@ class FrameViewer:
         a = self._a
         a["im"].set_data(img)
         a["profile"].set_ydata(profile)
-        a["yref"].set_ydata([y_ref, y_ref])
+        half = y_ref_slope * w / 2                   # tilted still water: inclined line
+        a["yref"].set_ydata([y_ref - half, y_ref + half])
         for name, x in (("wall_l", wall_l), ("wall_r", wall_r), ("det_l", col_l),
                         ("det_r", col_r), ("mid", mid), ("rest_center", rest_center)):
             self._vx(a[name], x)

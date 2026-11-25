@@ -34,6 +34,16 @@ def omega_nondim(freq: str) -> float:
         return float("nan")
 
 
+def still_water_drawing(y_ref, w: int) -> tuple[float, float]:
+    """(row at the ROI centre, slope in rows per column) of the still-water
+    line, for the drawings (the slope is 0 for a flat y_ref)."""
+    if np.ndim(y_ref) == 0:
+        return float(y_ref), 0.0
+    c = (w - 1) / 2
+    slope = float((y_ref[-1] - y_ref[0]) / max(w - 1, 1))
+    return float(y_ref[0] + slope * c), slope
+
+
 def omega_axis(freq: str) -> float:
     """Ω axis of plots/response files (suffixes removed, like the V12 regexprep)."""
     return float(re.sub(r"[^\d.]", "", freq)) / 1000
@@ -104,6 +114,9 @@ def analyze_video(
     ymb = min(cfg.y_max_for(run.freq), roi.h)
     px = cal.px_to_mm
     rest_depth_px = cfg.water_depth_mm / px
+    # still-water row: one value (flat, V12) or one per ROI column (tilted)
+    y_ref = cal.y_ref_rows(roi.x0 + np.arange(w), cfg.y_ref_mode)
+    y_ref_draw, y_ref_slope = still_water_drawing(y_ref, w)
 
     vs = VideoSource(run.video, cfg.decoder, Region.union(roi, cfg.roi_dots))
     fps, nF = vs.fps, vs.n_frames
@@ -113,6 +126,9 @@ def analyze_video(
         fe = min(fe, fs + max_frames - 1)
     log(f"Video {run.freq}: frames {fs}–{fe}  ({run.t_start:.1f}s–{run.t_end:.1f}s)")
     log(f"  decoder: {vs.describe()} · filter: {cfg.filter_mode}")
+    if cfg.y_ref_mode == "tilted":
+        log(f"  still water: tilted line, row {y_ref_draw:.1f} at the ROI centre, "
+            f"{y_ref_slope * (w - 1):+.1f} px across the ROI")
 
     # fixed grid of the η profile in the tank frame of reference
     width_px = cal.offset_r - cal.offset_l
@@ -173,7 +189,7 @@ def analyze_video(
 
             # --- PART 2: surface ---
             roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
-            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, cal.y_ref, ymb, sp)
+            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, y_ref, ymb, sp)
             now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
 
             # --- PART 3: spatial filtering ---
@@ -181,12 +197,12 @@ def analyze_video(
             prev_profile = profile
 
             # --- PART 4: CM, amplitudes, η ---
-            m = frame_metrics(profile, cal.y_ref, mid, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
+            m = frame_metrics(profile, y_ref, mid, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
             cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
             amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
             crest[i], trough[i] = m.crest_px, m.trough_px
 
-            eta_roi = cfg.water_depth_mm + (cal.y_ref - profile) * px
+            eta_roi = cfg.water_depth_mm + (y_ref - profile) * px
             q = (center - roi.x0) + cal.offset_l + frac * width_px
             eta[:, k - fs] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
             now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
@@ -198,10 +214,10 @@ def analyze_video(
                 dots_xy = [(cx + dx, cy + dy) for cx, cy, ok in ((cxL, cyL, okL), (cxR, cyR, okR))
                            if ok and np.isfinite(cx)]
                 cm_x_px = mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
-                cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else cal.y_ref
+                cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref_draw
                 viewer.show(
                     freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], profile=profile,
-                    y_max=ymb, y_ref=cal.y_ref, mid=mid, col_l=col_l, col_r=col_r,
+                    y_max=ymb, y_ref=y_ref_draw, y_ref_slope=y_ref_slope, mid=mid, col_l=col_l, col_r=col_r,
                     wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r),
                     rest_center=cal.rest_center_x - roi.x0, dots_xy=dots_xy,
                     cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),

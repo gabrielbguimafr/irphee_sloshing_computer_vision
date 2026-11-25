@@ -35,7 +35,7 @@ CACHE_DIR_NAME = "slosh-replay-cache"
 LOCK_NAME = "session.lock"
 JPEG_QUALITY = 88
 MAX_CACHE_BYTES = 6 * 1024**3          # 6 GB, then the oldest recordings are deleted
-OVERLAY_SCALARS = ("scale", "liquid_alpha", "y_ref", "y_max", "mid", "col_l", "col_r",
+OVERLAY_SCALARS = ("scale", "liquid_alpha", "y_ref", "y_ref_slope", "y_max", "mid", "col_l", "col_r",
                    "wall_l", "wall_r", "rest_center")
 
 

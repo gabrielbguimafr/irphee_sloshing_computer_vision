@@ -510,6 +510,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[detection] y_max_search` | `808` | row (px, inside the ROI) below which the surface is not searched; avoids the tank bottom |
 | `[detection] wall_margin_px` | `2` | columns ignored next to each wall (meniscus) |
 | `[detection] crest_trough_exclude_pct` | `1.0` | crest/trough of each frame: % of the columns left out at each end (percentiles 100−p and p of ζ instead of max/min, against run-up and single wrong columns; V12: 1; `0` = plain max/min) |
+| `[detection] y_ref_mode` | `"flat"` | still water: `"flat"` = one row `y_ref` for every column (V12); `"tilted"` = each column from its own row, on the straight line fitted to the rest profile of the calibration (corrects a still surface that is inclined in the image — 17 px across the tank on 064_4000). Needs a calibration made by slosh |
 | `[detection] dot_enhance` | `false` | dot enhancement for low-contrast scenes; must match the calibration |
 | `[detection] dot_enhance_method` | `"tophat"` | `"tophat"` or `"channel"` |
 | `[detection.y_max_search_freq]` | — | per-frequency `y_max_search`, e.g. `"0950" = 555` |

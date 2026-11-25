@@ -220,6 +220,21 @@ HELP: dict[str, dict] = {
                                          "(≈ 0.43 mm on the IRPHE setup)."),
         ]) + "<p>y_ref is the zero of the elevation ζ and the reference of the vertical CM.</p>",
     },
+    "y_ref_mode": {
+        "summary": "Still water as one row (flat, V12) or as the inclined line measured at rest (tilted)",
+        "body": lambda c=None: _choice_table(c, [
+            ("flat", "flat", "One still-water row <code>y_ref</code> for every column, as in V12."),
+            ("tilted", "tilted", "Each column is measured from its own still-water row: a straight line fitted "
+                                 "on the median rest profile of the calibration (free-decay video, liquid at "
+                                 "rest). Calibrations made by slosh already contain that profile; MATLAB "
+                                 "calibrations do not."),
+        ]) + ("<p>Why: the still surface is level, but in the image it can be an <b>inclined line</b> (camera "
+              "perspective, lens). On the IRPHE 064_4000 setup it drops 17 px from one wall to the other, constant "
+              "over the rest frames. With one row, the still water already shows a false crest of ≈ +4 mm at one "
+              "wall and a false trough at the other, which goes into crests, troughs, wall amplitudes and η.</p>"
+              "<p>The horizontal CM and the phase hardly change (a constant offset, removed with the mean). The "
+              "vertical CM of still water stays 0.</p>"),
+    },
     "snap": {
         "summary": "Moves a click onto the dark centre of the dot or onto the strongest vertical edge of the wall",
         "body": lambda _c=None: (

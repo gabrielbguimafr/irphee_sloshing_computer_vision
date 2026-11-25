@@ -11,8 +11,8 @@ Marque com `[x]` ao concluir.
 - [ ] **4. Investigar a queda do V_drop na parede (0960, frames ~3000–3200)**.
 - [ ] **5. Comando `slosh filters`** — ranking automático de filtros/decoders por vídeo (base para a escolha por ML).
 - [x] **6. Fallback por blob no DotTracker** — calibração sem template agora é processável (blob); quando o template perde os dois dots, o blob é tentado antes de congelar; o log conta os frames.
-- [ ] **7. `px_to_mm` calibrado** — escala a partir da distância medida entre os dots.
-- [ ] **8. `y_ref` por coluna** — referência de repouso coluna a coluna em vez de uma linha única.
+- [x] **7. `px_to_mm` calibrado** — feito com a página de Calibração: `[calibration] scale_from` = walls / dots / fixed.
+- [x] **8. `y_ref` por coluna** — `[detection] y_ref_mode = "tilted"`: reta ajustada no perfil em repouso (opcional; padrão "flat" = V12).
 
 ## Processamento
 - [ ] **9. Processamento paralelo** — várias frequências ao mesmo tempo.

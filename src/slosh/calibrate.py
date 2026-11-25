@@ -42,7 +42,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .calibration import Calibration, read_calibration_file, save_calibration_file
+from .calibration import Calibration, fit_still_water_line, read_calibration_file, save_calibration_file
 from .config import Config
 from .dots import BlobParams, detect_dots_blobs, detect_dots_template, enhance_dot, extract_template
 from .matlab_compat import fillmissing_pchip, filloutliers_linear_movmedian, round_half_away
@@ -234,11 +234,14 @@ class RestCalibration:
     scale_from: str = "fixed"             # "walls" | "dots" | "fixed"
     y_ref_detected: int | None = None     # what the detection gave (y_ref may be marked by hand)
     y_ref_source: str = "detected"        # "detected" | "manual"
+    still_water_line: tuple[float, float] | None = None   # (row at the centre, slope): see Calibration
+    roi_x0: int = 0                       # global x of ROI column 0 (for the line)
 
     def to_dict(self) -> dict:
         return {"video": self.video, "frames": [self.frame_start, self.frame_end], "fps": self.fps,
                 "y_ref_roi": self.y_ref, "y_ref_source": self.y_ref_source,
                 "y_ref_detected_roi": self.y_ref_detected, "y_ref_bootstrap_roi": self.y_ref_bootstrap,
+                "still_water_line": None if self.still_water_line is None else list(self.still_water_line),
                 "scale_from": self.scale_from,
                 "center_x_global": self.center_x,
                 "dot_left_dots": list(self.dot_l), "dot_right_dots": list(self.dot_r),
@@ -387,6 +390,11 @@ def calibrate_rest(video, cfg: Config, walls: WallCalibration, log=print, progre
     y_ref = int(round_half_away(m))
     spread = float(np.nanpercentile(mean_profile, 95) - np.nanpercentile(mean_profile, 5))
     log(f"  y_ref = {y_ref} (ROI row, 0-based; MATLAB {y_ref + 1}) — profile spread P5–P95 = {spread:.1f} px")
+    line = fit_still_water_line(mean_profile, col_l, col_r, roi.x0, center)
+    if line is not None:
+        tilt = line[1] * (col_r - col_l)
+        log(f"  Still water as a line: row {line[0]:.1f} at the centre, {tilt:+.1f} px from the left to the "
+            f"right wall ({np.degrees(np.arctan(line[1])):+.2f}°) — used with [detection] y_ref_mode = \"tilted\"")
     liquid_rgb, air_rgb = rest_colors(first_roi, mean_profile, col_l, col_r)
     if liquid_rgb is not None:
         log(f"  Colours at rest (median RGB): liquid = {list(liquid_rgb)}, air = {list(air_rgb)}  "
@@ -395,7 +403,8 @@ def calibrate_rest(video, cfg: Config, walls: WallCalibration, log=print, progre
     return RestCalibration(str(getattr(src, "path", src.name)), fs, fe, fps, y_ref, y_boot, center, dot_l, dot_r,
                            "template" if use_tpl else "blobs", n_both, px_to_mm, px_src, tpl_l, tpl_r, tpl_src,
                            col_l, col_r, mid, mean_profile, first_roi, liquid_rgb, air_rgb,
-                           scale_from=scale_mode, y_ref_detected=y_ref)
+                           scale_from=scale_mode, y_ref_detected=y_ref,
+                           still_water_line=line, roi_x0=roi.x0)
 
 
 # =========================================================================
@@ -449,9 +458,14 @@ def set_still_water_row(rest: RestCalibration, row: float | None, log=print) -> 
     0-based), or goes back to the detected one with ``None``."""
     if row is None:
         rest.y_ref, rest.y_ref_source = rest.y_ref_detected, "detected"
+        if rest.still_water_line is not None:
+            rest.still_water_line = fit_still_water_line(rest.mean_profile, rest.col_l, rest.col_r,
+                                                         rest.roi_x0, rest.center_x)
         return
     rest.y_ref = int(round_half_away(row))
     rest.y_ref_source = "manual"
+    if rest.still_water_line is not None:              # the slope of the rest profile, at the level marked
+        rest.still_water_line = (float(row), rest.still_water_line[1])
     log(f"  y_ref marked by hand: {rest.y_ref} (detected: {rest.y_ref_detected}, "
         f"{rest.y_ref - rest.y_ref_detected:+d} px)")
 
@@ -536,7 +550,7 @@ class CalibrationResult:
             rest=(*r.dot_l, *r.dot_r), tpl_l=r.tpl_l, tpl_r=r.tpl_r,
             offset_l=self.walls.offset_l, offset_r=self.walls.offset_r, dot_enhance=c.dot_enhance,
             roi_dots_matlab=_matlab_roi(c.roi_dots), roi_matlab=_matlab_roi(c.roi), source="slosh calibrate",
-            decoder=c.decoder, filter_mode=c.filter_mode,
+            decoder=c.decoder, filter_mode=c.filter_mode, still_water_line=r.still_water_line,
         )
 
     def to_dict(self) -> dict:

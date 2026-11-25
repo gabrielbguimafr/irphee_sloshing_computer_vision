@@ -35,7 +35,9 @@ def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm
     """Horizontal CM (eq. 7.1 of Bäuerlein & Avila 2021), vertical CM and amplitudes.
 
     ``profile`` is the surface row per column (0-based, NaN outside the
-    walls); ``rest_depth_px`` is the still-water depth in pixels.
+    walls); ``rest_depth_px`` is the still-water depth in pixels; ``y_ref``
+    is the still-water row, one number (V12) or one per column (tilted mode:
+    each column is then measured from its own still-water row).
     """
     m = FrameMetrics()
     w = profile.size
@@ -54,7 +56,10 @@ def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm
         area = column[valid].sum()
         if area > 0:
             ycm = np.sum(column[valid] * yc[valid]) / area
-            m.cm_y_mm = float(((y_ref + rest_depth_px / 2) - ycm) * px_to_mm)
+            # still-water centroid row: y_ref + depth/2 (per column in tilted mode,
+            # then averaged with the same weights, so a still surface gives 0)
+            ref = y_ref if np.ndim(y_ref) == 0 else np.sum(column[valid] * y_ref[valid]) / area
+            m.cm_y_mm = float(((ref + rest_depth_px / 2) - ycm) * px_to_mm)
             m.y_cm_row = float(ycm)
 
     if 0 < mid_col < w - 1:

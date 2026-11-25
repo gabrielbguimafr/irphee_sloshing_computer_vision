@@ -147,8 +147,11 @@ def _paint_overlay(p, target, ox, oy, s, iw, f):
     vline(f["mid"], GREEN, Qt.DashLine, 1.5)
 
     if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
+        # row y_ref at the ROI centre; inclined with the tilted still water
+        slope, c = f.get("y_ref_slope", 0.0), (iw / f.get("scale", 1.0) - 1) / 2
         p.setPen(QPen(ORANGE, 2, Qt.DashLine))
-        p.drawLine(QPointF(target.left(), Y(f["y_ref"])), QPointF(target.right(), Y(f["y_ref"])))
+        p.drawLine(QPointF(target.left(), Y(f["y_ref"] - slope * (c + 0.5))),
+                   QPointF(target.right(), Y(f["y_ref"] + slope * (c + 0.5))))
 
     # surface profile (red), broken where it is NaN
     path = QPainterPath()
