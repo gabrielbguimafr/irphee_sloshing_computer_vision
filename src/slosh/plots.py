@@ -343,8 +343,9 @@ def response_figures(folder, f1_hz, omega, crest_pct, trough_pct, phase_deg, x_h
 def _read_dat(path: Path | None):
     if path is None:
         return None
-    A = np.loadtxt(path)
-    return A.reshape(-1, 1) if A.ndim == 1 else A
+    # ndmin=2: a one-row file (a single frequency) stays one row, a
+    # one-column file stays one column
+    return np.loadtxt(path, ndmin=2)
 
 
 def video_figures_from_files(data_folder, figures_folder, freq, prefix="") -> bool:

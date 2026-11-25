@@ -99,3 +99,15 @@ def test_redraw_from_current_files_with_errors(tmp_path):
     assert plots.response_figures_from_files(data, figs, 1.24)
     assert plots.video_figures_from_files(data, figs, "0960", prefix="064")
     assert (figs / "cm_x_064_0960.png").exists()
+
+
+def test_redraw_with_a_single_frequency(tmp_path):
+    """Regression: a one-row response file (one video processed) was read as a column."""
+    data = tmp_path / "data"
+    data.mkdir()
+    _save(data / "response_phase.dat", [0.90, -4.1, 0.1])
+    _save(data / "response_cm_x.dat", [0.90, 0.87, 0.02])
+    _save(data / "response_surface.dat", [0.90, 4.9, 3.7, 0.0, 0.05, 0.05])
+    figs = tmp_path / "figs"
+    assert plots.response_figures_from_files(data, figs, 1.24)
+    assert (figs / "response_cm_x.png").exists()

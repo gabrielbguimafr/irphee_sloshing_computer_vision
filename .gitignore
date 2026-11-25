@@ -16,3 +16,5 @@ imagens_python/
 # outputs of slosh (see results/README.md)
 results/*
 !results/README.md
+#checklist
+docs/CHECKLIST_pendencias.md

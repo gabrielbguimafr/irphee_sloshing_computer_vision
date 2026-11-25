@@ -118,6 +118,8 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         y_ref=0.0, mid=mid, col_l=col_l, col_r=col_r,
         wall_l=wall_l, wall_r=wall_r, rest_center=rest_center, dots_xy=dots_xy, cm_xy=cm_xy, cm_mm=cm_mm))
     f["y_ref"] = float(y_ref)                    # NaN without a calibration: no line drawn
+    if show_channel:
+        f["liquid_alpha"] = 0.18                 # light: the channel under the surface stays readable
     parts = [freq or "—", f"frame {k}", f"t = {k / fps:.2f} s", cfg.filter_mode,
              f"surface in {100 * coverage:.0f} % of the columns"]
     if np.isfinite(y_ref):

@@ -4,8 +4,8 @@ Marque com `[x]` ao concluir.
 
 ## Interface
 - [ ] **1. Página de Calibration na GUI** — aguardando ideias do usuário antes de começar.
-- [x] **2. Exportar o replay como vídeo** — botão 💾 na barra do replay e File → Export replay… (Ctrl+E); .mp4 H.264 ou PNG do frame. *Falta testar na interface real.*
-- [ ] **3. Teste real das telas novas** — usar Configuration, ROI view, ⓘ, docks e replay fora do modo offscreen.
+- [x] **2. Exportar o replay como vídeo** — botão 💾 na barra do replay e File → Export replay… (Ctrl+E); .mp4 H.264 ou PNG do frame. Testado na interface real.
+- [x] **3. Teste real das telas novas** — Configuration, ROI view, ⓘ, painéis, replay e exportação testados na janela real (25/11/2026); 6 problemas encontrados e corrigidos.
 
 ## Detecção / física
 - [ ] **4. Investigar a queda do V_drop na parede (0960, frames ~3000–3200)**.

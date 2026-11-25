@@ -54,6 +54,7 @@ from ..video import DECODERS, READ_MODES, decoder_info
 from .config_doc import ConfigDoc, rel_path
 from .info import with_info
 from .live import FrameView
+from .wheel import guard_wheel
 from .processing import (
     REPO_CONFIGS,
     _remember_config,
@@ -129,14 +130,22 @@ class RoiPreview(QWidget):
             p.setPen(QPen(ROI_COLORS["roi"], 1.5, Qt.DashLine))
             p.setBrush(Qt.NoBrush)
             p.drawRect(rect(y0, y1, x0, x1))
+        halo = QColor(0, 0, 0, 170)            # dark outline: the orange ROI stays visible on amber liquid
         for key, r in self.rois.items():
             c = QColor(ROI_COLORS[key])
+            p.setPen(QPen(halo, 4.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(rect(*r))
             p.setPen(QPen(c, 2))
             c.setAlpha(28)
             p.setBrush(c)
             p.drawRect(rect(*r))
+            pos = rect(*r).topLeft() + QPointF(4, -4)
+            p.setPen(halo)
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                p.drawText(pos + QPointF(dx, dy), ROI_NAMES[key])
             p.setPen(ROI_COLORS[key])
-            p.drawText(rect(*r).topLeft() + QPointF(4, -4), ROI_NAMES[key])
+            p.drawText(pos, ROI_NAMES[key])
         if self._drag is not None:
             a, b = self._drag
             p.setPen(QPen(ROI_COLORS[self.draw_mode], 2, Qt.DashLine))
@@ -242,6 +251,7 @@ class ConfigurationPage(QWidget):
         for lab in form.findChildren(QLabel):
             if len(lab.text()) > 30 or lab is self.filter_label:
                 lab.setWordWrap(True)
+        guard_wheel(form)                  # scrolling the form never changes a field
         scroll = QScrollArea()
         scroll.setWidget(form)
         scroll.setWidgetResizable(True)
