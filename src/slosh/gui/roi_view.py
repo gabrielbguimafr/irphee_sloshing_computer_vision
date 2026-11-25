@@ -98,7 +98,7 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     # ---- PART 4: CM (only with a calibration: y_ref and the scale are needed)
     cm_xy, cm_mm = (np.nan, np.nan), (np.nan, np.nan)
     if cal is not None and np.isfinite(profile).any():
-        m = frame_metrics(profile, y_ref, mid, col_l, col_r, cfg.water_depth_mm / px, px)
+        m = frame_metrics(profile, y_ref, mid, col_l, col_r, cfg.water_depth_mm / px, px, cfg.crest_exclude_pct)
         cm_mm = (m.cm_x_mm, m.cm_y_mm)
         cm_xy = (mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan,
                  m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref)

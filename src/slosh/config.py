@@ -190,6 +190,7 @@ class Config:
     y_max_search_freq: dict[str, int] = field(default_factory=dict)
     roi_x_freq: dict[str, tuple[int, int]] = field(default_factory=dict)
     wall_margin_px: int = 2
+    crest_exclude_pct: float = 1.0   # % of the columns left out at each end for crest / trough (V12: 1)
     dot_enhance: bool = False
     dot_enhance_method: str = "tophat"
     read_mode: str = "seek"       # 'seek' (fast) or 'sequential' (strict parity with MATLAB)
@@ -322,6 +323,7 @@ def load_config(path: str | Path) -> Config:
         y_max_search_freq={str(k): int(v) for k, v in det.get("y_max_search_freq", {}).items()},
         roi_x_freq={str(k): tuple(v) for k, v in d.get("roi_x_freq", {}).items()},
         wall_margin_px=det.get("wall_margin_px", 2),
+        crest_exclude_pct=_percent(det.get("crest_trough_exclude_pct", 1.0)),
         dot_enhance=det.get("dot_enhance", False),
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
         read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),
@@ -349,6 +351,13 @@ def _filter_mode(v) -> str:
     except ValueError as e:
         raise ValueError(f"[detection] {e}") from None
     return str(v)
+
+
+def _percent(v) -> float:
+    v = float(v)
+    if not 0.0 <= v < 50.0:
+        raise ValueError(f"[detection] crest_trough_exclude_pct must be between 0 and 50 (got {v:g})")
+    return v
 
 
 def _rgb(v, name: str):

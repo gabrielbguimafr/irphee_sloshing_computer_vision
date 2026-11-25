@@ -194,3 +194,13 @@ def test_roi_view_tab_follows_the_form(page, tmp_path):
     page._update_roi_view()
     assert "V_rise" in page.roi_caption.text() and "try another filter" in page.roi_info.text()
     assert not page.dirty or page.save_button.text() == "Save •"      # nothing saved by the preview
+
+
+def test_crest_exclusion_field(page, tmp_path):
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    assert page.crest_pct_spin.value() == 1.0
+    page.crest_pct_spin.setValue(2.5)
+    assert page.save()
+    assert load_config(cfg).crest_exclude_pct == 2.5
+    assert "crest_trough_exclude_pct = 2.5   # crest/trough per frame" in cfg.read_text(encoding="utf-8")

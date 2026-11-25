@@ -30,7 +30,8 @@ class FrameMetrics:
     y_cm_row: float = np.nan
 
 
-def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm) -> FrameMetrics:
+def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm,
+                  crest_exclude_pct: float = 1.0) -> FrameMetrics:
     """Horizontal CM (eq. 7.1 of Bäuerlein & Avila 2021), vertical CM and amplitudes.
 
     ``profile`` is the surface row per column (0-based, NaN outside the
@@ -66,10 +67,15 @@ def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm
         if i is not None:
             m.amp_right_mm = float(right[i] * px_to_mm)
 
+    # Crest / trough of the frame: percentiles (100 − p) and p of ζ over the
+    # columns instead of max / min, so that p % of the columns at each end
+    # (run-up on the meniscus, an isolated wrong column) is left out. V12: p = 1.
+    # p = 0 gives the plain max / min.
     dh = delta_h[~np.isnan(delta_h)]
     if dh.size > 10:
-        m.crest_px = prctile(dh, 99)
-        m.trough_px = prctile(dh, 1)
+        p = float(crest_exclude_pct)
+        m.crest_px = float(np.max(dh)) if p <= 0 else prctile(dh, 100.0 - p)
+        m.trough_px = float(np.min(dh)) if p <= 0 else prctile(dh, p)
     return m
 
 

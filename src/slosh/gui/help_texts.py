@@ -138,6 +138,23 @@ HELP: dict[str, dict] = {
             "them give a wrong surface. These columns are left out of the profile and of the centre of mass.</p>"
             "<p>Increase it when the profile is wrong next to the walls. V12 value: 2 px.</p>"),
     },
+    "crest_exclude": {
+        "summary": "Crest/trough of each frame: % of the columns left out at each end (V12: 1 %; 0 = max/min)",
+        "body": lambda _c=None: (
+            "<p>In each frame the crest is the highest point of the surface (ζ above still water) and the trough "
+            "the lowest. Instead of the plain maximum and minimum over the columns, slosh takes the percentiles "
+            "<b>100 − p</b> and <b>p</b>: the p % most extreme columns at each end are left out.</p>"
+            "<p>Why: one wrong column — run-up on the meniscus at the wall, a reflection, a column the spatial "
+            "filter missed — would otherwise become the crest of that frame and show up as a spike in "
+            "crests_troughs and in the crest/trough response. A real crest spans 30–50 columns, so with p = 1 "
+            "(≈ 12 of ~1150 columns) the true peak is kept.</p>"
+            "<ul><li><b>1 %</b>: V12 value.</li>"
+            "<li><b>0 %</b>: plain max/min — sharper peaks, but sensitive to single wrong columns.</li>"
+            "<li><b>Larger</b> (2–5 %): more robust with noisy walls, but lowers sharp crests slightly.</li></ul>"
+            "<p>Only the crest/trough series and the crest/trough response change; the CM, the phase and the "
+            "amplitude curves do not depend on it. A second, temporal filter (outliers over 5 frames, 3σ) is "
+            "always applied to the crest/trough series afterwards.</p>"),
+    },
     "dot_enhance": {
         "summary": "Image processing that makes the tracking dots stand out in low-contrast scenes",
         "body": lambda _c=None: (

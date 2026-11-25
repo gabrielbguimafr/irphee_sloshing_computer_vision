@@ -47,6 +47,7 @@ filter_mode = "V_drop"     # <channel>_drop | <channel>_rise | M_zero_cross (see
 search_window = 200
 y_max_search = 808
 wall_margin_px = 2
+crest_trough_exclude_pct = 1.0   # crest/trough per frame: % of the columns ignored at each end (V12: 1; 0 = max/min)
 dot_enhance = false
 dot_enhance_method = "tophat"   # "tophat" | "channel"
 
