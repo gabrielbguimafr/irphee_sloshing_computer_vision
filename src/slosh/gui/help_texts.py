@@ -194,7 +194,52 @@ HELP: dict[str, dict] = {
             "<p><b>figures</b>: the per-video and response .png figures (can be redrawn later with "
             "<code>slosh plot</code>).</p>"),
     },
+    "scale_from": {
+        "summary": "Where mm per pixel comes from: the tank width over the wall distance, the dots, or a fixed value",
+        "body": lambda c=None: _choice_table(c, [
+            ("walls", "walls", "The inner width of the tank (<code>[tank] width_mm</code>) divided by the distance "
+                               "between the two inner walls marked on the frame. Uses a length you know well and "
+                               "the widest distance in the image, so a 1-px click error is ~0.1 %. "
+                               "<b>Recommended.</b>"),
+            ("dots", "dots", "<code>dots_distance_mm</code> (measured on the tank) divided by the distance between "
+                             "the two dots at rest. Needs the real dot distance."),
+            ("fixed", "fixed", "The value typed in <code>px_to_mm</code> (V12 used 500 mm / 1160 px = 0.431034)."),
+            ("auto", "auto", "V12 behaviour: dots when <code>dots_distance_mm</code> is given, otherwise fixed."),
+        ]) + "<p>The scale turns every length into mm (CM, crests, η). Changing it needs a new calibration.</p>",
+    },
+    "still_water": {
+        "summary": "Still-water row y_ref: detected on the free-decay video (recommended) or marked by hand",
+        "body": lambda c=None: _choice_table(c, [
+            ("detected", "detected", "The surface is detected on the last frames of the free-decay video (liquid "
+                                     "at rest) with <b>the same algorithm and filter as the processing</b>; y_ref is "
+                                     "the median row. So ζ = 0 is exactly where the processing sees still water. "
+                                     "<b>Recommended.</b>"),
+            ("manual", "marked by hand", "The row you click on the frame. Use it only when the detection at rest "
+                                         "fails (no decay video, strong meniscus, reflections). A 1-px difference "
+                                         "shifts every crest and trough by one pixel "
+                                         "(≈ 0.43 mm on the IRPHE setup)."),
+        ]) + "<p>y_ref is the zero of the elevation ζ and the reference of the vertical CM.</p>",
+    },
+    "snap": {
+        "summary": "Moves a click onto the dark centre of the dot or onto the strongest vertical edge of the wall",
+        "body": lambda _c=None: (
+            "<p><b>Dots</b>: the darkest blob within 25 px of the click is found (the detector of the tracking) "
+            "and the point moves to its centre, with sub-pixel precision. The template of the dot is cut around "
+            "this point, so a centred click gives a centred template.</p>"
+            "<p><b>Walls</b>: the point moves to the strongest change of brightness within 12 px of the click "
+            "(averaged over 120 rows). Check the result zoomed in: with a thick glass wall the strongest edge may "
+            "be the outer one.</p>"
+            "<p>When nothing clear is found, the click is kept as it is.</p>"),
+    },
 }
+
+
+def _choice_table(current, rows) -> str:
+    out = "<table cellspacing='0' cellpadding='4' border='0'>"
+    for key, name, text in rows:
+        style = " style='background: rgba(80,140,255,0.22)'" if key == current else ""
+        out += f"<tr{style}><td><b>{name}</b></td><td>{text}</td></tr>"
+    return out + "</table>"
 
 
 def summary(key: str) -> str:

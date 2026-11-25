@@ -3,7 +3,7 @@
 Marque com `[x]` ao concluir.
 
 ## Interface
-- [ ] **1. Página de Calibration na GUI** — aguardando ideias do usuário antes de começar.
+- [x] **1. Página de Calibration na GUI** — paredes, dots (com snap), escala pelas paredes/dots/fixa, y_ref detectado ou marcado à mão, execução em thread, salvar + gravar [calibration] no .toml.
 - [x] **2. Exportar o replay como vídeo** — botão 💾 na barra do replay e File → Export replay… (Ctrl+E); .mp4 H.264 ou PNG do frame. Testado na interface real.
 - [x] **3. Teste real das telas novas** — Configuration, ROI view, ⓘ, painéis, replay e exportação testados na janela real (25/11/2026); 6 problemas encontrados e corrigidos.
 

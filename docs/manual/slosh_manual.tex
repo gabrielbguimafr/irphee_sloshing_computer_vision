@@ -148,7 +148,8 @@ is no longer needed, neither for processing nor for calibration.
   \item \menu{Home}: open the experiment folder with the videos.
   \item \menu{Configuration}: open or create the \code{.toml} of the series,
         check the ROIs on a frame and save.
-  \item Calibrate once per setup: \code{slosh calibrate configs/my\_test.toml}.
+  \item \menu{Calibration}: mark the walls and the dots on a frame, run and save
+        (once per setup; or \code{slosh calibrate configs/my\_test.toml}).
   \item \menu{Processing}: tick the videos and press \menu{Start}.
   \item \menu{Results}: plot the response curves and the time series.
 \end{enumerate}
@@ -375,9 +376,21 @@ Command & Use \\
 While no \code{calibration.json} exists, \code{[paths] decay\_calibration} and
 \code{wall\_offsets} can point to the two MATLAB files
 (\code{calibracao\_decaimento.mat}, \code{offsets\_paredes.mat}); they are read
-directly. The Calibration page of the interface is planned; until then, use
-the command above.
+directly.
 \end{note}
+
+\subsection{Scale}
+
+\code{[calibration] scale\_from} chooses where mm/px comes from:
+\code{walls} (the tank width \code{[tank] width\_mm} divided by the distance
+between the inner walls marked on the frame, with the sub-pixel clicks ---
+recommended), \code{dots} (\code{dots\_distance\_mm} divided by the distance
+between the dots at rest), \code{fixed} (\code{px\_to\_mm}) or \code{auto}
+(dots when their distance is given, otherwise fixed: the V12 behaviour). The
+log prints the other values too. V12's fixed value, $500/1160 = 0.431034$
+mm/px, is itself a wall-based scale.
+
+The same calibration can be made in the interface (\S\ref{sec:gui-calibration}).
 
 % ---------------------------------------------------------------------
 \section{The configuration file}\label{sec:config}
@@ -516,7 +529,7 @@ prints which keys to rename and the Configuration page rewrites them on save.
 \section{The graphical interface}\label{sec:gui}
 
 The interface has a sidebar with the steps \menu{Home}, \menu{Configuration},
-\menu{Calibration} (planned, greyed out), \menu{Processing} and
+\menu{Calibration}, \menu{Processing} and
 \menu{Results}. \menu{View $\rightarrow$ Theme} switches between dark (default),
 light and the system theme. Unexpected errors are shown in a dialog with the
 details; the program stays open.
@@ -623,6 +636,38 @@ Other details: the mouse wheel scrolls the form and never changes a field
 that has not been clicked; leaving the page or the program with unsaved
 changes asks first; \menu{Edit\ldots} on the Processing page opens the same
 file here.
+
+\subsection{Calibration}\label{sec:gui-calibration}
+
+The calibration of \S\ref{sec:calibration} on the frame, without the command line.
+
+\begin{enumerate}
+  \item \textbf{Frame with the tank at rest}: a video of the series and a frame
+        (default \code{wall\_video}, \code{wall\_frame}). The wheel zooms where
+        the mouse is, dragging moves the image, \key{F} fits the surface ROI.
+  \item \textbf{Points}: \menu{Left wall}, \menu{Right wall} (inner edges),
+        \menu{Left dot}, \menu{Right dot}. Choose one and click it on the
+        frame; the next missing point is chosen automatically. \emph{Snap dots
+        to their centre} moves the click onto the dark centre of the dot (the
+        blob detector of the tracking, sub-pixel), so the template is centred;
+        \emph{Snap walls to the edge} onto the strongest vertical edge within
+        12~px. The points of the calibration in use are loaded with the page.
+  \item \textbf{Scale}: walls (recommended), dots or fixed; the three values
+        and their differences are shown while marking.
+  \item \textbf{Still-water surface}: detected at rest on the free-decay video
+        (recommended: the same algorithm as the processing) or marked by hand
+        (a row clicked on the frame; the detected value is still reported).
+  \item \textbf{Run} (in a thread, with Cancel): the result is compared with the
+        calibration in use (y\_ref, tank centre at rest, wall offsets, scale,
+        frames with both dots, colours at rest) and the median profile,
+        $y_\text{ref}$, the centre and the analysed columns are drawn on the
+        frame; the first rest frame of the decay video can be shown inside the ROI.
+  \item \textbf{Save calibration}: \code{calibration.json} and
+        \code{calibration\_check.png} where the configuration expects them;
+        the settings used are written to \code{[calibration]} of the
+        \code{.toml} (comments and line endings kept). Processing reloads it.
+        Changing anything after a run asks to run again.
+\end{enumerate}
 
 \subsection{Processing}\label{sec:gui-processing}
 
@@ -1230,6 +1275,7 @@ Module & Responsibility \\
 \code{gui/configuration.py} & Configuration page and ROI drawing \\
 \code{gui/config\_doc.py} & editing the \code{.toml} with \code{tomlkit} (no Qt) \\
 \code{gui/roi\_view.py} & detection on one frame for the ROI view (no Qt) \\
+\code{gui/calibration\_page.py} & Calibration page: zoomable frame, points, scale, run thread, save \\
 \code{gui/info.py}, \code{help\_texts.py} & \textcircled{\scriptsize i} buttons and their texts \\
 \code{gui/wheel.py} & wheel guard for combo and spin boxes \\
 \code{gui/processing.py} & Processing page: queue, docks, replay bar, export entry \\
@@ -1359,7 +1405,6 @@ English names in code, files and interface; comments explain \emph{why}.
 \subsection{Roadmap}
 
 \begin{itemize}
-  \item Calibration page in the interface.
   \item Filter and decoder chosen automatically (machine learning on labelled frames).
   \item Processing several frequencies in parallel.
   \item Sub-pixel surface detection, calibrated scale and per-column $y_\text{ref}$.

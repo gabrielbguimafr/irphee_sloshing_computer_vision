@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
+from .calibration_page import CalibrationPage
 from .configuration import ConfigurationPage
 from .home import HomePage
 from .processing import ProcessingPage
@@ -31,7 +32,7 @@ from .theme import THEMES, apply_theme, save_theme, saved_theme
 STEPS = [
     ("Home", "Open the experiment folder and browse its files", "home"),
     ("Configuration", "Videos, results folder, ROIs, detection and the runs of a test series", "configuration"),
-    ("Calibration", "Walls, rest state and scale (coming soon)", None),
+    ("Calibration", "Walls, dots, scale and still-water surface of the setup", "calibration"),
     ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
     ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
 ]
@@ -58,6 +59,10 @@ class MainWindow(QMainWindow):
         self.configuration.config_opened.connect(self._config_opened)
         self.processing.edit_requested.connect(self._edit_config)
 
+        self.calibration = CalibrationPage()
+        self.calibration.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.calibration.calibration_saved.connect(self._calibration_saved)
+
         self.results = ResultsPage()
         self.results.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         # every finished video shows up in Results right away
@@ -68,8 +73,8 @@ class MainWindow(QMainWindow):
 
         self.pages = QStackedWidget()
         self._page_of_row: dict[int, QWidget] = {}
-        pages = {"home": self.home, "configuration": self.configuration, "processing": self.processing,
-                 "results": self.results}
+        pages = {"home": self.home, "configuration": self.configuration, "calibration": self.calibration,
+                 "processing": self.processing, "results": self.results}
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
@@ -93,6 +98,7 @@ class MainWindow(QMainWindow):
         notice.setToolTip("Calibration: for now run `slosh calibrate <config.toml>` in a terminal.")
         notice.setObjectName("mutedText")
         notice.setWordWrap(True)
+        notice.setVisible(any(key is None for *_x, key in STEPS))
         version = QLabel(f"v{__version__}")
         version.setObjectName("mutedText")
         col = QVBoxLayout()
@@ -181,11 +187,39 @@ class MainWindow(QMainWindow):
     def _config_saved(self, path):
         if not self.processing.is_running():
             self.processing.load_config(path)
+        cal = self.calibration
+        if cal.cfg_path and Path(cal.cfg_path).resolve() == Path(path).resolve() and not cal._running() \
+                and (cal.result is None or cal.result_saved):
+            from .processing import output_override
+            cal.load_config(path, output_override(Path(path)))   # new ROIs / settings
 
     def _config_opened(self, path):
         p = self.processing
         if not p.is_running() and (p.cfg_path is None or Path(p.cfg_path).resolve() != Path(path).resolve()):
             p.load_config(path)
+
+    def _sync_calibration_page(self):
+        """The Calibration page offers the same configurations as Processing and
+        starts on the one Processing uses (with its output folder)."""
+        from .processing import output_override
+        p = self.processing
+        self.calibration.set_configs(p._config_paths(), self.calibration.cfg_path or p.cfg_path)
+        if self.calibration.cfg is None and p.cfg_path:
+            self.calibration.load_config(p.cfg_path, output_override(Path(p.cfg_path)))
+
+    def _calibration_saved(self, cfg_path, _cal_path):
+        p = self.processing
+        if not p.is_running() and p.cfg_path and Path(p.cfg_path).resolve() == Path(cfg_path).resolve():
+            p.load_config(cfg_path)                    # "Calibration OK" and the new values
+        c = self.configuration
+        if c.doc is not None and c.doc.path and Path(c.doc.path).resolve() == Path(cfg_path).resolve():
+            if c.dirty:
+                QMessageBox.information(
+                    self, "Calibration saved",
+                    "[calibration] of the configuration was updated on disk, but the Configuration page has "
+                    "unsaved changes to the same file. Saving them there writes its own [calibration] values.")
+            else:
+                c.open(cfg_path, force=True)
 
     def _edit_config(self, path):
         self.show_step("Configuration")
@@ -203,6 +237,8 @@ class MainWindow(QMainWindow):
         if page is not None:
             if page is self.configuration and self.configuration.doc is None and self.processing.cfg_path:
                 self.configuration.open(self.processing.cfg_path)   # start on the file Processing uses
+            if page is self.calibration:
+                self._sync_calibration_page()
             if self.pages.currentWidget() is self.processing:
                 self.processing.save_layout()          # panel sizes, while the page is still visible
             self.pages.setCurrentWidget(page)
@@ -226,7 +262,7 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
             self.processing.stop_and_wait()
-        if not self.configuration._confirm_discard():
+        if not self.configuration._confirm_discard() or not self.calibration.confirm_close():
             ev.ignore()
             return
         self.processing.save_layout()

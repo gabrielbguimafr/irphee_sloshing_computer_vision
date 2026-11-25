@@ -1,0 +1,142 @@
+"""Calibration page (Qt offscreen) on the synthetic scene of test_calibrate."""
+
+import os
+import time
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("tomlkit")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from test_calibrate import CONFIG, DOTS, SURFACE_ROW, WALLS, Frames, scene  # noqa: E402
+
+from slosh.calibration import load_calibration  # noqa: E402
+from slosh.config import load_config  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def slot_errors(monkeypatch):
+    """An exception inside a Qt slot is only printed: make it fail the test."""
+    import sys
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append(e))
+    yield
+    assert not errors, errors[0][1]
+
+
+@pytest.fixture
+def page(app, tmp_path):
+    from slosh.gui.calibration_page import CalibrationPage
+    cfg_path = tmp_path / "c.toml"
+    cfg_path.write_text(CONFIG.replace('t_end = [0.5]', 't_end = [0.5]\n\n[calibration]\nrest_frames = 10\n'),
+                        encoding="utf-8")
+    p = CalibrationPage()
+    p._schedule_frame = lambda *a: None            # no video file: the frame is given below
+    assert p.load_config(cfg_path)
+    cfg = load_config(cfg_path)
+    p.set_frame(scene(), cfg.runs[0].video, 5)
+    p.decay_source = Frames()
+    p.show()
+    yield p
+    p.hide()
+
+
+def _wait(app, page, timeout=30):
+    t0 = time.time()
+    while page._running() and time.time() - t0 < timeout:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+
+
+def _mark(page, surface=None):
+    # the tools advance by themselves: left wall, right wall, left dot, right dot (+ surface)
+    assert page.active_tool() == "left_wall"
+    page._clicked(WALLS[0] + 0.3, 60)
+    page._clicked(WALLS[1] - 0.4, 60)
+    page._clicked(DOTS[0][0] + 4, DOTS[0][1] - 3)      # off-centre: snapped to the dot
+    page._clicked(DOTS[1][0] - 3, DOTS[1][1] + 2)
+    if surface is not None:
+        assert page.active_tool() == "surface"
+        page._clicked(200, surface)
+    assert page.active_tool() is None
+
+
+def test_mark_run_and_save(app, page, tmp_path):
+    _mark(page)
+    assert page.points["left_dot"] == pytest.approx(DOTS[0], abs=0.6)
+    d = (WALLS[1] - 0.4) - (WALLS[0] + 0.3)
+    assert "Walls 319.3 px apart" in page.scale_label.text()
+    assert page.scale_mode() == "walls"
+
+    page.run()
+    _wait(app, page)
+    r = page.result
+    assert r is not None, page.result_label.text()
+    assert r.rest.scale_from == "walls" and r.rest.px_to_mm == pytest.approx(320 / d)
+    assert abs(r.rest.y_ref - (SURFACE_ROW - 40)) <= 4 and r.rest.y_ref_source == "detected"
+    assert r.rest.center_x == pytest.approx(200.0, abs=0.6)
+    assert page.save_button.isEnabled() and "new" in page.result_label.text()
+
+    saved = []
+    page.calibration_saved.connect(lambda c, p: saved.append(p))
+    page.save()
+    cal = load_calibration(tmp_path / "out" / "calibration.json")
+    assert cal.px_to_mm == pytest.approx(320 / d) and saved
+    assert (tmp_path / "out" / "calibration_check.png").is_file()
+    text = (tmp_path / "c.toml").read_text(encoding="utf-8")
+    assert 'scale_from = "walls"' in text and 'wall_video = "0900"' in text      # settings written back
+    assert load_config(tmp_path / "c.toml").calib.scale_from == "walls"
+    assert page.state_label.text() == "Calibration found"
+
+
+def test_still_water_marked_by_hand(app, page):
+    page.water_manual.setChecked(True)
+    row = 40 + SURFACE_ROW - 40 + 6                  # 6 px below the real surface (full-frame row)
+    _mark(page, surface=row)
+    page.run()
+    _wait(app, page)
+    rest = page.result.rest
+    assert rest.y_ref_source == "manual" and rest.y_ref == SURFACE_ROW - 40 + 6
+    assert rest.y_ref_detected != rest.y_ref
+    assert "by hand" in page.result_label.text()
+
+
+def test_changing_a_point_invalidates_the_result(app, page):
+    _mark(page)
+    page.run()
+    _wait(app, page)
+    assert page.result is not None
+    page.set_point("right_wall", (WALLS[1] - 2, 60))
+    assert page.result is None and not page.save_button.isEnabled()
+
+
+def test_missing_points_are_reported(app, page, monkeypatch):
+    shown = []
+    monkeypatch.setattr("slosh.gui.calibration_page.QMessageBox.information", lambda *a: shown.append(a[2]))
+    page.run()
+    assert shown and "Left wall" in shown[0] and page.result is None
+
+
+def test_previous_calibration_points_are_reloaded(app, page, tmp_path):
+    _mark(page)
+    page.run()
+    _wait(app, page)
+    page.save()
+    from slosh.gui.calibration_page import CalibrationPage
+    again = CalibrationPage()
+    again._schedule_frame = lambda *a: None
+    again.load_config(tmp_path / "c.toml")
+    assert again.points["left_wall"] == pytest.approx((WALLS[0] + 0.3, 60))
+    assert again.points["right_dot"] == pytest.approx(DOTS[1], abs=0.6)
+    assert again.current is not None and again.scale_walls.isChecked()
+    assert np.isfinite(again.current.y_ref)

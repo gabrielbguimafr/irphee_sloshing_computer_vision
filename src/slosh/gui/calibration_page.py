@@ -1,0 +1,1182 @@
+"""Calibration page: walls, dots, scale and still-water row of a setup.
+
+The interface of ``slosh calibrate`` (``slosh.calibrate``), on the frame:
+
+1. a frame with the tank at rest is shown (zoom with the wheel, pan by
+   dragging);
+2. the user marks the inner edge of each wall and the centre of each dot
+   (clicks can snap to the dot centre / the wall edge) — and, only if wanted,
+   the still-water surface;
+3. the scale comes from the walls (tank width / wall distance), the dots or a
+   fixed value, and is shown live while marking;
+4. *Run* detects the rest state on the free-decay video in a thread (tank
+   centre, dots at rest, ``y_ref`` with the algorithm of the processing),
+   and the result is compared with the calibration in use;
+5. *Save* writes ``calibration.json`` (+ the check image) where the
+   configuration expects it, and the settings used to ``[calibration]`` of the
+   ``.toml`` (comments kept).
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QThread, QThreadPool, Signal
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGraphicsEllipseItem,
+    QGraphicsItem,
+    QGraphicsLineItem,
+    QGraphicsPathItem,
+    QGraphicsPixmapItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsSimpleTextItem,
+    QGraphicsView,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import calibrate as C
+from ..config import Config, load_config
+from .info import with_info
+from .wheel import guard_wheel
+
+# the four points of calibrar_paredes.m + the optional still-water point
+POINTS = [
+    ("left_wall", "Left wall", "inner edge of the LEFT wall"),
+    ("right_wall", "Right wall", "inner edge of the RIGHT wall"),
+    ("left_dot", "Left dot", "centre of the LEFT dot"),
+    ("right_dot", "Right dot", "centre of the RIGHT dot"),
+    ("surface", "Still water", "still-water surface (only when marked by hand)"),
+]
+WALL_C, DOT_C, SURF_C = QColor(0, 200, 255), QColor(255, 60, 255), QColor(255, 140, 0)
+ROI_C, ROI_DOTS_C, PROFILE_C, CENTRE_C = QColor(255, 140, 0), QColor(230, 60, 230), QColor(40, 110, 255), QColor(0, 200, 0)
+
+
+def _settings() -> QSettings:
+    return QSettings("slosh", "slosh-gui")
+
+
+def free_decay_videos(cfg: Config) -> list[Path]:
+    """Videos next to the runs whose code ends with "d" (free decay)."""
+    try:
+        folder = cfg.video_for("0000").parent
+    except Exception:  # noqa: BLE001
+        return []
+    stem = Path(cfg.video_pattern).name
+    rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"\d{4}d") + "$", re.IGNORECASE)
+    return sorted(p for p in folder.glob("*") if rx.match(p.name)) if folder.is_dir() else []
+
+
+def _qimage(rgb: np.ndarray) -> QImage:
+    a = np.ascontiguousarray(rgb)
+    h, w = a.shape[:2]
+    return QImage(a.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+
+
+def _pen(color, width=1.5, style=Qt.SolidLine) -> QPen:
+    p = QPen(QColor(color), width, style)
+    p.setCosmetic(True)                      # same width at every zoom
+    return p
+
+
+# =========================================================================
+# zoomable frame
+# =========================================================================
+class FrameCanvas(QGraphicsView):
+    """A video frame with the ROIs and the marked points.
+
+    Wheel = zoom around the mouse; drag with the middle/right button (or the
+    left one when no point is being marked) = pan. Coordinates are full-frame
+    pixels (the pixel centre of column c is at x = c + 0.5 in the scene, so
+    a 0-based pixel coordinate x is drawn at x + 0.5).
+    """
+
+    clicked = Signal(float, float)           # 0-based full-frame pixel coordinates
+    hovered = Signal(float, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setScene(QGraphicsScene(self))
+        self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
+        self.setBackgroundBrush(QColor(30, 30, 30))
+        self.setMouseTracking(True)
+        self.setMinimumSize(300, 240)
+        self.pix = QGraphicsPixmapItem()
+        self.pix.setTransformationMode(Qt.FastTransformation)     # sharp pixels when zoomed in
+        self.scene().addItem(self.pix)
+        self.rest_pix = QGraphicsPixmapItem()                      # rest frame (ROI only), over the frame
+        self.rest_pix.setTransformationMode(Qt.FastTransformation)
+        self.rest_pix.setVisible(False)
+        self.scene().addItem(self.rest_pix)
+        self.marking = False                                       # a point tool is active
+        self._pan = None
+        self._items: dict[str, list[QGraphicsItem]] = {}
+
+    # ---- image
+    def set_image(self, rgb: np.ndarray | None):
+        if rgb is None:
+            self.pix.setPixmap(QPixmap())
+            return
+        first = self.pix.pixmap().isNull()
+        self.pix.setPixmap(QPixmap.fromImage(_qimage(rgb)))
+        self.scene().setSceneRect(QRectF(self.pix.pixmap().rect()).adjusted(-200, -200, 200, 200))
+        if first:
+            self.fit(QRectF(self.pix.pixmap().rect()))
+
+    def set_rest_image(self, rgb: np.ndarray | None, x0: int = 0, y0: int = 0):
+        if rgb is None:
+            self.rest_pix.setPixmap(QPixmap())
+            return
+        self.rest_pix.setPixmap(QPixmap.fromImage(_qimage(rgb)))
+        self.rest_pix.setPos(x0, y0)
+
+    def fit(self, rect: QRectF):
+        self.fitInView(rect.adjusted(-20, -20, 20, 20), Qt.KeepAspectRatio)
+
+    # ---- overlay items
+    def set_group(self, key: str, items: list[QGraphicsItem]):
+        for it in self._items.pop(key, []):
+            self.scene().removeItem(it)
+        for it in items:
+            self.scene().addItem(it)
+        self._items[key] = items
+
+    # ---- mouse
+    def wheelEvent(self, ev):  # noqa: N802 (Qt API)
+        steps = ev.angleDelta().y() / 120            # one notch = 120; touchpads send fractions
+        if not steps:
+            return
+        s0 = self.transform().m11()
+        f = min(max(1.25 ** steps, 0.02 / s0), 60 / s0)
+        if abs(f - 1) < 1e-6:
+            return
+        # keep the point under the wheel where it is (Qt's AnchorUnderMouse uses
+        # the last mouse move, which a wheel without a move does not update)
+        at = ev.position().toPoint()
+        before = self.mapToScene(at)
+        self.scale(f, f)
+        centre = self.mapToScene(self.viewport().rect().center())
+        self.centerOn(centre + (before - self.mapToScene(at)))
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.button() in (Qt.MiddleButton, Qt.RightButton) or (ev.button() == Qt.LeftButton and not self.marking):
+            self._pan = ev.position()
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        if ev.button() == Qt.LeftButton and not self.pix.pixmap().isNull():
+            p = self.mapToScene(ev.position().toPoint())
+            self.clicked.emit(p.x() - 0.5, p.y() - 0.5)
+
+    def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._pan is not None:
+            d = ev.position() - self._pan
+            self._pan = ev.position()
+            self.horizontalScrollBar().setValue(int(self.horizontalScrollBar().value() - d.x()))
+            self.verticalScrollBar().setValue(int(self.verticalScrollBar().value() - d.y()))
+            return
+        p = self.mapToScene(ev.position().toPoint())
+        self.hovered.emit(p.x() - 0.5, p.y() - 0.5)
+
+    def mouseReleaseEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._pan is not None:
+            self._pan = None
+            self.setCursor(Qt.CrossCursor if self.marking else Qt.ArrowCursor)
+
+    def set_marking(self, on: bool):
+        self.marking = on
+        self.setCursor(Qt.CrossCursor if on else Qt.ArrowCursor)
+
+
+def _marker(x, y, color, kind: str) -> QGraphicsItem:
+    """Constant-size cross / circle at (x, y) (0-based px)."""
+    path = QPainterPath()
+    r = 9
+    path.moveTo(-r, 0); path.lineTo(r, 0); path.moveTo(0, -r); path.lineTo(0, r)  # noqa: E702
+    if kind == "dot":
+        path.addEllipse(QPointF(0, 0), 7, 7)
+    it = QGraphicsPathItem(path)
+    it.setPen(_pen(color, 2))
+    it.setPos(x + 0.5, y + 0.5)
+    it.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+    it.setZValue(10)
+    return it
+
+
+def _label(text, x, y, color) -> QGraphicsItem:
+    t = QGraphicsSimpleTextItem(text)
+    t.setBrush(QBrush(QColor(color)))
+    t.setPos(x + 0.5, y + 0.5)
+    t.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+    t.setZValue(11)
+    return t
+
+
+# =========================================================================
+# calibration thread
+# =========================================================================
+class _Cancelled(Exception):
+    pass
+
+
+class CalibrationRun(QThread):
+    """calibrate_walls + calibrate_rest (+ still water by hand) off the UI thread."""
+
+    log = Signal(str)
+    progress = Signal(str, int, int)
+    finished_run = Signal(object, str)           # CalibrationResult | None, error text
+
+    def __init__(self, cfg, frame_rgb, picks, video, frame, decay, y_ref_row=None, parent=None):
+        super().__init__(parent)
+        self.cfg, self.frame_rgb, self.picks = cfg, frame_rgb, picks
+        self.video, self.frame, self.decay, self.y_ref_row = video, frame, decay, y_ref_row
+        self.cancel = False
+
+    def _progress(self, stage, i, n):
+        if self.cancel:
+            raise _Cancelled()
+        self.progress.emit(stage, i, n)
+
+    def run(self):
+        try:
+            log = self.log.emit
+            log(f"Walls and dots: {Path(self.video).name}, frame {self.frame}")
+            walls = C.calibrate_walls(self.frame_rgb, self.cfg, self.picks, log, str(self.video), self.frame)
+            log("Rest state (free-decay video):")
+            rest = C.calibrate_rest(self.decay, self.cfg, walls, log, self._progress)
+            if self.y_ref_row is not None:
+                C.set_still_water_row(rest, self.y_ref_row, log)
+            self.finished_run.emit(C.CalibrationResult(self.cfg, walls, rest), "")
+        except _Cancelled:
+            self.finished_run.emit(None, "cancelled")
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            self.finished_run.emit(None, f"{type(e).__name__}: {e}")
+
+
+# =========================================================================
+# the page
+# =========================================================================
+class CalibrationPage(QWidget):
+    message = Signal(str)
+    calibration_saved = Signal(object, object)       # config path, calibration path
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cfg: Config | None = None
+        self.cfg_path: Path | None = None
+        self.frame_rgb: np.ndarray | None = None
+        self.frame_source: tuple[Path, int] | None = None
+        self.points: dict[str, tuple[float, float] | None] = {k: None for k, *_ in POINTS}
+        self.result: C.CalibrationResult | None = None
+        self.result_saved = False
+        self.run_thread: CalibrationRun | None = None
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(1)
+        self._jobs: dict = {}
+        self._token = 0
+        self.decay_source = None              # tests: a frame source instead of the decay video file
+        self.current = None                   # calibration in use (for the comparison)
+        self.current_doc = None
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 8)
+        lay.setSpacing(8)
+        lay.addLayout(self._build_top_bar())
+        self.banner = QLabel()
+        self.banner.setWordWrap(True)
+        self.banner.setObjectName("mutedText")
+        lay.addWidget(self.banner)
+
+        split = QSplitter(Qt.Horizontal)
+        side = QWidget()
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(0, 0, 8, 0)
+        sv.setSpacing(10)
+        for g in (self._build_frame_group(), self._build_points_group(), self._build_scale_group(),
+                  self._build_water_group(), self._build_run_group()):
+            sv.addWidget(g)
+        sv.addStretch(1)
+        guard_wheel(side)
+        scroll = QScrollArea()
+        scroll.setWidget(side)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(360)
+        split.addWidget(scroll)
+        split.addWidget(self._build_view())
+        split.setStretchFactor(0, 2)
+        split.setStretchFactor(1, 5)
+        split.setSizes([470, 1000])
+        lay.addWidget(split, 1)
+        self._set_enabled(False)
+
+    # ================================================================ building
+    def _build_top_bar(self):
+        title = QLabel("Calibration")
+        title.setObjectName("section")
+        self.config_box = QComboBox()
+        self.config_box.setMinimumWidth(280)
+        self.config_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.config_box.activated.connect(lambda i: self.load_config(self.config_box.itemData(i)))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse_config)
+        self.state_label = QLabel()
+        self.state_label.setObjectName("chip")
+        self.save_button = QPushButton("Save calibration")
+        self.save_button.setObjectName("primary")
+        self.save_button.setToolTip("Write calibration.json (+ check image) where the configuration expects it")
+        self.save_button.clicked.connect(self.save)
+        self.save_button.setEnabled(False)
+        bar = QHBoxLayout()
+        bar.addWidget(title)
+        bar.addWidget(self.config_box, 1)
+        bar.addWidget(browse)
+        bar.addWidget(self.state_label)
+        bar.addWidget(self.save_button)
+        return bar
+
+    def _group(self, title):
+        g = QGroupBox(title)
+        f = QFormLayout(g)
+        f.setLabelAlignment(Qt.AlignRight)
+        f.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        return g, f
+
+    def _build_frame_group(self):
+        g, f = self._group("1. Frame with the tank at rest")
+        self.video_box = QComboBox()
+        self.video_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.video_box.setMinimumContentsLength(14)
+        self.video_box.currentIndexChanged.connect(self._schedule_frame)
+        self.frame_spin = QSpinBox()
+        self.frame_spin.setRange(1, 10_000_000)
+        self.frame_spin.setValue(5)
+        self.frame_spin.setKeyboardTracking(False)
+        self.frame_spin.valueChanged.connect(self._schedule_frame)
+        f.addRow("Video", self.video_box)
+        f.addRow("Frame", self.frame_spin)
+        hint = QLabel("The motor must be stopped and the liquid still (V12: frame 5 of the first run).")
+        hint.setObjectName("mutedText")
+        hint.setWordWrap(True)
+        f.addRow(hint)
+        return g
+
+    def _build_points_group(self):
+        g = QGroupBox("2. Mark the points on the frame")
+        grid = QGridLayout(g)
+        grid.setColumnStretch(1, 1)
+        self.tool_group = QButtonGroup(self)
+        self.tool_group.setExclusive(False)
+        self.tool_buttons: dict[str, QToolButton] = {}
+        self.point_labels: dict[str, QLabel] = {}
+        for row, (key, name, tip) in enumerate(POINTS):
+            b = QToolButton()
+            b.setText(name)
+            b.setCheckable(True)
+            b.setToolTip(f"Then click the {tip} on the frame")
+            b.setMinimumWidth(96)
+            b.toggled.connect(lambda on, k=key: self._tool_toggled(k, on))
+            self.tool_group.addButton(b)
+            lab = QLabel("—")
+            lab.setObjectName("mutedText")
+            clear = QToolButton()
+            clear.setText("×")
+            clear.setAutoRaise(True)
+            clear.setToolTip("Remove this point")
+            clear.clicked.connect(lambda _=False, k=key: self.set_point(k, None))
+            grid.addWidget(b, row, 0)
+            grid.addWidget(lab, row, 1)
+            grid.addWidget(clear, row, 2)
+            self.tool_buttons[key], self.point_labels[key] = b, lab
+        self.snap_dots = QCheckBox("Snap dots to their centre")
+        self.snap_dots.setChecked(True)
+        self.snap_walls = QCheckBox("Snap walls to the edge")
+        grid.addWidget(with_info(self.snap_dots, "snap", "Snapping the clicks"), len(POINTS), 0, 1, 3)
+        grid.addWidget(self.snap_walls, len(POINTS) + 1, 0, 1, 3)
+        hint = QLabel("Choose a point, then click it on the frame (the next missing point is chosen "
+                      "automatically). Wheel = zoom · drag = move the image · F = fit the ROI.")
+        hint.setObjectName("mutedText")
+        hint.setWordWrap(True)
+        grid.addWidget(hint, len(POINTS) + 2, 0, 1, 3)
+        return g
+
+    def _build_scale_group(self):
+        g = QGroupBox("3. Scale (mm per pixel)")
+        v = QVBoxLayout(g)
+        self.scale_group = QButtonGroup(self)
+        self.scale_walls = QRadioButton("Walls")
+        self.scale_dots = QRadioButton("Dots")
+        self.scale_fixed = QRadioButton("Fixed")
+        for i, b in enumerate((self.scale_walls, self.scale_dots, self.scale_fixed)):
+            self.scale_group.addButton(b, i)
+            b.toggled.connect(self._update_scale)
+        self.scale_walls.setChecked(True)
+        self.scale_walls.setToolTip("Tank width ([tank] width_mm) divided by the distance between the inner walls")
+        self.scale_dots.setToolTip("Real distance between the dots divided by their distance in pixels")
+        self.scale_fixed.setToolTip("The value typed on the right ([calibration] px_to_mm)")
+        self.width_label = QLabel()
+        self.width_label.setObjectName("mutedText")
+        self.width_label.setWordWrap(True)
+        self.dots_mm = QDoubleSpinBox()
+        self.dots_mm.setRange(0.1, 100000)
+        self.dots_mm.setDecimals(2)
+        self.dots_mm.setSuffix(" mm")
+        self.dots_mm.setValue(300.0)
+        self.dots_mm.valueChanged.connect(self._update_scale)
+        self.fixed_mm = QDoubleSpinBox()
+        self.fixed_mm.setRange(1e-6, 100)
+        self.fixed_mm.setDecimals(9)
+        self.fixed_mm.setSingleStep(0.001)
+        self.fixed_mm.setSuffix(" mm/px")
+        self.fixed_mm.valueChanged.connect(self._update_scale)
+        v.addWidget(with_info(self.scale_walls, "scale_from", "Scale (mm per pixel)",
+                              current=lambda: self.scale_mode()))
+        v.addWidget(self.width_label)
+        h = QHBoxLayout()
+        h.addWidget(self.scale_dots, 1)
+        h.addWidget(self.dots_mm)
+        v.addLayout(h)
+        h = QHBoxLayout()
+        h.addWidget(self.scale_fixed, 1)
+        h.addWidget(self.fixed_mm)
+        v.addLayout(h)
+        self.scale_label = QLabel()
+        self.scale_label.setWordWrap(True)
+        self.scale_label.setTextFormat(Qt.RichText)
+        v.addWidget(self.scale_label)
+        return g
+
+    def _build_water_group(self):
+        g, f = self._group("4. Still-water surface (y_ref) and rest state")
+        self.water_detect = QRadioButton("Detect at rest (recommended)")
+        self.water_manual = QRadioButton("Mark by hand on the frame")
+        self.water_detect.setToolTip("Detected on the last frames of the free-decay video with the algorithm of "
+                                     "the processing")
+        self.water_detect.setChecked(True)
+        self.water_manual.toggled.connect(self._water_mode_changed)
+        f.addRow(with_info(self.water_detect, "still_water", "Still-water row",
+                           current=lambda: "manual" if self.water_manual.isChecked() else "detected"))
+        f.addRow(self.water_manual)
+        self.decay_box = QComboBox()
+        self.decay_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.decay_box.setMinimumContentsLength(10)
+        self.decay_box.setToolTip("Video with the motor stopped: its last frames give the tank centre, the dots "
+                                  "at rest and the still-water row")
+        self.rest_frames = QSpinBox()
+        self.rest_frames.setRange(5, 100000)
+        self.rest_frames.setValue(180)
+        self.rest_frames.setToolTip("Number of frames at the end of the free-decay video (liquid at rest)")
+        f.addRow("Free-decay video", self.decay_box)
+        f.addRow("Rest frames", self.rest_frames)
+        return g
+
+    def _build_run_group(self):
+        g = QGroupBox("5. Run and check")
+        v = QVBoxLayout(g)
+        h = QHBoxLayout()
+        self.run_button = QPushButton("Run calibration")
+        self.run_button.setToolTip("Walls and templates from the points, then the rest state from the "
+                                   "free-decay video. Nothing is written until you save.")
+        self.run_button.clicked.connect(self.run)
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.clicked.connect(self._cancel)
+        h.addWidget(self.run_button, 1)
+        h.addWidget(self.cancel_button)
+        v.addLayout(h)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(True)
+        v.addWidget(self.progress)
+        self.result_label = QLabel("Mark the four points, then run.")
+        self.result_label.setWordWrap(True)
+        self.result_label.setTextFormat(Qt.RichText)
+        self.result_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        v.addWidget(self.result_label)
+        self.write_config = QCheckBox("Also write the settings to the .toml")
+        self.write_config.setChecked(True)
+        self.write_config.setToolTip("Video, frame, free-decay video, rest frames and scale, so that "
+                                     "`slosh calibrate` and the next session start from the same choices")
+        v.addWidget(self.write_config)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(2000)
+        self.log_view.setMinimumHeight(140)
+        self.log_view.setObjectName("log")
+        v.addWidget(self.log_view)
+        return g
+
+    def _build_view(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        self.show_rest = QCheckBox("Show the first rest frame (decay video) inside the ROI")
+        self.show_rest.setEnabled(False)
+        self.show_rest.toggled.connect(lambda on: self.canvas.rest_pix.setVisible(on))
+        fit_roi = QPushButton("Fit ROI (F)")
+        fit_roi.clicked.connect(self.fit_roi)
+        fit_all = QPushButton("Whole frame")
+        fit_all.clicked.connect(lambda: self.canvas.fit(QRectF(self.canvas.pix.pixmap().rect())))
+        bar.addWidget(self.show_rest)
+        bar.addStretch(1)
+        bar.addWidget(fit_roi)
+        bar.addWidget(fit_all)
+        v.addLayout(bar)
+        self.canvas = FrameCanvas()
+        self.canvas.clicked.connect(self._clicked)
+        self.canvas.hovered.connect(self._hovered)
+        v.addWidget(self.canvas, 1)
+        self.coord_label = QLabel(" ")
+        self.coord_label.setObjectName("frameCaption")
+        v.addWidget(self.coord_label)
+        return w
+
+    # ================================================================ config
+    def set_configs(self, paths: list[Path], current: Path | None = None):
+        """Fills the list of configurations (the same as on Processing)."""
+        self.config_box.blockSignals(True)
+        self.config_box.clear()
+        for p in paths:
+            self.config_box.addItem(f"{Path(p).name}  —  {Path(p).parent}", str(p))
+        if current is not None:
+            i = self.config_box.findData(str(current))
+            if i < 0:
+                self.config_box.addItem(f"{Path(current).name}  —  {Path(current).parent}", str(current))
+                i = self.config_box.count() - 1
+            self.config_box.setCurrentIndex(i)
+        self.config_box.blockSignals(False)
+
+    def _browse_config(self):
+        start = str(self.cfg_path.parent) if self.cfg_path else ""
+        p, _ = QFileDialog.getOpenFileName(self, "Open configuration", start, "slosh configuration (*.toml)")
+        if p:
+            self.load_config(p)
+
+    def load_config(self, path, output_folder: Path | None = None) -> bool:
+        """Opens a configuration; ``output_folder`` = the folder Processing redirects it to."""
+        if path is None or self._running():
+            return False
+        if self.result is not None and not self.result_saved and not self._confirm_discard():
+            return False
+        path = Path(path)
+        try:
+            cfg = load_config(path)
+            if output_folder is not None:
+                cfg.set_output_folder(output_folder)
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            self.cfg, self.cfg_path = None, path
+            self.banner.setText(f"<b>{path.name}</b> could not be read: {e}")
+            self._set_enabled(False)
+            return False
+        self.cfg, self.cfg_path = cfg, path
+        self.set_configs([Path(self.config_box.itemData(i)) for i in range(self.config_box.count())], path)
+        self.result, self.result_saved = None, False
+        self.canvas.set_rest_image(None)
+        self.show_rest.setChecked(False)
+        self.show_rest.setEnabled(False)
+        self.log_view.clear()
+        self.progress.setValue(0)
+        self._fill_from_config()
+        self._set_enabled(True)
+        return True
+
+    def _fill_from_config(self):
+        cfg = self.cfg
+        cp = cfg.calib
+        # videos: the runs, then the free-decay ones
+        self.video_box.blockSignals(True)
+        self.video_box.clear()
+        decays = free_decay_videos(cfg)
+        for r in cfg.runs:
+            self.video_box.addItem(f"{r.freq} — {r.video.name}" + ("" if r.video.is_file() else "  (missing)"),
+                                   str(r.video))
+        for p in decays:
+            self.video_box.addItem(f"{p.name}  (free decay)", str(p))
+        try:
+            wv = cfg.wall_video()
+            i = self.video_box.findData(str(wv))
+            if i < 0:
+                self.video_box.addItem(wv.name, str(wv))
+                i = self.video_box.count() - 1
+            self.video_box.setCurrentIndex(i)
+        except ValueError:
+            pass
+        self.video_box.blockSignals(False)
+        self.frame_spin.blockSignals(True)
+        self.frame_spin.setValue(cp.wall_frame)
+        self.frame_spin.blockSignals(False)
+
+        self.decay_box.clear()
+        for p in decays:
+            self.decay_box.addItem(p.name, str(p))
+        try:
+            dv = cfg.decay_video()
+            i = self.decay_box.findData(str(dv))
+            if i < 0:
+                self.decay_box.addItem(dv.name, str(dv))
+                i = self.decay_box.count() - 1
+            self.decay_box.setCurrentIndex(i)
+        except ValueError:
+            pass
+        self.rest_frames.setValue(cp.rest_frames)
+
+        self.dots_mm.setValue(cp.dots_distance_mm or 300.0)
+        self.fixed_mm.setValue(cp.px_to_mm)
+        mode = {"walls": self.scale_walls, "dots": self.scale_dots, "fixed": self.scale_fixed}.get(
+            cp.scale_from, self.scale_walls)                  # auto: walls is offered (the user sees the values)
+        mode.setChecked(True)
+        self.width_label.setText(f"Tank width {cfg.tank_width_mm:g} mm ([tank] width_mm) ÷ distance between the inner walls")
+
+        # points of the calibration in use (to redo or check it)
+        for k in self.points:
+            self.points[k] = None
+        self.water_detect.setChecked(True)
+        self.current = self._current_calibration()
+        if self.current_doc is not None:
+            w = self.current_doc.get("walls") or {}
+            picks = w.get("picks_global") or {}
+            for k in ("left_wall", "right_wall", "left_dot", "right_dot"):
+                if picks.get(k):
+                    self.points[k] = (float(picks[k][0]), float(picks[k][1]))
+            rest = self.current_doc.get("rest") or {}
+            if rest.get("y_ref_source") == "manual":
+                self.water_manual.setChecked(True)
+                self.points["surface"] = ((cfg.roi.x0 + cfg.roi.x1) / 2, cfg.roi.y0 + float(rest["y_ref_roi"]))
+            if w.get("video") and Path(w["video"]).is_file() and w.get("frame"):
+                i = self.video_box.findData(str(Path(w["video"])))
+                if i >= 0:
+                    self.video_box.setCurrentIndex(i)
+                self.frame_spin.setValue(int(w["frame"]))
+        self._refresh_points()
+        self._draw_rois()
+        self._update_state()
+        self._schedule_frame()
+        self._next_tool()
+
+    def _current_calibration(self):
+        """(Calibration in use or None); keeps the raw file in ``current_doc``."""
+        self.current_doc = None
+        cfg = self.cfg
+        if cfg.calibration is not None and Path(cfg.calibration).is_file():
+            from ..calibration import load_calibration, read_calibration_file
+            try:
+                self.current_doc = read_calibration_file(cfg.calibration)
+                return load_calibration(cfg.calibration)
+            except Exception:  # noqa: BLE001
+                return None
+        if cfg.decay_calibration and cfg.wall_offsets and cfg.decay_calibration.is_file() and cfg.wall_offsets.is_file():
+            from ..calibration import load_matlab_calibration
+            try:
+                return load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
+            except Exception:  # noqa: BLE001
+                return None
+        return None
+
+    def _update_state(self):
+        cfg = self.cfg
+        if cfg is None:
+            self.state_label.setText("")
+            self.banner.setText("Choose the configuration of the test series to calibrate.")
+            return
+        where = Path(cfg.calibration) if cfg.calibration else None
+        if self.current is None:
+            self.state_label.setText("No calibration yet")
+            self.state_label.setProperty("state", "warn")
+        elif self.current_doc is None:
+            self.state_label.setText("MATLAB calibration in use")
+            self.state_label.setProperty("state", "")
+        else:
+            self.state_label.setText("Calibration found")
+            self.state_label.setProperty("state", "ok")
+        self.state_label.style().unpolish(self.state_label)
+        self.state_label.style().polish(self.state_label)
+        self.banner.setText(f"<b>{cfg.name}</b> — the calibration is saved to <code>{where}</code>. "
+                            "It is made once per setup (camera, lighting, depth).")
+
+    def _set_enabled(self, on: bool):
+        for w in (self.video_box, self.frame_spin, self.run_button, self.decay_box, self.rest_frames,
+                  *self.tool_buttons.values(), self.scale_walls, self.scale_dots, self.scale_fixed,
+                  self.dots_mm, self.fixed_mm, self.water_detect, self.water_manual):
+            w.setEnabled(on)
+        if on:
+            self._water_mode_changed()
+            self._update_scale()
+
+    # ================================================================ frame
+    def _schedule_frame(self, *_):
+        video = self.video_box.currentData()
+        if not video or self.cfg is None:
+            return
+        from .configuration import _FrameJob
+        self._token += 1
+        job = _FrameJob(self._token, video, self.frame_spin.value(), self.cfg.decoder)
+        job.setAutoDelete(False)
+        self._jobs[self._token] = job
+        job.signals.done.connect(self._frame_loaded)
+        self.coord_label.setText(f"Reading frame {self.frame_spin.value()} of {Path(video).name}…")
+        self._pool.start(job)
+
+    def _frame_loaded(self, token, img, err):
+        self._jobs.pop(token, None)
+        if token != self._token:
+            return
+        if img is None:
+            self.coord_label.setText(f"The frame could not be read: {err}")
+            self.canvas.set_image(None)
+            self.frame_rgb = None
+            return
+        self.set_frame(img[0], Path(self.video_box.currentData()), self.frame_spin.value())
+
+    def set_frame(self, rgb: np.ndarray, video: Path, k: int):
+        first = self.frame_rgb is None
+        self.frame_rgb, self.frame_source = rgb, (Path(video), int(k))
+        self.canvas.set_image(rgb)
+        if first:
+            self.fit_roi()
+        self.coord_label.setText(f"{Path(video).name} — frame {k} — {rgb.shape[1]} × {rgb.shape[0]} px")
+
+    def fit_roi(self):
+        if self.cfg is None or self.canvas.pix.pixmap().isNull():
+            return
+        r = self.cfg.roi
+        self.canvas.fit(QRectF(r.x0, r.y0, r.w, r.h))
+
+    def keyPressEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.key() == Qt.Key_F:
+            self.fit_roi()
+        elif ev.key() == Qt.Key_Escape:
+            self._uncheck_tools()
+        else:
+            super().keyPressEvent(ev)
+
+    def _draw_rois(self):
+        cfg = self.cfg
+        items = []
+        for r, c, name in ((cfg.roi, ROI_C, "surface ROI"), (cfg.roi_dots, ROI_DOTS_C, "dots ROI")):
+            it = QGraphicsRectItem(QRectF(r.x0, r.y0, r.w, r.h))
+            it.setPen(_pen(c, 1.5, Qt.DashLine))
+            items.append(it)
+            items.append(_label(name, r.x0, r.y0 - 1, c))
+        self.canvas.set_group("rois", items)
+
+    # ================================================================ points
+    def _tool_toggled(self, key, on):
+        if on:
+            for k, b in self.tool_buttons.items():
+                if k != key and b.isChecked():
+                    b.blockSignals(True)
+                    b.setChecked(False)
+                    b.blockSignals(False)
+        self.canvas.set_marking(any(b.isChecked() for b in self.tool_buttons.values()))
+
+    def _uncheck_tools(self):
+        for b in self.tool_buttons.values():
+            b.blockSignals(True)
+            b.setChecked(False)
+            b.blockSignals(False)
+        self.canvas.set_marking(False)
+
+    def active_tool(self) -> str | None:
+        return next((k for k, b in self.tool_buttons.items() if b.isChecked()), None)
+
+    def _next_tool(self):
+        order = ["left_wall", "right_wall", "left_dot", "right_dot"]
+        if self.water_manual.isChecked():
+            order.append("surface")
+        missing = next((k for k in order if self.points[k] is None), None)
+        if missing is None:
+            self._uncheck_tools()
+        else:
+            self.tool_buttons[missing].setChecked(True)
+
+    def _clicked(self, x, y):
+        key = self.active_tool()
+        if key is None or self.frame_rgb is None:
+            return
+        note = ""
+        if key.endswith("_dot") and self.snap_dots.isChecked():
+            x2, y2, ok = C.refine_dot(self.frame_rgb, x, y, self.cfg)
+            if ok:
+                x, y = x2, y2
+            else:
+                note = " (no dark dot found near the click: kept as clicked)"
+        elif key.endswith("_wall") and self.snap_walls.isChecked():
+            x2, ok = C.refine_wall(self.frame_rgb, x, y)
+            x = x2 if ok else x
+        self.set_point(key, (x, y))
+        name = dict((k, n) for k, n, _ in POINTS)[key]
+        self.message.emit(f"{name}: x = {x:.1f}, y = {y:.1f} px{note}")
+        self._next_tool()
+
+    def set_point(self, key: str, xy):
+        self.points[key] = None if xy is None else (float(xy[0]), float(xy[1]))
+        self._invalidate_result()
+        self._refresh_points()
+
+    def _refresh_points(self):
+        cfg = self.cfg
+        items = []
+        for key, name, _ in POINTS:
+            p = self.points[key]
+            lab = self.point_labels[key]
+            if p is None:
+                lab.setText("—" if key != "surface" or self.water_manual.isChecked() else "not used")
+                continue
+            x, y = p
+            if key == "surface":
+                lab.setText(f"row {y:.0f}  (ROI row {y - cfg.roi.y0:.0f})")
+                line = QGraphicsLineItem(cfg.roi.x0, y + 0.5, cfg.roi.x0 + cfg.roi.w, y + 0.5)
+                line.setPen(_pen(SURF_C, 1.8, Qt.DashLine))
+                items += [line, _label("still water (by hand)", cfg.roi.x0 + 4, y - 18, SURF_C)]
+                continue
+            lab.setText(f"x = {x:.1f}, y = {y:.1f}")
+            if key.endswith("_wall"):
+                line = QGraphicsLineItem(x + 0.5, cfg.roi.y0, x + 0.5, cfg.roi.y0 + cfg.roi.h)
+                line.setPen(_pen(WALL_C, 1.2))
+                items += [line, _marker(x, y, WALL_C, "wall"), _label(name, x + 4, y + 8, WALL_C)]
+            else:
+                items += [_marker(x, y, DOT_C, "dot"), _label(name, x + 6, y + 8, DOT_C)]
+        dl, dr = self.points["left_dot"], self.points["right_dot"]
+        if dl and dr:
+            mid = (dl[0] + dr[0]) / 2
+            line = QGraphicsLineItem(mid + 0.5, cfg.roi.y0, mid + 0.5, cfg.roi.y0 + cfg.roi.h)
+            line.setPen(_pen(CENTRE_C, 1.2, Qt.DashLine))
+            items.append(line)
+        self.canvas.set_group("points", items)
+        self._update_scale()
+
+    def _hovered(self, x, y):
+        if self.cfg is None or self.frame_rgb is None:
+            return
+        r = self.cfg.roi
+        H, W = self.frame_rgb.shape[:2]
+        if not (0 <= x < W and 0 <= y < H):
+            return
+        tool = self.active_tool()
+        what = f"  ·  click = {dict((k, t) for k, _, t in POINTS)[tool]}" if tool else ""
+        self.coord_label.setText(f"x = {x:.1f}, y = {y:.1f} px (frame)  ·  ROI column {x - r.x0:.0f}, "
+                                 f"row {y - r.y0:.0f}{what}")
+
+    def _water_mode_changed(self, *_):
+        if not hasattr(self, "run_button"):             # still building the page
+            return
+        manual = self.water_manual.isChecked()
+        self.tool_buttons["surface"].setEnabled(manual and self.cfg is not None)
+        if not manual and self.tool_buttons["surface"].isChecked():
+            self._uncheck_tools()
+        self._invalidate_result()
+        if self.cfg is not None:
+            self._refresh_points()
+
+    # ================================================================ scale
+    def scale_mode(self) -> str:
+        return "dots" if self.scale_dots.isChecked() else "fixed" if self.scale_fixed.isChecked() else "walls"
+
+    def _update_scale(self, *_):
+        if not hasattr(self, "scale_label"):            # still building the page
+            return
+        if self.cfg is None:
+            self.scale_label.setText("")
+            return
+        self.dots_mm.setEnabled(self.scale_dots.isChecked())
+        self.fixed_mm.setEnabled(self.scale_fixed.isChecked())
+        lw, rw = self.points["left_wall"], self.points["right_wall"]
+        ld, rd = self.points["left_dot"], self.points["right_dot"]
+        vals = {"fixed": self.fixed_mm.value()}
+        lines = []
+        if lw and rw and rw[0] > lw[0]:
+            d = rw[0] - lw[0]
+            vals["walls"] = self.cfg.tank_width_mm / d
+            lines.append(f"Walls {d:.1f} px apart → <b>{vals['walls']:.6f}</b> mm/px")
+        else:
+            lines.append("Walls: mark both inner edges")
+        if ld and rd:
+            d = abs(rd[0] - ld[0])
+            vals["dots"] = self.dots_mm.value() / d if d else np.nan
+            lines.append(f"Dots {d:.1f} px apart → {vals['dots']:.6f} mm/px "
+                         f"(for {self.dots_mm.value():g} mm)")
+        mode = self.scale_mode()
+        used = vals.get(mode)
+        if used:
+            others = [f"{k} {100 * (v / used - 1):+.2f} %" for k, v in vals.items() if k != mode and np.isfinite(v)]
+            lines.append(f"Used: <b>{mode}</b>" + (f" — the others differ by {', '.join(others)}" if others else ""))
+        self.scale_label.setText("<br>".join(lines))
+        self._invalidate_result()
+
+    # ================================================================ run
+    def _running(self) -> bool:
+        return self.run_thread is not None and self.run_thread.isRunning()
+
+    def missing(self) -> list[str]:
+        need = ["left_wall", "right_wall", "left_dot", "right_dot"]
+        if self.water_manual.isChecked():
+            need.append("surface")
+        names = dict((k, n) for k, n, _ in POINTS)
+        out = [names[k] for k in need if self.points[k] is None]
+        if self.frame_rgb is None:
+            out.insert(0, "the frame")
+        return out
+
+    def run_config(self) -> Config:
+        """The configuration with the choices of the page (not written to disk)."""
+        cfg = copy.deepcopy(self.cfg)
+        cp = cfg.calib
+        cp.scale_from = self.scale_mode()
+        cp.dots_distance_mm = self.dots_mm.value() if self.scale_dots.isChecked() else cfg.calib.dots_distance_mm
+        from .configuration import keep_precise
+        cp.px_to_mm = keep_precise(self.fixed_mm.value(), self.cfg.calib.px_to_mm, self.fixed_mm.decimals())
+        cp.rest_frames = self.rest_frames.value()
+        if self.decay_box.currentData():
+            cp.decay_video = self.decay_box.currentData()
+        if self.frame_source:
+            cp.wall_video, cp.wall_frame = str(self.frame_source[0]), self.frame_source[1]
+        return cfg
+
+    def run(self):
+        if self.cfg is None or self._running():
+            return
+        miss = self.missing()
+        if miss:
+            QMessageBox.information(self, "Calibration", "Still missing: " + ", ".join(miss) + ".")
+            return
+        lw, rw = self.points["left_wall"], self.points["right_wall"]
+        if rw[0] <= lw[0]:
+            QMessageBox.warning(self, "Calibration", "The right wall must be to the right of the left wall.")
+            return
+        cfg = self.run_config()
+        decay = self.decay_source or (Path(self.decay_box.currentData()) if self.decay_box.currentData() else None)
+        if decay is None:
+            QMessageBox.warning(self, "Calibration", "Choose the free-decay video.")
+            return
+        picks = C.WallPicks(lw, rw, self.points["left_dot"], self.points["right_dot"])
+        y_row = None
+        if self.water_manual.isChecked():
+            y_row = self.points["surface"][1] - cfg.roi.y0
+        self.log_view.clear()
+        self.progress.setValue(0)
+        self.result, self.result_saved = None, False
+        self.run_thread = CalibrationRun(cfg, self.frame_rgb, picks, self.frame_source[0], self.frame_source[1],
+                                         decay, y_row, self)
+        self.run_thread.log.connect(self.log_view.appendPlainText)
+        self.run_thread.progress.connect(self._progress)
+        self.run_thread.finished_run.connect(self._finished)
+        self.run_button.setEnabled(False)
+        self.cancel_button.setEnabled(True)
+        self.save_button.setEnabled(False)
+        self.result_label.setText("Running…")
+        self.run_thread.start()
+
+    def _progress(self, stage, i, n):
+        half = 0 if stage == "dots" else 50
+        self.progress.setValue(half + int(50 * i / max(n, 1)))
+        self.progress.setFormat(("Dots at rest" if stage == "dots" else "Still-water surface") + f"  {i}/{n}")
+
+    def _cancel(self):
+        if self._running():
+            self.run_thread.cancel = True
+
+    def _finished(self, result, err):
+        self.run_button.setEnabled(True)
+        self.cancel_button.setEnabled(False)
+        if result is None:
+            self.progress.setValue(0)
+            self.progress.setFormat("")
+            self.result_label.setText("Cancelled." if err == "cancelled" else f"<b>Failed</b>: {err}")
+            if err != "cancelled":
+                self.log_view.appendPlainText(f"FAILED: {err}")
+            return
+        self.progress.setValue(100)
+        self.progress.setFormat("Done")
+        self.result = result
+        self.save_button.setEnabled(True)
+        self._show_result()
+        self.message.emit("Calibration ready: check the values and the image, then save.")
+
+    def _invalidate_result(self):
+        if getattr(self, "result", None) is not None and not self._running():
+            self.result = None
+            self.save_button.setEnabled(False)
+            self.result_label.setText("Something changed: run the calibration again.")
+            self.canvas.set_group("result", [])
+
+    def _show_result(self):
+        r, cfg = self.result, self.result.cfg
+        rest, walls, roi = r.rest, r.walls, cfg.roi
+        cur = self.current
+
+        def row(name, new, old=None, fmt="{:.2f}"):
+            o = "" if old is None else fmt.format(old)
+            d = ""
+            if old is not None:
+                try:
+                    d = f"{new - old:+.4g}"
+                except TypeError:
+                    d = ""
+            return f"<tr><td>{name}</td><td><b>{fmt.format(new)}</b></td><td>{o}</td><td>{d}</td></tr>"
+
+        n = rest.frame_end - rest.frame_start + 1
+        y_note = "by hand" if rest.y_ref_source == "manual" else "detected"
+        html = ("<table cellspacing='0' cellpadding='2'>"
+                "<tr><td></td><td><b>new</b></td><td>in use</td><td>diff</td></tr>"
+                + row(f"y_ref (ROI row, {y_note})", rest.y_ref, cur.y_ref if cur else None, "{:.0f}")
+                + row("tank centre at rest (px)", rest.center_x, cur.rest_center_x if cur else None)
+                + row("left wall offset (px)", walls.offset_l, cur.offset_l if cur else None, "{:+d}")
+                + row("right wall offset (px)", walls.offset_r, cur.offset_r if cur else None, "{:+d}")
+                + row(f"scale ({rest.scale_from}, mm/px)", rest.px_to_mm, cur.px_to_mm if cur else None, "{:.6f}")
+                + "</table>")
+        extra = [f"Both dots found in <b>{rest.n_both_dots}/{n}</b> rest frames ({rest.dot_method})."]
+        if rest.y_ref_source == "manual":
+            extra.append(f"Detected y_ref would be {rest.y_ref_detected} "
+                         f"({rest.y_ref - rest.y_ref_detected:+d} px from the one marked).")
+        if rest.liquid_rgb is not None:
+            extra.append(f"Colours at rest: liquid {list(rest.liquid_rgb)}, air {list(rest.air_rgb)}.")
+        if rest.n_both_dots < 0.8 * n:
+            extra.append("<span style='color:#d0802a'><b>Few rest frames with both dots</b>: check the dots ROI "
+                         "and the templates.</span>")
+        self.result_label.setText(html + "<br>" + "<br>".join(extra))
+
+        # drawing: median profile, y_ref, centre at rest, columns used
+        items = []
+        prof = rest.mean_profile
+        path = QPainterPath()
+        down = False
+        for c in range(prof.size):
+            if np.isfinite(prof[c]):
+                pt = QPointF(roi.x0 + c + 0.5, roi.y0 + prof[c] + 0.5)
+                path.lineTo(pt) if down else path.moveTo(pt)
+                down = True
+            else:
+                down = False
+        pi = QGraphicsPathItem(path)
+        pi.setPen(_pen(PROFILE_C, 1.6))
+        items.append(pi)
+        y = roi.y0 + rest.y_ref + 0.5
+        line = QGraphicsLineItem(roi.x0, y, roi.x0 + roi.w, y)
+        line.setPen(_pen(SURF_C, 1.8, Qt.DashLine))
+        items += [line, _label(f"y_ref = {rest.y_ref}", roi.x0 + roi.w - 140, rest.y_ref + roi.y0 - 20, SURF_C)]
+        cx = rest.center_x + 0.5
+        cl = QGraphicsLineItem(cx, roi.y0, cx, roi.y0 + roi.h)
+        cl.setPen(_pen(CENTRE_C, 1.4))
+        items.append(cl)
+        for c in (rest.col_l, rest.col_r):
+            ln = QGraphicsLineItem(roi.x0 + c + 0.5, roi.y0, roi.x0 + c + 0.5, roi.y0 + roi.h)
+            ln.setPen(_pen(QColor(0, 220, 220), 1, Qt.DotLine))
+            items.append(ln)
+        self.canvas.set_group("result", items)
+        if rest.roi_image is not None:
+            self.canvas.set_rest_image(rest.roi_image, roi.x0, roi.y0)
+            self.show_rest.setEnabled(True)
+
+    # ================================================================ save
+    def save(self):
+        if self.result is None or self.cfg is None:
+            return
+        cfg = self.cfg
+        out = Path(cfg.calibration) if cfg.calibration else Path(cfg.output_data) / "calibration.json"
+        if out.is_file():
+            ans = QMessageBox.question(self, "Save calibration",
+                                       f"{out.name} already exists in {out.parent}. Replace it?\n\n"
+                                       "The videos already processed keep their results; process them again "
+                                       "to use the new calibration.")
+            if ans != QMessageBox.Yes:
+                return
+        try:
+            path = self.result.save(out)
+            try:
+                img = self.result.save_check_image(out.with_name(out.stem + "_check.png"))
+            except Exception as e:  # noqa: BLE001 — the image is only a check
+                img = None
+                self.log_view.appendPlainText(f"(check image not written: {e})")
+            if self.write_config.isChecked() and self.cfg_path is not None:
+                self._write_config_settings()
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            QMessageBox.warning(self, "Save calibration", f"Could not save:\n{e}")
+            return
+        self.result_saved = True
+        self.log_view.appendPlainText(f"Saved: {path}" + (f"\nCheck image: {img}" if img else ""))
+        self.message.emit(f"Calibration saved: {path}")
+        self.current = self._current_calibration()
+        self._update_state()
+        self.calibration_saved.emit(self.cfg_path, path)
+
+    def _write_config_settings(self):
+        """The choices of the page into [calibration] of the .toml (comments kept)."""
+        from .config_doc import ConfigDoc
+        doc = ConfigDoc.load(self.cfg_path)
+        rc = self.result.cfg.calib
+        base = self.cfg_path.parent
+        vals = {"calibration": {
+            "wall_video": self._as_code_or_path(rc.wall_video, base),
+            "wall_frame": rc.wall_frame,
+            "decay_video": self._as_code_or_path(rc.decay_video, base),
+            "rest_frames": rc.rest_frames,
+            "px_to_mm": rc.px_to_mm,
+            "scale_from": rc.scale_from,
+        }}
+        if rc.scale_from == "dots":
+            vals["calibration"]["dots_distance_mm"] = rc.dots_distance_mm
+        doc.update(vals)
+        doc.save()
+        out = Path(self.cfg.output_data)              # keep a folder redirected by Processing
+        cfg = load_config(self.cfg_path)
+        if out != Path(cfg.output_data):
+            cfg.set_output_folder(out.parent)
+        self.cfg = cfg
+
+    def _as_code_or_path(self, spec: str, base: Path) -> str:
+        """A video of the series as its frequency code ("0900", "1000d"), else a relative path."""
+        if not spec:
+            return ""
+        p = Path(spec)
+        for code in [r.freq for r in self.cfg.runs] + [m.group(1) for m in
+                                                          (re.search(r"(\d{4}d)\.[^.]+$", x.name)
+                                                           for x in free_decay_videos(self.cfg)) if m]:
+            try:
+                if self.cfg.video_for(code).resolve() == p.resolve():
+                    return code
+            except OSError:
+                continue
+        from .config_doc import rel_path
+        return rel_path(p, base)
+
+    def _confirm_discard(self) -> bool:
+        if self.result is None or self.result_saved:
+            return True
+        ans = QMessageBox.question(self, "Calibration not saved",
+                                   "The calibration that was run has not been saved. Discard it?")
+        return ans == QMessageBox.Yes
+
+    def confirm_close(self) -> bool:
+        if self._running():
+            self.run_thread.cancel = True
+            self.run_thread.wait(10000)
+        return self._confirm_discard()

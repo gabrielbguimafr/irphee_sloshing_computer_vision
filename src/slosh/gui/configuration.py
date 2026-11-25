@@ -66,6 +66,23 @@ from .processing import (
 REPO_RESULTS = REPO_CONFIGS.parent / "results"
 ROI_COLORS = {"roi": QColor(255, 140, 0), "roi_dots": QColor(230, 60, 230)}
 ROI_NAMES = {"roi": "surface ROI", "roi_dots": "dots ROI"}
+def keep_precise(shown: float, original, decimals: int):
+    """A spin box shows ``decimals`` digits: when its value is just the
+    original rounded (not edited), the original keeps its full precision."""
+    try:
+        if original is not None and round(float(original), decimals) == round(shown, decimals):
+            return original
+    except (TypeError, ValueError):
+        pass
+    return shown
+
+
+SCALE_FROM_TEXT = {
+    "walls": "walls — tank width / distance between the walls",
+    "dots": "dots — dot distance / distance between the dots",
+    "fixed": "fixed — the value below",
+    "auto": "auto — dots when their distance is given, otherwise fixed (V12)",
+}
 FREQ_RX = re.compile(r"(?<!\d)(\d{4})(d?)(?!\d)")
 
 
@@ -559,6 +576,11 @@ class ConfigurationPage(QWidget):
         self.dots_check.setToolTip("Measure the scale from the real distance between the two dots")
         self.dots_spin = self._spin(0.1, 100000, 1, 2, " mm")
         self.dots_check.toggled.connect(self.dots_spin.setEnabled)
+        self.scale_from_box = QComboBox()
+        for key, text in SCALE_FROM_TEXT.items():
+            self.scale_from_box.addItem(text, key)
+        f.addRow("Scale from", with_info(self.scale_from_box, "scale_from", "Scale (mm per pixel)",
+                                         current=lambda: self.scale_from_box.currentData()))
         f.addRow("Wall video", self.wall_video_edit)
         f.addRow("Wall frame", self.wall_frame_spin)
         f.addRow("Free-decay video", self.decay_edit)
@@ -572,7 +594,7 @@ class ConfigurationPage(QWidget):
         h.addWidget(self.dots_spin, 1)
         f.addRow("", dr)
         self._watch(self.wall_video_edit, self.wall_frame_spin, self.decay_edit, self.rest_start_spin,
-                    self.rest_frames_spin, self.px_spin, self.dots_check, self.dots_spin)
+                    self.rest_frames_spin, self.px_spin, self.dots_check, self.dots_spin, self.scale_from_box)
         return g
 
     def _build_runs(self):
@@ -886,6 +908,8 @@ class ConfigurationPage(QWidget):
             self.dots_check.setChecked(c["dots_distance_mm"] is not None)
             self.dots_spin.setEnabled(c["dots_distance_mm"] is not None)
             self.dots_spin.setValue(float(c["dots_distance_mm"] or 300.0))
+            i = self.scale_from_box.findData(str(c.get("scale_from", "auto")))
+            self.scale_from_box.setCurrentIndex(max(0, i))
 
             self.runs.setRowCount(0)
             r = v["runs"]
@@ -954,8 +978,9 @@ class ConfigurationPage(QWidget):
         c["decay_video"] = self.decay_edit.text().strip()
         c["rest_start_s"] = self.rest_start_spin.value()
         c["rest_frames"] = self.rest_frames_spin.value()
-        c["px_to_mm"] = self.px_spin.value()
+        c["px_to_mm"] = keep_precise(self.px_spin.value(), c.get("px_to_mm"), self.px_spin.decimals())
         c["dots_distance_mm"] = self.dots_spin.value() if self.dots_check.isChecked() else None
+        c["scale_from"] = self.scale_from_box.currentData()
 
         freqs, t0s, t1s, ymf, rxf = [], [], [], {}, {}
         for row in range(self.runs.rowCount()):
