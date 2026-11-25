@@ -37,6 +37,8 @@ def _overrides(cfg, a) -> None:
         cfg.decoder = a.decoder
     if getattr(a, "filter", None):
         cfg.filter_mode = _filter_mode(a.filter)
+    if getattr(a, "y_ref_mode", None):
+        cfg.y_ref_mode = a.y_ref_mode
     if cfg.filter_mode.startswith("color_") and (cfg.liquid_rgb is None or cfg.air_rgb is None):
         raise SystemExit("filter_mode color_* needs [detection] liquid_rgb and air_rgb in the config. "
                          "`slosh calibrate <config> --filter V_drop` (or any other filter) prints the colours "
@@ -60,6 +62,9 @@ def main(argv=None) -> int:
     r.add_argument("--output", help="save the results in OUTPUT/data and OUTPUT/figures instead of the "
                                     "folders of the config file")
     r.add_argument("--filter", help="override [detection] filter_mode (e.g. V_drop, Lab_b_rise, color_rise)")
+    r.add_argument("--y-ref-mode", choices=("flat", "tilted"),
+                   help="override [detection] y_ref_mode: one still-water row (flat) or the tilted line of the "
+                        "calibration")
     r.add_argument("--show-frames", action="store_true",
                    help="open a window showing the detection frame by frame (like MATLAB's MOSTRAR_FRAMES)")
     r.add_argument("--display-step", type=int, default=None,

@@ -20,6 +20,7 @@ import numpy as np
 from ..dots import detect_dots_blobs, detect_dots_template, enhance_dot
 from ..matlab_compat import round_half_away
 from ..physics import frame_metrics
+from ..pipeline import still_water_drawing
 from ..surface import SurfaceParams, detect_surface, detection_channel, postprocess_profile
 
 SEARCH_X, SEARCH_Y, SCORE_MIN = 80, 30, 0.3     # wider than at rest: the tank may be displaced
@@ -75,7 +76,11 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
             center = (xl + xr) / 2 + rd.x0
         else:
             notes.append("dots not both found: tank centre at rest used")
-        y_ref = cal.y_ref
+        try:
+            y_ref = cal.y_ref_rows(roi.x0 + np.arange(w), cfg.y_ref_mode)
+        except ValueError as e:                  # tilted mode with a MATLAB calibration
+            notes.append(str(e) + " — flat y_ref shown")
+            y_ref = cal.y_ref
         mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
         col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
         col_r = min(w - 1, mid + cal.offset_r - cfg.wall_margin_px)
@@ -92,6 +97,8 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         wall_l, wall_r = 0, w - 1
         rest_center = np.nan
         px = np.nan
+
+    y_draw, y_slope = still_water_drawing(y_ref, w)
 
     # ---- PART 2-3: surface
     # The processing follows the surface from frame to frame (window around the
@@ -111,7 +118,7 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         m = frame_metrics(profile, y_ref, mid, col_l, col_r, cfg.water_depth_mm / px, px, cfg.crest_exclude_pct)
         cm_mm = (m.cm_x_mm, m.cm_y_mm)
         cm_xy = (mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan,
-                 m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref)
+                 m.y_cm_row if np.isfinite(m.y_cm_row) else y_draw)
 
     image = roi_rgb
     if show_channel:                              # what the filter "sees", as grey levels
@@ -127,13 +134,13 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         freq=freq or "—", k=k, fps=fps, roi_rgb=image, profile=profile, y_max=ymb,
         y_ref=0.0, mid=mid, col_l=col_l, col_r=col_r,
         wall_l=wall_l, wall_r=wall_r, rest_center=rest_center, dots_xy=dots_xy, cm_xy=cm_xy, cm_mm=cm_mm))
-    f["y_ref"] = float(y_ref)                    # NaN without a calibration: no line drawn
+    f["y_ref"], f["y_ref_slope"] = y_draw, y_slope   # NaN without a calibration: no line drawn
     if show_channel:
         f["liquid_alpha"] = 0.18                 # light: the channel under the surface stays readable
     parts = [freq or "—", f"frame {k}", f"t = {k / fps:.2f} s", cfg.filter_mode,
              f"surface in {100 * coverage:.0f} % of the columns"]
-    if np.isfinite(y_ref):
-        parts.insert(3, f"y_ref = {y_ref + 1:.0f}")
+    if np.isfinite(y_draw):
+        parts.insert(3, f"y_ref = {y_draw + 1:.0f}" + (" (tilted)" if y_slope else ""))
     if np.isfinite(cm_mm[0]):
         parts.append(f"CM x = {cm_mm[0]:+.2f} mm  y = {cm_mm[1]:+.2f} mm")
     f["caption"] = "  |  ".join(parts)

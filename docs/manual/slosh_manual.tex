@@ -483,6 +483,7 @@ Key & Default & Meaning \\
 \code{[detection.y\_max\_search\_freq]} & --- & per-frequency \code{y\_max\_search} \\
 \code{wall\_margin\_px} & 2 & columns ignored next to each wall (meniscus) \\
 \code{crest\_trough\_exclude\_pct} & 1.0 & \% of the columns left out at each end for the crest/trough of a frame (0 = plain max/min) \\
+\code{y\_ref\_mode} & \code{flat} & still water: one row (\code{flat}, V12) or the inclined line fitted at rest (\code{tilted}, \S\ref{sec:tilted}) \\
 \code{dot\_enhance} & false & dot enhancement for low-contrast scenes (must match the calibration) \\
 \code{dot\_enhance\_method} & \code{tophat} & \code{tophat} or \code{channel} \\
 \midrule
@@ -1066,6 +1067,26 @@ $\zeta$ with the largest magnitude (signed), in mm.
 minimum of $\zeta$ over the columns, the percentiles $100-p$ and $p$ are used,
 $p$ = \code{crest\_trough\_exclude\_pct} (V12: 1). This leaves out the run-up
 on the meniscus and isolated wrong columns. $p=0$ gives the plain max/min.
+
+\paragraph{Still water: flat or tilted.}\label{sec:tilted} With
+\code{y\_ref\_mode = "flat"} (V12) $y_\text{ref}$ is one row. The still surface is
+level, but in the image it may be an inclined line (camera perspective, lens):
+on the 064\_4000 setup it drops 17~px from one wall to the other, constant over
+the rest frames (1.7~px of residual oscillation), while the walls lean in
+opposite directions (perspective, not a camera roll). With one row the still
+water already shows $\zeta \approx +4$~mm at one wall and $\approx -3$~mm at the
+other. With \code{"tilted"}, the calibration fits a straight line on the median
+rest profile (robust to the meniscus: points beyond $3\sigma$ are dropped),
+\begin{equation}
+  y_\text{ref}(x) = r_c + a\,(x - x_\text{rest}),
+\end{equation}
+in global $x$ (so a per-frequency ROI keeps working), and every column is
+measured from its own row: $\zeta_j = y_\text{ref}(x_j) - y_s(j)$. It is also the
+centre of the search window when no previous surface exists. The vertical CM
+uses the same per-column rows (still water gives $Y_\text{CM}=0$); the
+horizontal CM and the phase only see a constant offset, removed with the mean.
+Calibrations made by \slosh{} carry the rest profile, so older files get the
+line without recalibrating; MATLAB calibrations do not have it.
 
 \paragraph{Profile in the tank frame.} The water height
 $\eta = h + \zeta\,s$ is interpolated on a fixed grid from the left wall

@@ -171,6 +171,7 @@ class CalibrationParams:
 
 
 SCALE_SOURCES = ("auto", "walls", "dots", "fixed")
+Y_REF_MODES = ("flat", "tilted")
 
 
 @dataclass
@@ -199,6 +200,10 @@ class Config:
     roi_x_freq: dict[str, tuple[int, int]] = field(default_factory=dict)
     wall_margin_px: int = 2
     crest_exclude_pct: float = 1.0   # % of the columns left out at each end for crest / trough (V12: 1)
+    # still water: "flat" = one row y_ref for every column (V12); "tilted" = the straight line
+    # fitted on the rest profile of the calibration (corrects a still surface that is inclined
+    # in the image: camera perspective, lens)
+    y_ref_mode: str = "flat"
     dot_enhance: bool = False
     dot_enhance_method: str = "tophat"
     read_mode: str = "seek"       # 'seek' (fast) or 'sequential' (strict parity with MATLAB)
@@ -335,6 +340,7 @@ def load_config(path: str | Path) -> Config:
         roi_x_freq={str(k): tuple(v) for k, v in d.get("roi_x_freq", {}).items()},
         wall_margin_px=det.get("wall_margin_px", 2),
         crest_exclude_pct=_percent(det.get("crest_trough_exclude_pct", 1.0)),
+        y_ref_mode=_choice(det.get("y_ref_mode", "flat"), Y_REF_MODES, "[detection] y_ref_mode"),
         dot_enhance=det.get("dot_enhance", False),
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
         read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),

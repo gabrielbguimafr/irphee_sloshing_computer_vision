@@ -190,7 +190,7 @@ def detect_surface(
     col_l: int,
     col_r: int,
     prev_profile: np.ndarray,
-    y_ref: float,
+    y_ref,                     # still-water row: a number, or one per ROI column (tilted mode)
     y_max_search: int,
     p: SurfaceParams,
 ) -> np.ndarray:
@@ -208,7 +208,8 @@ def detect_surface(
 
     cols = np.arange(col_l, col_r + 1)
     ref = prev_profile[cols]
-    ref = np.where(np.isnan(ref), y_ref, ref)
+    y_ref = np.asarray(y_ref, float)
+    ref = np.where(np.isnan(ref), y_ref[cols] if y_ref.ndim else y_ref, ref)   # one row, or one per column
     # Search window (converted from 1-based: y1 >= 5 -> 4 in 0-based).
     # A NaN reference (possible in the free-decay calibration) searches the
     # whole band, because MATLAB max/min ignore NaN: max(5, NaN) = 5.

@@ -114,7 +114,8 @@ class FrameSink:
             "scale": 1.0 / step,                       # image px per ROI px
             "liquid_color": self.color, "liquid_alpha": self.alpha,
             "profile": np.array(kw["profile"], float),
-            "y_ref": float(kw["y_ref"]), "y_max": int(kw["y_max"]),
+            "y_ref": float(kw["y_ref"]), "y_ref_slope": float(kw.get("y_ref_slope", 0.0)),
+            "y_max": int(kw["y_max"]),
             "mid": kw["mid"], "col_l": kw["col_l"], "col_r": kw["col_r"],
             "wall_l": kw["wall_l"], "wall_r": kw["wall_r"], "rest_center": kw["rest_center"],
             "dots": list(kw["dots_xy"]), "cm": tuple(kw["cm_xy"]),

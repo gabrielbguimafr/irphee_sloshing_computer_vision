@@ -53,6 +53,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("detection", "y_max_search", 808),
     ("detection", "wall_margin_px", 2),
     ("detection", "crest_trough_exclude_pct", 1.0),
+    ("detection", "y_ref_mode", "flat"),
     ("detection", "dot_enhance", False),
     ("detection", "dot_enhance_method", "tophat"),
     ("detection", "y_max_search_freq", {}),
@@ -110,6 +111,7 @@ search_window = 200
 y_max_search = 808
 wall_margin_px = 2
 crest_trough_exclude_pct = 1.0   # % of the columns ignored at each end for crest / trough (0 = max / min)
+y_ref_mode = "flat"   # still water: "flat" (one row, V12) | "tilted" (line fitted at rest, per column)
 dot_enhance = false
 dot_enhance_method = "tophat"
 

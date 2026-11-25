@@ -48,6 +48,51 @@ class Calibration:
     source: str = ""           # file(s) it was read from
     decoder: str | None = None       # video decoder used to calibrate (None: unknown, e.g. MATLAB)
     filter_mode: str | None = None   # surface filter used to find y_ref
+    # still water as a straight line in the image (fitted on the median rest
+    # profile): row = row_at_centre + slope · (x_global − rest_center_x).
+    # None for calibrations without a rest profile (MATLAB files).
+    still_water_line: tuple[float, float] | None = None   # (row_at_centre, slope in rows per column)
+
+    def y_ref_rows(self, x_global: np.ndarray, mode: str = "flat"):
+        """Still-water row of each column (``x_global``: global 0-based x).
+
+        ``"flat"``: the single row ``y_ref`` (V12), returned as a float.
+        ``"tilted"``: the fitted line, one row per column (array).
+        """
+        if mode == "flat":
+            return float(self.y_ref)
+        if self.still_water_line is None:
+            raise ValueError("y_ref_mode = \"tilted\" needs a calibration with the rest profile "
+                             "(made by slosh calibrate / the Calibration page); this one has none")
+        row_c, slope = self.still_water_line
+        return row_c + slope * (np.asarray(x_global, float) - self.rest_center_x)
+
+
+def fit_still_water_line(profile, col_l: int, col_r: int, roi_x0: int, x_centre: float,
+                         level: float | None = None) -> tuple[float, float] | None:
+    """Straight line through the median rest profile (ROI rows per ROI column),
+    between ``col_l`` and ``col_r``, robust to the meniscus and wrong columns
+    (refitted without the points beyond 3σ). Returns ``(row at x_centre,
+    slope)`` in global x, or None with too few points. ``level``: force the
+    row at the centre (still water marked by hand: only the slope is used)."""
+    p = np.asarray(profile, float)
+    cols = np.arange(max(0, col_l), min(p.size - 1, col_r) + 1)
+    if cols.size < 10:
+        return None
+    x = cols + roi_x0 - x_centre
+    y = p[cols]
+    keep = np.isfinite(y)
+    if keep.sum() < 10:
+        return None
+    for _ in range(3):
+        a, b = np.polyfit(x[keep], y[keep], 1)
+        r = y - (a * x + b)
+        s = max(np.nanstd(r[keep]), 0.5)
+        new = np.isfinite(y) & (np.abs(r) <= 3 * s)
+        if new.sum() < 10 or (new == keep).all():
+            break
+        keep = new
+    return (float(b) if level is None else float(level)), float(a)
 
 
 # =========================================================================
@@ -167,6 +212,14 @@ def calibration_from_dict(d: dict, source: str = "") -> Calibration:
     tpl = lambda k: None if d["templates"].get(k) is None else np.asarray(d["templates"][k], np.uint8)  # noqa: E731
     nan = lambda v: np.nan if v is None else float(v)  # noqa: E731
     (lx, ly), (rx, ry) = rest["dot_left_dots"], rest["dot_right_dots"]
+    line = None
+    if rest.get("still_water_line"):                  # written since the tilted mode exists
+        line = tuple(float(v) for v in rest["still_water_line"])
+    elif rest.get("mean_profile_roi") and rest.get("columns_roi"):   # older files: fitted here
+        prof = [np.nan if v is None else v for v in rest["mean_profile_roi"]]
+        manual = rest.get("y_ref_source") == "manual"
+        line = fit_still_water_line(prof, *rest["columns_roi"], int(setup["roi"][2]) - 1,
+                                    float(rest["center_x_global"]), float(rest["y_ref_roi"]) if manual else None)
     return Calibration(
         y_ref=float(rest["y_ref_roi"]),
         rest_center_x=float(rest["center_x_global"]),
@@ -180,6 +233,7 @@ def calibration_from_dict(d: dict, source: str = "") -> Calibration:
         source=source,
         decoder=setup.get("decoder", "opencv"),      # files before the decoder option: OpenCV
         filter_mode=setup.get("filter_mode"),
+        still_water_line=line,
     )
 
 

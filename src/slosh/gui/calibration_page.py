@@ -1057,6 +1057,11 @@ class CalibrationPage(QWidget):
         if rest.y_ref_source == "manual":
             extra.append(f"Detected y_ref would be {rest.y_ref_detected} "
                          f"({rest.y_ref - rest.y_ref_detected:+d} px from the one marked).")
+        if rest.still_water_line is not None:
+            tilt = rest.still_water_line[1] * (rest.col_r - rest.col_l)
+            extra.append(f"Still water in the image: <b>{tilt:+.1f} px</b> from the left to the right wall "
+                         f"({np.degrees(np.arctan(rest.still_water_line[1])):+.2f}°) — used when "
+                         "[detection] y_ref_mode = \"tilted\".")
         if rest.liquid_rgb is not None:
             extra.append(f"Colours at rest: liquid {list(rest.liquid_rgb)}, air {list(rest.air_rgb)}.")
         if rest.n_both_dots < 0.8 * n:
@@ -1083,6 +1088,13 @@ class CalibrationPage(QWidget):
         line = QGraphicsLineItem(roi.x0, y, roi.x0 + roi.w, y)
         line.setPen(_pen(SURF_C, 1.8, Qt.DashLine))
         items += [line, _label(f"y_ref = {rest.y_ref}", roi.x0 + roi.w - 140, rest.y_ref + roi.y0 - 20, SURF_C)]
+        if rest.still_water_line is not None:           # the tilted still water (y_ref_mode = "tilted")
+            row_c, slope = rest.still_water_line
+            x0, x1 = roi.x0 + rest.col_l, roi.x0 + rest.col_r
+            y0, y1 = (roi.y0 + row_c + slope * (x - rest.center_x) for x in (x0, x1))
+            tl = QGraphicsLineItem(x0 + 0.5, y0 + 0.5, x1 + 0.5, y1 + 0.5)
+            tl.setPen(_pen(QColor(255, 220, 0), 1.4, Qt.DotLine))
+            items += [tl, _label("tilted still water", x0 + 6, y0 + 6, QColor(255, 220, 0))]
         cx = rest.center_x + 0.5
         cl = QGraphicsLineItem(cx, roi.y0, cx, roi.y0 + roi.h)
         cl.setPen(_pen(CENTRE_C, 1.4))
