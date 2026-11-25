@@ -1,0 +1,24 @@
+# Checklist — pendências do slosh-python
+
+Marque com `[x]` ao concluir.
+
+## Interface
+- [ ] **1. Página de Calibration na GUI** — aguardando ideias do usuário antes de começar.
+- [x] **2. Exportar o replay como vídeo** — botão 💾 na barra do replay e File → Export replay… (Ctrl+E); .mp4 H.264 ou PNG do frame. *Falta testar na interface real.*
+- [ ] **3. Teste real das telas novas** — usar Configuration, ROI view, ⓘ, docks e replay fora do modo offscreen.
+
+## Detecção / física
+- [ ] **4. Investigar a queda do V_drop na parede (0960, frames ~3000–3200)**.
+- [ ] **5. Comando `slosh filters`** — ranking automático de filtros/decoders por vídeo (base para a escolha por ML).
+- [ ] **6. Fallback por blob no DotTracker** — quando o template matching falha.
+- [ ] **7. `px_to_mm` calibrado** — escala a partir da distância medida entre os dots.
+- [ ] **8. `y_ref` por coluna** — referência de repouso coluna a coluna em vez de uma linha única.
+
+## Processamento
+- [ ] **9. Processamento paralelo** — várias frequências ao mesmo tempo.
+- [ ] **10. `merge_summary` para `slosh run --freq`** — juntar o resumo ao rodar só algumas frequências.
+- [ ] **11. Reprocessar 064_4000 com o decoder `auto`**.
+- [ ] **12. Configs para as outras profundidades**.
+
+## Projeto
+- [ ] **13. Vídeo de exemplo + CI** — vídeo curto no repositório e testes automáticos no GitHub.

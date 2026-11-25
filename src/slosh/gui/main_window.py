@@ -118,10 +118,16 @@ class MainWindow(QMainWindow):
         self._folder_changed(None)
         self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
 
+    def _export_replay(self):
+        self.show_step("Processing")
+        self.processing.export_replay()
+
     def _menus(self):
         m = self.menuBar().addMenu("&File")
         m.addAction(QAction("&Open folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
         m.addAction(QAction("&Refresh", self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
+        m.addSeparator()
+        m.addAction(QAction("&Export replay…", self, shortcut="Ctrl+E", triggered=self._export_replay))
         m.addSeparator()
         m.addAction(QAction("&Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))
 

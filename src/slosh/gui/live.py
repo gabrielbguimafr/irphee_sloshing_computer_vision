@@ -47,10 +47,7 @@ class FrameView(QWidget):
         self.update()
 
     def set_frame(self, f: dict):
-        a = f["image"]
-        h, w = a.shape[:2]
-        # .copy(): the QImage must own its pixels (the array is released afterwards)
-        self._img = QImage(a.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+        self._img = frame_qimage(f)
         self._f = f
         self.update()
 
@@ -76,88 +73,107 @@ class FrameView(QWidget):
             p.setPen(pal.color(QPalette.PlaceholderText))
             p.drawText(self.rect().adjusted(20, 20, -20, -20), Qt.AlignCenter | Qt.TextWordWrap, self.placeholder)
             return
-        f = self._f
-        iw, ih = self._img.width(), self._img.height()
-        s = min(self.width() / iw, self.height() / ih)
-        ox, oy = (self.width() - iw * s) / 2, (self.height() - ih * s) / 2
-        target = QRectF(ox, oy, iw * s, ih * s)
-        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        p.drawImage(target, self._img)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.setClipRect(target)
+        paint_frame(p, QRectF(self.rect()), self._img, self._f)
 
-        # coordinates arrive in ROI pixels; the image may be reduced ("scale")
-        k = s * f.get("scale", 1.0)
-        X = lambda x: ox + (x + 0.5) * k   # noqa: E731 — pixel centre -> widget
-        Y = lambda y: oy + (y + 0.5) * k   # noqa: E731
-        prof = f["profile"]
 
-        # liquid painted in a translucent colour, from the surface down to
-        # y_max (same as slosh.viewer.liquid_overlay)
-        y_max = f["y_max"]
-        liquid = QPainterPath()
-        c = 0
-        while c < prof.size:
-            if not np.isfinite(prof[c]):
-                c += 1
-                continue
-            start = c
-            liquid.moveTo(ox + start * k, oy + y_max * k)
-            while c < prof.size and np.isfinite(prof[c]):
-                top = min(max(np.floor(prof[c] + 0.5), 0), y_max)
-                liquid.lineTo(ox + c * k, oy + top * k)
-                liquid.lineTo(ox + (c + 1) * k, oy + top * k)
-                c += 1
-            liquid.lineTo(ox + c * k, oy + y_max * k)
-            liquid.closeSubpath()
-        color = QColor(*f.get("liquid_color", (255, 180, 0)))
-        color.setAlphaF(f.get("liquid_alpha", 0.55))
-        p.setRenderHint(QPainter.Antialiasing, False)
-        p.fillPath(liquid, color)
-        p.setRenderHint(QPainter.Antialiasing, True)
+def frame_qimage(f: dict) -> QImage:
+    a = np.ascontiguousarray(f["image"])
+    h, w = a.shape[:2]
+    # .copy(): the QImage must own its pixels (the array is released afterwards)
+    return QImage(a.data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
-        def vline(x, color, style=Qt.SolidLine, width=1.2):
-            if x is None or not np.isfinite(x):
-                return
-            p.setPen(QPen(color, width, style))
-            p.drawLine(QPointF(X(x), target.top()), QPointF(X(x), target.bottom()))
 
-        vline(f["wall_l"], WALL_BLUE)
-        vline(f["wall_r"], WALL_BLUE)
-        vline(f["col_l"], CYAN)
-        vline(f["col_r"], CYAN)
-        vline(iw / f.get("scale", 1.0) / 2, GREY, Qt.DotLine, 1)
-        vline(f["rest_center"], MAGENTA, Qt.DotLine, 1)
-        vline(f["mid"], GREEN, Qt.DashLine, 1.5)
+def paint_frame(p: QPainter, area: QRectF, img: QImage, f: dict, overlay: bool = True) -> None:
+    """Draws the frame ``img`` and its detection ``f`` fitted (aspect kept) in
+    ``area``. Shared by the animation and the replay export."""
+    iw, ih = img.width(), img.height()
+    s = min(area.width() / iw, area.height() / ih)
+    ox, oy = area.left() + (area.width() - iw * s) / 2, area.top() + (area.height() - ih * s) / 2
+    target = QRectF(ox, oy, iw * s, ih * s)
+    p.save()
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    p.drawImage(target, img)
+    if overlay:
+        _paint_overlay(p, target, ox, oy, s, iw, f)
+    p.restore()
 
-        if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
-            p.setPen(QPen(ORANGE, 2, Qt.DashLine))
-            p.drawLine(QPointF(target.left(), Y(f["y_ref"])), QPointF(target.right(), Y(f["y_ref"])))
 
-        # surface profile (red), broken where it is NaN
-        path = QPainterPath()
-        pen_down = False
-        for c in range(prof.size):
-            v = prof[c]
-            if np.isfinite(v):
-                pt = QPointF(X(c), Y(v))
-                path.lineTo(pt) if pen_down else path.moveTo(pt)
-                pen_down = True
-            else:
-                pen_down = False
-        p.setPen(QPen(RED, 2))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(path)
+def _paint_overlay(p, target, ox, oy, s, iw, f):
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setClipRect(target)
 
-        r = max(3.0, 6 * k)
-        p.setPen(QPen(GREEN, 2))
-        for x, y in f["dots"]:
-            p.drawEllipse(QPointF(X(x), Y(y)), r, r)
-        cx, cy = f["cm"]
-        if np.isfinite(cx) and np.isfinite(cy):
-            p.setPen(QPen(Qt.white, 1.5))
-            p.setBrush(CM_BLUE)
-            p.drawEllipse(QPointF(X(cx), Y(cy)), max(4.0, 7 * k), max(4.0, 7 * k))
+    # coordinates arrive in ROI pixels; the image may be reduced ("scale")
+    k = s * f.get("scale", 1.0)
+    X = lambda x: ox + (x + 0.5) * k   # noqa: E731 — pixel centre -> widget
+    Y = lambda y: oy + (y + 0.5) * k   # noqa: E731
+    prof = f["profile"]
+
+    # liquid painted in a translucent colour, from the surface down to
+    # y_max (same as slosh.viewer.liquid_overlay)
+    y_max = f["y_max"]
+    liquid = QPainterPath()
+    c = 0
+    while c < prof.size:
+        if not np.isfinite(prof[c]):
+            c += 1
+            continue
+        start = c
+        liquid.moveTo(ox + start * k, oy + y_max * k)
+        while c < prof.size and np.isfinite(prof[c]):
+            top = min(max(np.floor(prof[c] + 0.5), 0), y_max)
+            liquid.lineTo(ox + c * k, oy + top * k)
+            liquid.lineTo(ox + (c + 1) * k, oy + top * k)
+            c += 1
+        liquid.lineTo(ox + c * k, oy + y_max * k)
+        liquid.closeSubpath()
+    color = QColor(*f.get("liquid_color", (255, 180, 0)))
+    color.setAlphaF(f.get("liquid_alpha", 0.55))
+    p.setRenderHint(QPainter.Antialiasing, False)
+    p.fillPath(liquid, color)
+    p.setRenderHint(QPainter.Antialiasing, True)
+
+    def vline(x, color, style=Qt.SolidLine, width=1.2):
+        if x is None or not np.isfinite(x):
+            return
+        p.setPen(QPen(color, width, style))
+        p.drawLine(QPointF(X(x), target.top()), QPointF(X(x), target.bottom()))
+
+    vline(f["wall_l"], WALL_BLUE)
+    vline(f["wall_r"], WALL_BLUE)
+    vline(f["col_l"], CYAN)
+    vline(f["col_r"], CYAN)
+    vline(iw / f.get("scale", 1.0) / 2, GREY, Qt.DotLine, 1)
+    vline(f["rest_center"], MAGENTA, Qt.DotLine, 1)
+    vline(f["mid"], GREEN, Qt.DashLine, 1.5)
+
+    if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
+        p.setPen(QPen(ORANGE, 2, Qt.DashLine))
+        p.drawLine(QPointF(target.left(), Y(f["y_ref"])), QPointF(target.right(), Y(f["y_ref"])))
+
+    # surface profile (red), broken where it is NaN
+    path = QPainterPath()
+    pen_down = False
+    for c in range(prof.size):
+        v = prof[c]
+        if np.isfinite(v):
+            pt = QPointF(X(c), Y(v))
+            path.lineTo(pt) if pen_down else path.moveTo(pt)
+            pen_down = True
+        else:
+            pen_down = False
+    p.setPen(QPen(RED, 2))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+
+    r = max(3.0, 6 * k)
+    p.setPen(QPen(GREEN, 2))
+    for x, y in f["dots"]:
+        p.drawEllipse(QPointF(X(x), Y(y)), r, r)
+    cx, cy = f["cm"]
+    if np.isfinite(cx) and np.isfinite(cy):
+        p.setPen(QPen(Qt.white, 1.5))
+        p.setBrush(CM_BLUE)
+        p.drawEllipse(QPointF(X(cx), Y(cy)), max(4.0, 7 * k), max(4.0, 7 * k))
 
 
 class TracePlot(QWidget):

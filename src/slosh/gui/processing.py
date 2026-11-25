@@ -395,12 +395,14 @@ class ProcessingPage(QWidget):
         self.live_button.setObjectName("liveButton")
         self.live_button.setToolTip("Follow the frame being processed")
         self.live_button.clicked.connect(lambda: self._set_live(True))
+        self.export_button = tool(QStyle.SP_DialogSaveButton, "Export the recording as a video (.mp4) or the\n"
+                                  "current frame as a PNG (also in File → Export replay…)", self.export_replay)
         self.clear_cache_button = tool(QStyle.SP_TrashIcon, "Delete the finished recordings now "
                                        "(they are also deleted when the program closes)", self._replay_clear)
         for w in (self.rec_box, self.prev_button, self.play_button, self.next_button):
             h.addWidget(w)
         h.addWidget(self.replay_slider, 1)
-        for w in (self.replay_label, self.speed_box, self.live_button, self.clear_cache_button):
+        for w in (self.replay_label, self.speed_box, self.live_button, self.export_button, self.clear_cache_button):
             h.addWidget(w)
 
         self._play_timer = QTimer(self, timeout=self._replay_tick)
@@ -1164,6 +1166,7 @@ class ProcessingPage(QWidget):
             self.live_button.setChecked(False)
         running = self._current_rec()
         self.clear_cache_button.setEnabled(any(r is not running for r in self._recs))
+        self.export_button.setEnabled(any(r.count for r in self._recs))
         if rec is None:
             self.replay_label.setText("no recording" if self.record_box.isChecked() else "recording off")
         mb = self.cache.bytes / 1e6
@@ -1281,6 +1284,24 @@ class ProcessingPage(QWidget):
             self.caption.setText(" ")
             self.trace_x.show_live()
             self.trace_y.show_live()
+
+    def export_replay(self):
+        """Dialog to save a recording as a video (or the current frame as a PNG)."""
+        recs = [r for r in self._recs if r.count and not r.deleted]
+        if not recs:
+            self.message.emit("Nothing to export: process a video with \"Replay\" checked first.")
+            return
+        from .export_dialog import ExportDialog
+        rec = self._replay_rec()
+        current = recs.index(rec) if rec in recs else len(recs) - 1
+        frame = self.replay_slider.value() if rec in recs else 0
+        self._replay_pause()
+        folder = self.cfg.output_figures if self.cfg is not None else None
+        dlg = ExportDialog(recs, current, frame, folder, speed=self.speed_box.currentData(),
+                           window_s=self.trace_x.window_s, parent=self)
+        if dlg.exec() and dlg.output is not None:
+            self.message.emit(f"Saved {dlg.output}")
+            self.log(f"Replay exported: {dlg.output}")
 
     def shutdown(self):
         """Called when the program closes: deletes the replay cache."""
