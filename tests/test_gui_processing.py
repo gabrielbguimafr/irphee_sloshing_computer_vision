@@ -73,6 +73,7 @@ def page(app, tmp_path, monkeypatch):
 
     p = ProcessingPage()
     p.cache = SessionCache(root=tmp_path / "replay")     # not the real temporary folder
+    p.jobs_spin.setValue(1)                              # one after the other (parallel: test_parallel.py)
     p.load_config(tmp_path / "test.toml")
     yield p
     p.stop_and_wait(5000)

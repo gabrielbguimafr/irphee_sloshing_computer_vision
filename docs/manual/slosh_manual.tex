@@ -490,6 +490,10 @@ Key & Default & Meaning \\
 \multicolumn{3}{@{}l}{\textbf{[reading]}}\\
 \code{mode} & \code{seek} & \code{seek} jumps to \code{t\_start}; \code{sequential} decodes from frame 1 (strict MATLAB parity) \\
 \code{decoder} & \code{opencv} & \code{opencv}, \code{auto}, \code{bt709}, \code{bt601} (\S\ref{sec:decoders}); use \code{auto} for new work \\
+\code{prefetch} & 4 & frames decoded ahead in a thread (0 = off; same results), \S\ref{sec:parallel} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[processing]}}\\
+\code{jobs} & \code{auto} & videos at the same time: \code{auto} (this computer) or a number; 1 = one after the other \\
 \midrule
 \multicolumn{3}{@{}l}{\textbf{[output]}}\\
 \code{save\_eta} & true & write the full profile $\eta(x,t)$ \\
@@ -782,10 +786,19 @@ frame as a PNG.
 \paragraph{Bottom bar.} \menu{CM X motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.
 Turning the animation off saves the drawing time (about 4~ms per frame);
-closing panels does not speed up the processing. \menu{Frames per video} limits a
-quick test (0 = the whole window). \menu{Start}, \menu{Pause}/\menu{Resume},
-\menu{Next frame} (while paused) and \menu{Stop} (the current video is not
-saved; finished videos keep their results).
+closing panels does not speed up the processing. \menu{Frames} limits each
+video for a quick test (\emph{all} = the whole window). \menu{Parallel} is the
+number of videos processed at the same time (\emph{auto} = from this computer,
+\S\ref{sec:parallel}; 1 = one after the other). \menu{Start}, \menu{Pause}/\menu{Resume},
+\menu{Next frame} (while paused, one video at a time only) and \menu{Stop}
+(the current videos are not saved; finished videos keep their results).
+
+\paragraph{Several videos at once.} The queue shows the percentage of every
+running video; the animation, the CM traces, the replay list and the
+Information panel follow the one marked $\odot$. A \textbf{double click} on another
+running video follows it. Pause and Stop act on all of them. The replay
+keeps every frame of every video: the child processes write the frames
+directly into the session cache, so no image crosses between processes.
 
 \begin{note}[Partial series]
 When only some frequencies are processed, the response files are
@@ -847,6 +860,8 @@ slosh run configs/my_test.toml --max-frames 300   # quick test
 slosh run configs/my_test.toml --show-frames      # frame-by-frame window
 slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto
 slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, test1/figures
+slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
+slosh bench configs/my_test.toml                  # best number of parallel videos here
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
@@ -866,6 +881,12 @@ slosh gui [folder]                                # graphical interface
 \code{--output DIR} & results in \code{DIR/data} and \code{DIR/figures} \\
 \code{--show-frames}, \code{--display-step N} & detection window (\key{space} pause, \key{$\rightarrow$} next frame, \key{q} close) \\
 \code{--no-figures} & do not write the \code{.png} files \\
+\code{--y-ref-mode flat|tilted} & override \code{[detection] y\_ref\_mode} \\
+\code{--jobs auto|N} & videos at the same time (\S\ref{sec:parallel}); \code{--show-frames} forces 1 \\
+\midrule
+\code{slosh bench} option & \\
+\midrule
+\code{--frames N}, \code{--max-jobs N} & frames per video in each measurement (300), most videos at once to try \\
 \midrule
 \code{slosh plot} option & \\
 \midrule
@@ -980,7 +1001,9 @@ $k_s$; in \code{sequential} mode it decodes from the first frame (V12 did that
 because MATLAB seeking was unreliable; the results are the same, the time is
 not). With the PyAV decoders only the union of the two ROIs is converted from
 YUV to RGB, so a 4K frame costs about the same as with OpenCV
-(\S\ref{sec:decoders}).
+(\S\ref{sec:decoders}). With \code{[reading] prefetch} $> 0$ (default 4) a
+thread decodes the next frames while the current one is analysed
+(\S\ref{sec:parallel}); the frames and their order do not change.
 
 \subsection{PART 1 --- tank position}
 
@@ -1245,6 +1268,98 @@ both dots were lost, how many the fallback found and how many kept the last
 position (warning above 5\,\%).
 
 % ---------------------------------------------------------------------
+\section{Parallel processing}\label{sec:parallel}
+
+About 60\,\% of the time of a 4K frame is decoding (HEVC to RGB of the ROIs,
+$\approx 40$~ms); the detection takes $\approx 18$~ms and the rest a few ms.
+Two independent layers speed this up. Both give \textbf{the same files} as one
+video after the other: this is checked by the tests, file by file, on a
+synthetic experiment, and was checked on the 064\_4000 videos.
+
+\subsection{Layer 1 --- reading ahead inside a video}
+
+\code{video.Prefetcher} runs the frame iterator in a thread, a few frames
+(\code{[reading] prefetch}, default 4) ahead of the analysis. FFmpeg decoding
+and the NumPy/OpenCV work release Python's GIL, so decoding frame $k+1$
+overlaps with analysing frame $k$. The time per frame becomes the larger of
+the two instead of their sum. On the IRPHE videos: 13.8 $\rightarrow$ 19.8
+frames/s, with bit-identical results. Errors of the reader are raised in the
+analysis, and the thread stops when the video is closed (also on Stop).
+
+\subsection{Layer 2 --- several videos at once}
+
+Each video runs \code{analyze\_video} in its own process
+(\code{parallel.ParallelRun}, a \code{ProcessPoolExecutor}). The number of
+videos at once is \code{--jobs}, \code{[processing] jobs} or \menu{Parallel} in
+the interface; \code{auto} is chosen by \code{parallel.plan\_jobs} from what
+\code{resources.detect()} finds on the computer:
+
+\begin{itemize}
+  \item \textbf{Cores usable by this process}: \code{os.process\_cpu\_count}
+        (Python 3.13+) or the CPU affinity, limited by a container quota
+        (cgroups \code{cpu.max}).
+  \item \textbf{Physical cores}, since Hyper-Threading adds little to video
+        decoding (Windows \code{GetLogicalProcessorInformation}, Linux sysfs,
+        macOS \code{sysctl hw.physicalcpu}).
+  \item \textbf{Apple Silicon}: only the \emph{performance} cores
+        (\code{sysctl hw.perflevel0.physicalcpu}). A video on a slow
+        efficiency core would hold the whole queue back.
+  \item About \textbf{2 cores per video} (decoding + analysis).
+  \item \textbf{Free memory}: about 700~MB per video (measured peak
+        360--480~MB) plus 1.5~GB kept for the system and the interface
+        (Windows \code{GlobalMemoryStatusEx}, Linux \code{MemAvailable}, macOS
+        \code{vm\_stat}).
+\end{itemize}
+
+No extra dependency is needed; a probe that fails falls back to fewer videos.
+
+\paragraph{Thread budget.} Every process gets $\lfloor \text{logical cores} /
+\text{jobs}\rfloor$ threads for the decoder (PyAV \code{thread\_count}, OpenCV
+\code{CAP\_PROP\_N\_THREADS}), OpenCV (\code{cv2.setNumThreads}) and the BLAS of
+NumPy (\code{OMP\_NUM\_THREADS}, \ldots). Without it, $N$ processes would each
+start one thread per core, and everything would be slower.
+
+\paragraph{Same on every system.} Processes are started with \code{spawn}
+(the default of Windows and macOS; on Linux \code{fork} with Qt or threads
+running can hang). The child imports no Qt and receives only plain data
+(configuration, calibration, run). \code{multiprocessing.freeze\_support()} is
+called for packaged applications. Python, NumPy, OpenCV, PyAV and PySide6
+have native builds for x86-64 and ARM64 (Apple M chips), so the same code
+runs on both.
+
+\paragraph{Who writes what.} Each child writes the files of \emph{its} video
+(\code{cm\_x\_<f>.dat}, \ldots, distinct names). The response files and
+figures are written only by the parent, after every finished video. Events
+(log lines, progress with the CM samples, replay frames) come back through
+one queue; each child sends a final \code{"end"} marker so that no late event
+is lost. The dot anchor that V12 passes from one video to the next is not
+passed between parallel videos. It only seeds the search on the first frame,
+and the results are identical.
+
+\paragraph{Interface.} The worker thread runs the same \code{ParallelRun}. The
+children write the replay frames (JPEG) directly into the session cache and
+send only the overlay data; the parent registers them and reads back the
+frame of the video being followed for the animation. Without \menu{Replay},
+these recordings exist only while the video runs.
+
+\paragraph{Measuring.} \code{slosh bench <config>} processes 300 frames of 1,
+2, 3, \ldots{} videos at once, measures the total throughput and recommends
+the smallest number within 5\,\% of the fastest:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+videos at once & 1 & 2 & 3 & 4 \\
+\midrule
+frames/s (4-core / 8-thread Windows laptop, 4K HEVC) & 17.9 & 27.3 & 29.9 & 30.5 \\
+speed-up & 1.00 & 1.53 & 1.67 & 1.70 \\
+\bottomrule
+\end{tabular}
+\caption{\code{slosh bench} on the 064\_4000 videos (with layer 1). Together with
+layer 1 the whole series runs about 2$\times$ faster than before.}
+\end{table}
+
 \section{Statistics and error bars}\label{sec:stats}
 
 Each point of a response curve is a mean over the steady-state window; its
@@ -1284,6 +1399,8 @@ Module & Responsibility \\
 \code{physics.py} & $f_1$, per-frame metrics, phase fit, semi-amplitude \\
 \code{stats.py} & error bars, one peak per cycle \\
 \code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, saving, response files, merge \\
+\code{parallel.py} & several videos at once: planning, thread budget, child processes, \code{slosh bench} \\
+\code{resources.py} & cores (usable, physical, Apple performance cores) and memory, no extra dependency \\
 \code{filenames.py} & output names and legacy MATLAB names \\
 \code{plots.py} & figures per video and response curves \\
 \code{viewer.py} & OpenCV window of \code{--show-frames} \\
@@ -1300,7 +1417,8 @@ Module & Responsibility \\
 \code{gui/info.py}, \code{help\_texts.py} & \textcircled{\scriptsize i} buttons and their texts \\
 \code{gui/wheel.py} & wheel guard for combo and spin boxes \\
 \code{gui/processing.py} & Processing page: queue, docks, replay bar, export entry \\
-\code{gui/worker.py} & \code{ProcessingWorker} (thread) and \code{FrameSink} \\
+\code{gui/worker.py} & \code{ProcessingWorker} (thread; one video at a time or \code{ParallelRun}) and \code{FrameSink} \\
+\code{gui/frames.py} & animation frame data and the replay writer of the child processes (no Qt) \\
 \code{gui/jobs.py} & job queue (no Qt) \\
 \code{gui/live.py} & \code{FrameView} (animation), \code{TracePlot} (CM traces), \code{paint\_frame} \\
 \code{gui/replay.py} & temporary frame cache (\code{SessionCache}, \code{Recording}) \\
@@ -1427,7 +1545,6 @@ English names in code, files and interface; comments explain \emph{why}.
 
 \begin{itemize}
   \item Filter and decoder chosen automatically (machine learning on labelled frames).
-  \item Processing several frequencies in parallel.
   \item Sub-pixel surface detection, calibrated scale and per-column $y_\text{ref}$.
   \item Duffing model fit to the response curves.
   \item Example video and continuous integration.
@@ -1456,7 +1573,8 @@ The surface is lost or jumps & another filter (\code{--filter \ldots\ --show-fra
 \code{position held \ldots\ >5\%} & both dots lost often: dot ROI, lighting, recalibrate \\
 \code{calibration made with decoder = \ldots} & recalibrate with the current decoder/filter \\
 The interface does not start & delete \code{.venv} and run the launcher again (needs internet) \\
-Slow processing & test with \code{--max-frames 300} and one \code{--freq}; switch the animation off \\
+Slow processing & test with \code{--max-frames 300} and one \code{--freq}; switch the animation off; run \code{slosh bench} and use the recommended \code{--jobs} \\
+Computer slow or out of memory while processing & fewer parallel videos (\code{--jobs 1} or 2, \menu{Parallel}) \\
 \bottomrule
 \end{longtable}
 }

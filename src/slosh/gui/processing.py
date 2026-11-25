@@ -181,6 +181,21 @@ def config_candidates(folder: Path | None) -> list[Path]:
     return unique
 
 
+def jobs_tooltip() -> str:
+    from ..parallel import plan_jobs
+    from ..resources import detect
+    try:
+        res = detect()
+        auto = plan_jobs(64, "auto", res)
+        here = f"\n\nThis computer: {res.describe()}.\n\"auto\" = {auto.describe()}."
+    except Exception:  # noqa: BLE001
+        here = ""
+    return ("Videos processed at the same time, each in its own process (auto = from the cores and the\n"
+            "memory of this computer; 1 = one after the other). The results are the same.\n"
+            "Double-click a running video in the queue to show it in the animation.\n"
+            "`slosh bench <config>` measures the best number for this computer." + here)
+
+
 def _hms(s: float) -> str:
     s = max(0, int(round(s)))
     m, s = divmod(s, 60)
@@ -213,6 +228,7 @@ class ProcessingPage(QWidget):
         self._setting_slider = False
         self._filling = False
         self._job_info: dict = {}
+        self._pcts: dict = {}                  # queue index -> % of every running video
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 0)
@@ -327,6 +343,7 @@ class ProcessingPage(QWidget):
         hdr.resizeSection(2, 150)
         hdr.setMinimumSectionSize(30)
         self.tree.itemChanged.connect(self._item_changed)
+        self.tree.itemDoubleClicked.connect(self._tree_clicked)
 
         top = QWidget()
         t = QVBoxLayout(top)
@@ -602,7 +619,7 @@ class ProcessingPage(QWidget):
         bar.setObjectName("bottomBar")
         h = QHBoxLayout(bar)
         h.setContentsMargins(4, 6, 4, 6)
-        h.setSpacing(14)
+        h.setSpacing(10)
         self.show_x = QCheckBox("CM X motion")
         self.show_x.setToolTip("Live trace of the horizontal centre of mass (CM X panel)")
         self.show_y = QCheckBox("CM Y motion")
@@ -616,8 +633,8 @@ class ProcessingPage(QWidget):
         self.max_frames = QSpinBox()
         self.max_frames.setRange(0, 1_000_000)
         self.max_frames.setSingleStep(100)
-        self.max_frames.setSpecialValueText("whole window")
-        self.max_frames.setToolTip("Limit the frames per video for a quick test (0 = the whole time window\n"
+        self.max_frames.setSpecialValueText("all")
+        self.max_frames.setToolTip("Frames per video: a limit for a quick test (all = the whole time window\n"
                                    "of the configuration). Results of a limited run are saved as usual.")
         self.max_frames.valueChanged.connect(self._options_changed)
         self.record_box = QCheckBox("Replay")
@@ -625,6 +642,11 @@ class ProcessingPage(QWidget):
                                    "forward with the slider under it (~40 MB per 1800-frame video, ~3 ms per\n"
                                    "frame). The recordings are deleted when the program closes.")
         self.record_box.toggled.connect(self._options_changed)
+        self.jobs_spin = QSpinBox()
+        self.jobs_spin.setRange(0, 64)
+        self.jobs_spin.setSpecialValueText("auto")
+        self.jobs_spin.setToolTip(jobs_tooltip())
+        self.jobs_spin.valueChanged.connect(lambda v: _settings().setValue("processing/jobs", v))
 
         self.start_button = QPushButton("Start")
         self.start_button.setObjectName("primary")
@@ -676,9 +698,15 @@ class ProcessingPage(QWidget):
         h.addWidget(self.show_y)
         h.addWidget(self.show_anim)
         h.addWidget(sep)
-        h.addWidget(QLabel("Frames per video:"))
+        frames_label = QLabel("Frames:")
+        frames_label.setToolTip(self.max_frames.toolTip())
+        h.addWidget(frames_label)
         h.addWidget(self.max_frames)
         h.addWidget(self.record_box)
+        par_label = QLabel("Parallel:")
+        par_label.setToolTip(self.jobs_spin.toolTip())
+        h.addWidget(par_label)
+        h.addWidget(self.jobs_spin)
         h.addStretch(1)
         h.addWidget(self.results_button)
         h.addWidget(self.start_button)
@@ -696,6 +724,13 @@ class ProcessingPage(QWidget):
             c.blockSignals(True)
             c.setChecked(b(k, True))
             c.blockSignals(False)
+        try:
+            self.jobs_spin.blockSignals(True)
+            self.jobs_spin.setValue(int(s.value("processing/jobs", 0)))
+        except (TypeError, ValueError):
+            pass
+        finally:
+            self.jobs_spin.blockSignals(False)
         self._apply_view_options()
 
     def _options_changed(self, *_):
@@ -941,8 +976,11 @@ class ProcessingPage(QWidget):
             if j.state in ("waiting", "stopped"):
                 order += 1
                 text = f"{text}  #{order}" if j.state == "waiting" else text
-            elif j.state == "running" and running_pct is not None:
-                text = f"Running  {running_pct:.0f} %"
+            elif j.state == "running":
+                pct = self._pcts.get(it.data(0, Qt.UserRole), running_pct)
+                text = "Running" if pct is None else f"Running  {pct:.0f} %"
+                if self.worker is not None and self.worker.parallel and it.data(0, Qt.UserRole) == self._followed():
+                    text += "  ◉"                 # the one shown in the animation
             elif j.state == "idle" and self._has_results(j.freq):
                 text = "Not selected · has results"
             it.setText(2, text)
@@ -990,6 +1028,35 @@ class ProcessingPage(QWidget):
         p = self._job_info.get("progress")
         return 100 * p["done"] / max(1, p["total"]) if p else None
 
+    def _followed(self) -> int | None:
+        return self._job_info.get("index")
+
+    def follow(self, i: int):
+        """Shows running video ``i`` in the animation, the CM traces and Information."""
+        w = self.worker
+        if w is None or self.queue.jobs[i].state != "running":
+            return
+        w.follow(i)
+        if w.followed != i:
+            return
+        j = self.queue.jobs[i]
+        self._job_info = {"index": i, "job": j}
+        self.trace_x.clear()
+        self.trace_y.clear()
+        if self.show_anim.isChecked() and self._live:      # the last frame stays until the new video's arrives
+            self.frame_view.set_placeholder(f"Following {j.name}…", clear=False)
+        self.info["video"].setText(j.name)
+        self.info["video"].setToolTip(str(j.run.video))
+        self.info["frequency"].setText(f"Ω = {omega_nondim(j.freq):.3f}  ·  window {j.run.t_start:g}–{j.run.t_end:g} s")
+        rec = self._current_rec()
+        if rec in self._recs:
+            self.rec_box.setCurrentIndex(self._recs.index(rec))
+        self._refresh_tree()
+
+    def _tree_clicked(self, it, _col):
+        if self.worker is not None and self.worker.parallel:
+            self.follow(it.data(0, Qt.UserRole))
+
     # ================================================================ run
     def is_running(self) -> bool:
         return self.worker is not None and self.worker.isRunning()
@@ -1005,9 +1072,11 @@ class ProcessingPage(QWidget):
         self._live = True                         # a new run follows the processing
         self.live_button.setChecked(True)
         self._job_info = {}
+        self._pcts = {}
         w = ProcessingWorker(self.cfg, self.queue, max_frames=self.max_frames.value() or None,
-                             animation=self.show_anim.isChecked(),
-                             cache=self.cache if self.record_box.isChecked() else None, parent=self)
+                             animation=self.show_anim.isChecked(), cache=self.cache,
+                             keep_recordings=self.record_box.isChecked(),
+                             jobs=self.jobs_spin.value() or self.cfg.jobs, parent=self)   # auto: the .toml may set it
         w.recording.connect(self._replay_add)
         w.log.connect(self.log)
         w.job_started.connect(self._job_started)
@@ -1054,9 +1123,10 @@ class ProcessingPage(QWidget):
         n = self.queue.remaining()
         self.start_button.setText(f"Start ({n})" if n and not running else "Start")
         self.pause_button.setEnabled(running)
-        self.step_button.setEnabled(running and self.pause_button.isChecked())
+        self.step_button.setEnabled(running and self.pause_button.isChecked()
+                                    and not (self.worker is not None and self.worker.parallel))
         self.stop_button.setEnabled(running and not (self.worker and self.worker.stop_requested))
-        for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames):
+        for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames, self.jobs_spin):
             w.setEnabled(not running)
         if getattr(self, "output_button", None) is not None:
             self.output_button.setEnabled(not running)
@@ -1074,6 +1144,11 @@ class ProcessingPage(QWidget):
                 self.queue.finish(i, "stopped")
 
     def _job_started(self, i: int):
+        self._pcts[i] = 0.0
+        if self.worker is not None and self.worker.parallel and self._followed() is not None:
+            self._refresh_tree()                  # another video runs next to the one shown
+            self._update_queue_info(0.0)
+            return
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
         if self._live:
@@ -1098,6 +1173,11 @@ class ProcessingPage(QWidget):
         self.message.emit(f"Processing {j.name}")
 
     def _progress(self, p: dict):
+        i = p.get("index")
+        self._pcts[i] = 100 * p["done"] / max(1, p["total"])
+        if i is not None and i != self._followed():
+            self._refresh_tree()                  # only its % in the queue
+            return
         self._job_info["progress"] = p
         self.trace_x.extend(p["t"], p["cm_x"])
         self.trace_y.extend(p["t"], p["cm_y"])
@@ -1121,6 +1201,14 @@ class ProcessingPage(QWidget):
 
     def _update_queue_info(self, frac: float):
         q = self.queue
+        if self.worker is not None and self.worker.parallel:
+            running, after = q.count("running"), q.remaining()
+            done = q.finished_this_session
+            total = done + running + after
+            share = sum(self._pcts.get(i, 0.0) for i, j in enumerate(q.jobs) if j.state == "running") / 100
+            self.info["queue"].setText(f"{running} running at once  ·  {done} done  ·  {after} waiting")
+            self.queue_bar.setValue(int(1000 * (done + share) / max(1, total)))
+            return
         before = q.finished_this_session
         after = q.remaining()
         total = before + 1 + after
@@ -1128,6 +1216,10 @@ class ProcessingPage(QWidget):
         self.queue_bar.setValue(int(1000 * (before + frac) / max(1, total)))
 
     def _frame(self, f: dict):
+        if f.get("index", self._followed()) != self._followed():
+            if self.worker is not None:
+                self.worker.sink.busy = False
+            return
         if self.show_anim.isChecked() and self._live:
             self.frame_view.set_frame(f)
             self.caption.setText(f["caption"])
@@ -1139,8 +1231,8 @@ class ProcessingPage(QWidget):
 
     # ================================================================ replay
     def _current_rec(self):
-        """Recording of the video being processed (None when idle)."""
-        return self.worker.sink.recorder if self.worker is not None else None
+        """Recording of the video being processed / followed (None when idle)."""
+        return self.worker.current_recording() if self.worker is not None else None
 
     def _replay_rec(self):
         i = self.rec_box.currentIndex()
@@ -1149,8 +1241,9 @@ class ProcessingPage(QWidget):
     def _replay_add(self, rec):
         self._recs.append(rec)
         self.rec_box.addItem(rec.label)
-        if self._live:
-            self.rec_box.setCurrentIndex(len(self._recs) - 1)
+        if self._live:                           # the video shown (several may run at once)
+            cur = self._current_rec()
+            self.rec_box.setCurrentIndex(self._recs.index(cur) if cur in self._recs else len(self._recs) - 1)
         self._replay_refresh()
 
     def _set_slider(self, value: int, maximum: int | None = None):
@@ -1346,7 +1439,12 @@ class ProcessingPage(QWidget):
                 self.results_saved.emit(self.cfg.output_data, self.cfg.name, j.freq)
         elif state == "failed":
             self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
-        self._job_info = {}
+        self._pcts.pop(i, None)
+        if self._followed() == i:
+            self._job_info = {}
+            w = self.worker
+            if w is not None and w.parallel and w.followed is not None and w.followed != i:
+                self.follow(w.followed)            # show another running video
         self._refresh_tree()
 
     def _worker_finished(self):
