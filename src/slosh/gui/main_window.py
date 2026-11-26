@@ -9,7 +9,6 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -307,19 +306,16 @@ class MainWindow(QMainWindow):
                                          "configuration.", 8000)
             return
         matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
-        if len(matches) > 1:
-            labels = [f"{c.name}    —    {c.parent}" for c in matches]
-            cur = next((i for i, c in enumerate(matches) if p.cfg_path and Path(p.cfg_path) == c), 0)
-            label, ok = QInputDialog.getItem(self, "Process these videos",
-                                             f"Several configurations use the videos of {folder.name}:",
-                                             labels, cur, False)
-            if not ok:
-                return
-            matches = [matches[labels.index(label)]]
         if matches:
-            p.load_config(matches[0])
+            from .process_dialog import ProcessDialog
+            dlg = ProcessDialog(folder, matches, p.cfg_path, self)   # also shows where the results go
+            if not self._exec_process_dialog(dlg) or dlg.selected() is None:   # exec(): 1 = accepted
+                return
+            chosen = dlg.selected()
+            p.load_config(chosen)                      # with the results folder chosen in the dialog
             self.show_step("Processing")
-            self.statusBar().showMessage(f"Processing: {matches[0].name} (videos of {folder.name})", 8000)
+            self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name}) — results in "
+                                         f"{p.cfg.output_data if p.cfg else '?'}", 10000)
             return
         pattern = video_pattern(summarize(folder, list_folder(folder)).videos_freq)
         if pattern is None:
@@ -335,6 +331,10 @@ class MainWindow(QMainWindow):
             return
         self.show_step("Configuration")
         self.configuration.new(pattern, name=folder.name)
+
+    @staticmethod
+    def _exec_process_dialog(dlg) -> int:
+        return dlg.exec()                             # replaced in the tests
 
     def _show_in_results(self, path):
         self.results.add_path(path)
