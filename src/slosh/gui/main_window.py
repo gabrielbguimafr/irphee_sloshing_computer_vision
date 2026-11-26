@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from .calibration_page import CalibrationPage
 from .configuration import ConfigurationPage
+from .damping_page import DampingPage
 from .home import HomePage
 from .processing import ProcessingPage
 from .results import ResultsPage
@@ -35,6 +36,8 @@ STEPS = [
     ("Calibration", "Walls, dots, scale and still-water surface of the setup", "calibration"),
     ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
     ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
+    ("Damping", "Damping of the first mode: free decay (motor stopped) and effective damping per frequency",
+     "damping"),
 ]
 
 
@@ -72,10 +75,15 @@ class MainWindow(QMainWindow):
         self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
         self.home.show_in_results.connect(self._show_in_results)
 
+        self.damping = DampingPage()
+        self.damping.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.damping.config_source = lambda: self.processing.cfg_path     # follows the config of Processing
+        self.processing.results_saved.connect(self.damping.mark_stale)
+
         self.pages = QStackedWidget()
         self._page_of_row: dict[int, QWidget] = {}
         pages = {"home": self.home, "configuration": self.configuration, "calibration": self.calibration,
-                 "processing": self.processing, "results": self.results}
+                 "processing": self.processing, "results": self.results, "damping": self.damping}
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
@@ -297,6 +305,7 @@ class MainWindow(QMainWindow):
         if not self.configuration._confirm_discard() or not self.calibration.confirm_close():
             ev.ignore()
             return
+        self.damping.stop_and_wait()                  # a decay video being processed
         self.processing.save_layout()
         self.processing.shutdown()                    # deletes the temporary replay cache
         super().closeEvent(ev)

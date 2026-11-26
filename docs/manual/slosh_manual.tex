@@ -946,6 +946,55 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
 \caption{Time series view: horizontal CM at $\Omega=0.900$, frequencies chosen on the left.}
 \end{figure}
 
+\subsection{Damping}\label{sec:gui-damping}
+
+The page measures the damping of the first mode in two independent ways
+(\code{slosh.damping}).
+
+\paragraph{Free decay} (Bäuerlein \& Avila 2021, \S3.3). After the motor stops,
+\begin{equation}
+  X(t) = C\,e^{-\delta_1 t}\cos(\omega_1 t + \varphi_0),
+\end{equation}
+so the peaks and troughs $A_i$ of the centre of mass satisfy
+$\ln|A_i| = \ln C - \delta_1 t_i$. The stop is found in the tank motion (its
+moving peak-to-peak falls below 10\,\% of the maximum for good) or given by
+hand; a transient (default 2~s, breaking waves) and the peaks below a noise
+floor (default 0.3~mm) are left out; peaks and troughs are also fitted on their
+own. $\gamma_1 = \delta_1/\omega_1$; the spectrum of the decay peaks at
+$\omega_1$. Decay videos (\code{...d}) are processed over their whole length
+(\menu{Process}); the series are saved as \code{cm\_x\_1000d.dat} etc. and no
+response curve is changed.
+
+\paragraph{Effective damping of the forced runs.} In the steady state the power
+given by the tank equals the power dissipated. For the oscillator
+$\ddot x_1 + 2\delta_1\dot x_1 + \omega_1^2 x_1 = \Omega^2 x_a\cos\Omega t$ with
+$X = c_1 x_1$, $c_1 = 8\tanh(\pi h/w)/(\pi^3 h/w)$, this gives, independently of
+the stiffness,
+\begin{equation}
+  \gamma_\text{eff}(\Omega) = \frac{c_1\,\Omega}{2}\,\frac{A}{\hat X}\,\sin\varphi ,
+\end{equation}
+with $A = x_a/w$ (fitted on the tank series), $\hat X$ the CM amplitude and
+$\varphi = -\Delta\varphi$ the lag. At resonance it reduces to
+$\hat X = c_1 A/(2\gamma)$. The linear relation
+$\tan\varphi = 2\gamma\Omega/(1-\Omega^2)$ is not used: with a softening mode the
+resonance lies below $\Omega = 1$ and it gives negative values next to it.
+
+\paragraph{Keulegan.} Laminar boundary layers on the wetted walls and bottom
+(tank breadth $l$ perpendicular to the motion, \code{[tank] breadth\_mm}),
+$k = \pi/w$:
+\begin{equation}
+  \zeta_1 = 2k\sqrt{\frac{\nu}{2\omega_1}}\;
+  \frac{lw/2 + l\,(\sinh 2kh/2k - h) + w\sinh 2kh/2k}{l\,w\sinh 2kh},
+\end{equation}
+which gives the paper's $5.57\times10^{-3}$ for $w = 0.5$, $h = 0.4$, $l = 0.05$~m.
+
+Tabs: $\delta_1$ vs $\Omega$ (figure 7a of the paper), the decay with its
+envelope (figure 6b), the log-linear fit, the spectrum (figure 7b) and
+$\gamma_\text{eff}$ against $\hat X$. \menu{Compare with...} overlays another
+folder (e.g. MATLAB \code{dados\_brutos}); \menu{Save tables} writes
+\code{damping\_decay.dat} and \code{damping\_effective.dat}. Command line:
+\code{slosh damping <config> [--process-decay 1000d] [--save]}.
+
 \subsection{Settings remembered by the interface}
 
 Stored with \code{QSettings} (organisation \code{slosh}, application

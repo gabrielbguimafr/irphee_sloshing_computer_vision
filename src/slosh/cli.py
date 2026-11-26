@@ -138,6 +138,16 @@ def main(argv=None) -> int:
                                          "calibration in <depth>/dados_brutos); default: the folder of the .txt")
     im.add_argument("--force", action="store_true", help="overwrite an existing .toml")
 
+    dm = sub.add_parser("damping", help="damping of the first mode: free decay (motor stopped) and the "
+                                         "effective damping of every forced run")
+    dm.add_argument("config")
+    dm.add_argument("--folder", help="result folder to read (default: [paths] output_data of the config)")
+    dm.add_argument("--process-decay", metavar="CODE", help="first process the free-decay video CODE (e.g. 1000d) "
+                                                            "over its whole length")
+    dm.add_argument("--breadth", type=float, help="tank breadth perpendicular to the motion (mm), for Keulegan's "
+                                                  "estimate (default: [tank] breadth_mm)")
+    dm.add_argument("--save", action="store_true", help="write damping_decay.dat and damping_effective.dat")
+
     dr = sub.add_parser("doctor", help="check the installation, the folders and the configurations "
                                        "(is everything there to process?)")
     dr.add_argument("configs", nargs="*", help="configurations to check (default: every .toml of the library)")
@@ -157,6 +167,8 @@ def main(argv=None) -> int:
         return _cmd_bench(a)
     if a.cmd == "import-matlab":
         return _cmd_import(a)
+    if a.cmd == "damping":
+        return _cmd_damping(a)
     if a.cmd == "doctor":
         from . import doctor
         gui = True
@@ -229,6 +241,48 @@ def main(argv=None) -> int:
             if viewer is not None:
                 viewer.close()
         print(f"\n=== Processing complete. Data in: {cfg.output_data}")
+    return 0
+
+
+def _cmd_damping(a) -> int:
+    """``slosh damping``: free decay + effective damping per frequency (slosh.damping)."""
+    from . import damping as D
+    from .physics import natural_frequency
+    cfg = _load(a.config)
+    if a.process_decay:
+        cal = load_for_config(cfg)
+        video = cfg.video_for(a.process_decay)
+        print(f"Processing the decay video {video.name} (whole length)…")
+        D.process_decay_video(cfg, cal, video, a.process_decay, log=print)
+    folder = Path(a.folder) if a.folder else cfg.output_data
+    w, h = cfg.tank_width_mm, cfg.water_depth_mm
+    f1, omega1 = natural_frequency(w, h)
+    print(f"Tank {w:g} mm, depth {h:g} mm: f1 = {f1:.4f} Hz, omega1 = {omega1:.4f} rad/s, "
+          f"c1 = {D.participating_mass(w, h):.4f}  —  {folder}")
+    decays = []
+    for code in D.decay_codes(folder):
+        t, x, tank = D.load_series(folder, code)
+        d = D.fit_decay(code, t, x, tank, omega1=omega1, omega_drive=D.omega_of_code(code))
+        decays.append(d)
+        print(f"  decay {code}: " + (f"delta1 = {d.delta:.4f} ± {d.err_delta:.4f} 1/s, gamma1 = {d.gamma:.5f}, "
+                                     f"R² = {d.r2:.4f}, stop at {d.t_off:.1f} s, spectrum peak {d.f_peak:.4f} Hz"
+                                     if d.ok else d.note))
+    if not decays:
+        print("  no free decay in this folder (process one with --process-decay <code>d)")
+    pts = D.effective_damping(folder, w, h)
+    if pts:
+        print("  effective damping of the forced runs (energy balance):")
+        print("     Omega   gamma_eff        delta_eff (1/s)   X_hat (%)  dphi (deg)")
+        for p in pts:
+            print(f"    {p.omega:6.3f}  {p.gamma:.5f}±{p.err_gamma:.5f}  {p.delta:.4f}±{p.err_delta:.4f}"
+                  f"   {p.x_hat_pct:7.3f}  {p.phase_deg:8.1f}")
+    breadth = a.breadth or cfg.tank_breadth_mm
+    if breadth:
+        z, dl = D.keulegan(w, h, breadth)
+        print(f"  Keulegan (laminar, breadth {breadth:g} mm): delta1 = {dl:.4f} 1/s, gamma1 = {z:.5f}")
+    if a.save:
+        for p in D.save_tables(folder, decays, pts):
+            print(f"  saved {p}")
     return 0
 
 

@@ -282,6 +282,40 @@ Closing the window while processing asks for confirmation first.
 The default theme is dark; **View → Theme** switches to light or to following
 the system theme (the choice is remembered).
 
+### Damping page
+
+Damping of the first sloshing mode, by two independent measures (Bäuerlein &
+Avila 2021, §3.3, figures 6–7):
+
+- **Free decay.** After the motor stops the CM decays as
+  C·exp(−δ₁t)·cos(ω₁t). The page finds the stop in the tank motion (or takes
+  the time you give), leaves out a short transient (breaking waves) and the
+  peaks below a noise floor, and fits ln|peak| against t: δ₁, γ₁ = δ₁/ω₁, R²,
+  peaks and troughs separately, and the spectrum of the decay (peak at ω₁).
+  The decay videos (`…d`, e.g. `064_4000_1000d.mp4`) are processed over their
+  whole length with **Process** (the series go to the data folder as
+  `cm_x_1000d.dat`…; no response curve is touched).
+- **Effective damping of each forced run**, from the energy balance (power in
+  = power dissipated): γ_eff = c₁·Ω·(A/X̂)·sin φ / 2, with A the tank
+  amplitude, X̂ the CM amplitude, φ the phase lag and c₁ the participating
+  mass of the first mode. It does not depend on the stiffness (linear or
+  Duffing), so it stays valid next to a shifted resonance, and shows how the
+  damping grows with the sloshing amplitude.
+- **Keulegan's** laminar boundary-layer estimate (the lower bound) when the
+  tank breadth perpendicular to the motion is given (`[tank] breadth_mm`, or
+  the field of the page).
+
+Tabs: *δ₁ vs Ω* (paper figure 7a: decays, their mean as a red line, the
+effective damping with error bars, Keulegan), *Decay* (figure 6b: X/w against
+t/T with the envelope), *Log fit*, *Spectrum* (figure 7b) and *γ vs amplitude*.
+*Compare with…* overlays another folder, e.g. the MATLAB `dados_brutos`.
+*Save tables* writes `damping_decay.dat` and `damping_effective.dat`. Same on
+the command line: `slosh damping <config> [--process-decay 1000d] [--save]`.
+
+On 064_4000 the decay gives δ₁ = 0.064 1/s (γ₁ = 8.2 × 10⁻³; paper:
+0.065 1/s, 8.4 × 10⁻³); the forced runs give γ_eff ≈ 7.5 × 10⁻³ at small
+amplitude, rising to 1.2 × 10⁻² at the response maximum.
+
 **If something goes wrong:**
 
 | Situation | Solution |
@@ -390,6 +424,7 @@ slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (d
 slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
 slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
+slosh damping configs/my_test.toml --process-decay 1000d --save   # damping: decay + per frequency
 slosh doctor                                      # is everything there? (installation, folders, every config)
 slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
 ```
