@@ -995,6 +995,37 @@ folder (e.g. MATLAB \code{dados\_brutos}); \menu{Save tables} writes
 \code{damping\_decay.dat} and \code{damping\_effective.dat}. Command line:
 \code{slosh damping <config> [--process-decay 1000d] [--save]}.
 
+\subsection{Duffing}\label{sec:gui-duffing}
+
+The Duffing oscillator (Bäuerlein \& Avila 2021, eq.~4.9; \code{slosh.duffing})
+\begin{equation}
+  X'' + 2\gamma_1 X' + X + \varepsilon X^3 = c_1 A\,\Omega^2\cos\Omega t
+\end{equation}
+is fitted to the response curve $\hat X(\Omega)$ of the centre of mass. With
+$X \approx \hat X\cos(\Omega t-\varphi)$, harmonic balance gives a cubic in
+$u = \hat X^2$,
+\begin{equation}
+  \tfrac{9}{16}\varepsilon^2u^3 + \tfrac32\varepsilon(1-\Omega^2)u^2
+  + \big[(1-\Omega^2)^2 + (2\gamma_1\Omega)^2\big]u - (c_1A\Omega^2)^2 = 0,
+\end{equation}
+whose positive roots are the lower, upper and (inside the hysteresis) unstable
+branches; $\tan\varphi = 2\gamma_1\Omega/(1-\Omega^2+\frac34\varepsilon\hat X^2)$
+and the backbone is $\Omega^2 = 1+\frac34\varepsilon\hat X^2$ ($\varepsilon<0$:
+softening, $\varepsilon>0$: hardening).
+
+$\varepsilon$ and $\gamma_1$ are fitted together (the height of the peak,
+$\hat X\approx c_1A/2\gamma_1$, is set by the damping alone) by least squares on
+the implicit residual $r_k = (a_3u_k^3 + a_2u_k^2 + a_1u_k)/(c_1A\Omega_k^2)^2 - 1$,
+from a grid of starting points, within $-500\le\varepsilon\le200$ and
+$10^{-4}\le\gamma_1\le0.5$. The 95\,\% interval of $\varepsilon$ comes from the
+Jacobian at the optimum. The fit is \emph{refused, with the reason shown},
+when there are too few points, the optimiser did not converge, a parameter
+sits on its limit, the mean error of $\hat X$ exceeds 15\,\%, or the interval
+of $\varepsilon$ includes 0 and is wider than $|\varepsilon|$. These are the
+criteria of \code{FIT\_EPS\_ALTURAS.m}, whose numbers are reproduced.
+$A$ is \code{[tank] forcing\_pct}, else the median amplitude measured on the
+tank. Command line: \code{slosh duffing <config> [--forcing A] [--gamma g] [--save]}.
+
 \subsection{Settings remembered by the interface}
 
 Stored with \code{QSettings} (organisation \code{slosh}, application
