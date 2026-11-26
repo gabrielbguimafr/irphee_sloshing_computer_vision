@@ -37,7 +37,9 @@ def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm
     ``profile`` is the surface row per column (0-based, NaN outside the
     walls); ``rest_depth_px`` is the still-water depth in pixels; ``y_ref``
     is the still-water row, one number (V12) or one per column (tilted mode:
-    each column is then measured from its own still-water row).
+    each column is then measured from its own still-water row). ``mid_col``
+    is the tank centre (ROI column, may be fractional): origin of the
+    horizontal CM and limit between the left and right wall amplitudes.
     """
     m = FrameMetrics()
     w = profile.size
@@ -62,9 +64,10 @@ def frame_metrics(profile, y_ref, mid_col, col_l, col_r, rest_depth_px, px_to_mm
             m.cm_y_mm = float(((ref + rest_depth_px / 2) - ycm) * px_to_mm)
             m.y_cm_row = float(ycm)
 
-    if 0 < mid_col < w - 1:
-        left = delta_h[: mid_col + 1]
-        right = delta_h[mid_col + 1 :]
+    split = int(np.floor(mid_col))
+    if 0 < split < w - 1:
+        left = delta_h[: split + 1]
+        right = delta_h[split + 1 :]
         i = nan_argmax_abs(left)
         if i is not None:
             m.amp_left_mm = float(left[i] * px_to_mm)

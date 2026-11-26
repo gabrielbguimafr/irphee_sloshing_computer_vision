@@ -42,6 +42,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("calibration", "px_to_mm", CalibrationParams.px_to_mm),
     ("calibration", "dots_distance_mm", None),
     ("calibration", "scale_from", "auto"),
+    ("calibration", "tank_center", "dots"),
     ("tank", "width_mm", 500),
     ("tank", "water_depth_mm", 400),
     ("roi", "y_min", 1), ("roi", "y_max", 100), ("roi", "x_min", 1), ("roi", "x_max", 100),
@@ -91,6 +92,7 @@ rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_fr
 rest_frames = 180
 px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
 scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
+tank_center = "dots"   # origin of the horizontal CM: mid-point of the "dots" (V12) | of the "walls"
 
 [tank]
 width_mm = 500

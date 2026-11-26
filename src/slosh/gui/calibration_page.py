@@ -319,7 +319,7 @@ class CalibrationPage(QWidget):
         sv.setContentsMargins(0, 0, 8, 0)
         sv.setSpacing(10)
         for g in (self._build_frame_group(), self._build_points_group(), self._build_scale_group(),
-                  self._build_water_group(), self._build_run_group()):
+                  self._build_water_group(), self._build_centre_group(), self._build_run_group()):
             sv.addWidget(g)
         sv.addStretch(1)
         guard_wheel(side)
@@ -497,8 +497,38 @@ class CalibrationPage(QWidget):
         f.addRow("Rest frames", self.rest_frames)
         return g
 
+    def _build_centre_group(self):
+        g = QGroupBox("5. Tank centre (origin of the horizontal CM)")
+        v = QVBoxLayout(g)
+        self.centre_group = QButtonGroup(self)
+        self.centre_dots = QRadioButton("Between the dots (V12)")
+        self.centre_walls = QRadioButton("Between the walls")
+        for i, b in enumerate((self.centre_dots, self.centre_walls)):
+            self.centre_group.addButton(b, i)
+            b.toggled.connect(self._update_centre)
+        self.centre_dots.setChecked(True)
+        self.centre_dots.setToolTip("Mid-point of the two dots tracked on the tank (right when the dots are "
+                                    "symmetric about the tank centre)")
+        self.centre_walls.setToolTip("Mid-point of the two inner walls: the dot mid-point plus the constant "
+                                     "shift (offset left + offset right) / 2")
+        v.addWidget(with_info(self.centre_dots, "tank_center", "Tank centre", current=lambda: self.centre_mode()))
+        v.addWidget(self.centre_walls)
+        self.centre_label = QLabel()
+        self.centre_label.setWordWrap(True)
+        self.centre_label.setTextFormat(Qt.RichText)
+        v.addWidget(self.centre_label)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        self.centre_save = QPushButton("Save the choice to the .toml")
+        self.centre_save.setToolTip("Writes [calibration] tank_center now. No new calibration is needed: the "
+                                    "tracking and the walls stay the same, only the origin of the CM moves.")
+        self.centre_save.clicked.connect(self.save_centre_choice)
+        h.addWidget(self.centre_save)
+        v.addLayout(h)
+        return g
+
     def _build_run_group(self):
-        g = QGroupBox("5. Run and check")
+        g = QGroupBox("6. Run and check")
         v = QVBoxLayout(g)
         h = QHBoxLayout()
         self.run_button = QPushButton("Run calibration")
@@ -655,6 +685,7 @@ class CalibrationPage(QWidget):
             cp.scale_from, self.scale_walls)                  # auto: walls is offered (the user sees the values)
         mode.setChecked(True)
         self.width_label.setText(f"Tank width {cfg.tank_width_mm:g} mm ([tank] width_mm) ÷ distance between the inner walls")
+        (self.centre_walls if cp.tank_center == "walls" else self.centre_dots).setChecked(True)
 
         # points of the calibration in use (to redo or check it)
         for k in self.points:
@@ -679,6 +710,7 @@ class CalibrationPage(QWidget):
         self._refresh_points()
         self._draw_rois()
         self._update_state()
+        self._update_centre()
         self._schedule_frame()
         self._next_tool()
 
@@ -725,11 +757,15 @@ class CalibrationPage(QWidget):
     def _set_enabled(self, on: bool):
         for w in (self.video_box, self.frame_spin, self.run_button, self.decay_box, self.rest_frames,
                   *self.tool_buttons.values(), self.scale_walls, self.scale_dots, self.scale_fixed,
-                  self.dots_mm, self.fixed_mm, self.water_detect, self.water_manual):
+                  self.dots_mm, self.fixed_mm, self.water_detect, self.water_manual,
+                  self.centre_dots, self.centre_walls):
             w.setEnabled(on)
         if on:
             self._water_mode_changed()
             self._update_scale()
+            self._update_centre()
+        else:
+            self.centre_save.setEnabled(False)
 
     # ================================================================ frame
     def _schedule_frame(self, *_):
@@ -865,14 +901,13 @@ class CalibrationPage(QWidget):
                 items += [line, _marker(x, y, WALL_C, "wall"), _label(name, x + 4, y + 8, WALL_C)]
             else:
                 items += [_marker(x, y, DOT_C, "dot"), _label(name, x + 6, y + 8, DOT_C)]
-        dl, dr = self.points["left_dot"], self.points["right_dot"]
-        if dl and dr:
-            mid = (dl[0] + dr[0]) / 2
-            line = QGraphicsLineItem(mid + 0.5, cfg.roi.y0, mid + 0.5, cfg.roi.y0 + cfg.roi.h)
-            line.setPen(_pen(CENTRE_C, 1.2, Qt.DashLine))
-            items.append(line)
+        for x, name, style in self._centres():
+            line = QGraphicsLineItem(x + 0.5, cfg.roi.y0, x + 0.5, cfg.roi.y0 + cfg.roi.h)
+            line.setPen(_pen(CENTRE_C, 1.2, style))
+            items += [line, _label(name, x + 4, cfg.roi.y0 + 6, CENTRE_C)]
         self.canvas.set_group("points", items)
         self._update_scale()
+        self._update_centre()
 
     def _hovered(self, x, y):
         if self.cfg is None or self.frame_rgb is None:
@@ -896,6 +931,76 @@ class CalibrationPage(QWidget):
         self._invalidate_result()
         if self.cfg is not None:
             self._refresh_points()
+
+    # ================================================================ tank centre
+    def centre_mode(self) -> str:
+        return "walls" if self.centre_walls.isChecked() else "dots"
+
+    def _centres(self) -> list[tuple[float, str, object]]:
+        """Mid-points of the dots and of the walls marked on the frame: (x, label, line style);
+        the one used is drawn solid."""
+        out = []
+        dl, dr = self.points["left_dot"], self.points["right_dot"]
+        lw, rw = self.points["left_wall"], self.points["right_wall"]
+        walls = self.centre_mode() == "walls"
+        if dl and dr:
+            out.append(((dl[0] + dr[0]) / 2, "centre (dots)", Qt.DashLine if walls else Qt.SolidLine))
+        if lw and rw:
+            out.append(((lw[0] + rw[0]) / 2, "centre (walls)", Qt.SolidLine if walls else Qt.DashLine))
+        return out
+
+    def centre_shift_px(self) -> tuple[float | None, str]:
+        """Walls mid-point − dots mid-point (px) and where it comes from: the
+        points marked on the frame, else the calibration in use."""
+        dl, dr = self.points["left_dot"], self.points["right_dot"]
+        lw, rw = self.points["left_wall"], self.points["right_wall"]
+        if dl and dr and lw and rw:
+            return (lw[0] + rw[0]) / 2 - (dl[0] + dr[0]) / 2, "points on the frame"
+        if self.current is not None:
+            return self.current.center_shift("walls"), "calibration in use"
+        return None, ""
+
+    def _update_centre(self, *_):
+        if not hasattr(self, "centre_label"):           # still building the page
+            return
+        if self.cfg is None:
+            self.centre_label.setText("")
+            self.centre_save.setEnabled(False)
+            return
+        d, src = self.centre_shift_px()
+        if d is None:
+            text = "Mark the walls and the dots to compare the two centres."
+        else:
+            px = self.current.px_to_mm if self.current is not None else self.cfg.calib.px_to_mm
+            text = (f"Walls mid-point − dots mid-point: <b>{d:+.1f} px</b> ({d * px:+.2f} mm), {src}. "
+                    + ("The dots are symmetric about the walls: both choices give the same CM."
+                       if abs(d) < 0.75 else
+                       "Only the raw CM, the CM marker and the left/right amplitudes change; X̂, Ŷ and the "
+                       "phase do not (the mean of the CM is removed)."))
+        saved = self.cfg.calib.tank_center
+        if self.centre_mode() != saved:
+            text += f"<br><span style='color:#d0802a'>The .toml has <b>{saved}</b>: save the choice.</span>"
+        self.centre_label.setText(text)
+        self.centre_save.setEnabled(self.cfg_path is not None and self.centre_mode() != saved)
+        if getattr(self, "result", None) is not None:
+            self._show_result()                         # the centre drawn with the result
+
+    def save_centre_choice(self):
+        """Writes [calibration] tank_center to the .toml (comments kept)."""
+        if self.cfg is None or self.cfg_path is None:
+            return
+        from .config_doc import ConfigDoc
+        try:
+            doc = ConfigDoc.load(self.cfg_path)
+            doc.update({"calibration": {"tank_center": self.centre_mode()}})
+            doc.save()
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            QMessageBox.warning(self, "Tank centre", f"Could not write {self.cfg_path.name}:\n{e}")
+            return
+        self.cfg.calib.tank_center = self.centre_mode()
+        self.message.emit(f"Tank centre: {self.centre_mode()} — written to {self.cfg_path.name}. "
+                          "Process the videos again to use it.")
+        self._update_centre()
 
     # ================================================================ scale
     def scale_mode(self) -> str:
@@ -951,6 +1056,7 @@ class CalibrationPage(QWidget):
         cfg = copy.deepcopy(self.cfg)
         cp = cfg.calib
         cp.scale_from = self.scale_mode()
+        cp.tank_center = self.centre_mode()
         cp.dots_distance_mm = self.dots_mm.value() if self.scale_dots.isChecked() else cfg.calib.dots_distance_mm
         from .configuration import keep_precise
         cp.px_to_mm = keep_precise(self.fixed_mm.value(), self.cfg.calib.px_to_mm, self.fixed_mm.decimals())
@@ -1052,6 +1158,8 @@ class CalibrationPage(QWidget):
                 + row("left wall offset (px)", walls.offset_l, cur.offset_l if cur else None, "{:+d}")
                 + row("right wall offset (px)", walls.offset_r, cur.offset_r if cur else None, "{:+d}")
                 + row(f"scale ({rest.scale_from}, mm/px)", rest.px_to_mm, cur.px_to_mm if cur else None, "{:.6f}")
+                + row("walls − dots centre (px)", (walls.offset_l + walls.offset_r) / 2,
+                      cur.center_shift("walls") if cur else None, "{:+.1f}")
                 + "</table>")
         extra = [f"Both dots found in <b>{rest.n_both_dots}/{n}</b> rest frames ({rest.dot_method})."]
         if rest.y_ref_source == "manual":
@@ -1095,7 +1203,8 @@ class CalibrationPage(QWidget):
             tl = QGraphicsLineItem(x0 + 0.5, y0 + 0.5, x1 + 0.5, y1 + 0.5)
             tl.setPen(_pen(QColor(255, 220, 0), 1.4, Qt.DotLine))
             items += [tl, _label("tilted still water", x0 + 6, y0 + 6, QColor(255, 220, 0))]
-        cx = rest.center_x + 0.5
+        shift = (walls.offset_l + walls.offset_r) / 2 if self.centre_mode() == "walls" else 0.0
+        cx = rest.center_x + shift + 0.5                # tank centre at rest, as used for the CM
         cl = QGraphicsLineItem(cx, roi.y0, cx, roi.y0 + roi.h)
         cl.setPen(_pen(CENTRE_C, 1.4))
         items.append(cl)
@@ -1153,6 +1262,7 @@ class CalibrationPage(QWidget):
             "rest_frames": rc.rest_frames,
             "px_to_mm": rc.px_to_mm,
             "scale_from": rc.scale_from,
+            "tank_center": self.centre_mode(),
         }}
         if rc.scale_from == "dots":
             vals["calibration"]["dots_distance_mm"] = rc.dots_distance_mm

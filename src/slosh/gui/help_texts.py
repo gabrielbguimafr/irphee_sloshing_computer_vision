@@ -194,6 +194,23 @@ HELP: dict[str, dict] = {
             "<p><b>figures</b>: the per-video and response .png figures (can be redrawn later with "
             "<code>slosh plot</code>).</p>"),
     },
+    "tank_center": {
+        "summary": "Origin of the horizontal CM: the mid-point of the two dots (V12) or of the two walls",
+        "body": lambda c=None: _choice_table(c, [
+            ("dots", "between the dots", "The mid-point of the two dots tracked on the tank, as in V12. Right "
+                                         "when the dots are symmetric about the tank centre."),
+            ("walls", "between the walls", "The mid-point of the two inner walls of the calibration. The walls "
+                                           "are fixed to the dots, so it is the dot mid-point plus a constant "
+                                           "shift (offset left + offset right) / 2. Use it when the dots are not "
+                                           "known to be symmetric."),
+        ]) + ("<p>The tank is always <b>tracked with the dots</b> and the walls are always placed from them: this "
+              "option only moves the origin of the horizontal CM (and the limit between the left and right wall "
+              "amplitudes). The tank motion is the same.</p>"
+              "<p>On 064_4000 the two mid-points are 4 px (1.7 mm) apart: with the dots, the CM of still water "
+              "is about +1 mm instead of 0. X̂, Ŷ and the phase do not change (the mean of the CM is removed "
+              "before), but the raw CM curves, the CM marker and the left/right amplitudes do.</p>"
+              "<p>No new calibration is needed to switch.</p>"),
+    },
     "scale_from": {
         "summary": "Where mm per pixel comes from: the tank width over the wall distance, the dots, or a fixed value",
         "body": lambda c=None: _choice_table(c, [

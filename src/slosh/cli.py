@@ -41,6 +41,8 @@ def _overrides(cfg, a) -> None:
         cfg.y_ref_mode = a.y_ref_mode
     if getattr(a, "temporal_check", None):
         cfg.temporal_check = a.temporal_check
+    if getattr(a, "tank_center", None):
+        cfg.calib.tank_center = a.tank_center
     if cfg.filter_mode.startswith("color_") and (cfg.liquid_rgb is None or cfg.air_rgb is None):
         raise SystemExit("filter_mode color_* needs [detection] liquid_rgb and air_rgb in the config. "
                          "`slosh calibrate <config> --filter V_drop` (or any other filter) prints the colours "
@@ -72,6 +74,9 @@ def main(argv=None) -> int:
     r.add_argument("--temporal-check", choices=("robust", "v12"),
                    help="override [detection] temporal_check: profile filter and 300-px jump test as in V12, or "
                         "the robust version (no extrapolation at the walls, no lock on a kept profile)")
+    r.add_argument("--tank-center", choices=("dots", "walls"),
+                   help="override [calibration] tank_center: origin of the horizontal CM at the mid-point of the "
+                        "dots (V12) or of the walls")
     r.add_argument("--show-frames", action="store_true",
                    help="open a window showing the detection frame by frame (like MATLAB's MOSTRAR_FRAMES)")
     r.add_argument("--display-step", type=int, default=None,
