@@ -136,7 +136,19 @@ def test_page_draws_every_tab(tmp_path, monkeypatch):
     assert p.decay_list.count() == 1 and "δ₁ = 0.06" in p.decay_list.item(0).text()
     assert "Free decay (1)" in p.summary.text() and "Keulegan" in p.summary.text()
     p.save_tables()
-    assert (folder / "damping_effective.dat").is_file()
+    assert (folder / "damping_decay.dat").is_file() and not (folder / "damping_effective.dat").exists()
+    # only the decay video is plotted against Ω: the forced runs of the folder have no decay
+    p.tabs.setCurrentIndex(0)
+    app.processEvents()
+    ax = p.figures["omega"].axes[0]
+    xs = sorted({round(float(v), 4) for ln in ax.lines for v in ln.get_xdata() if ln.get_linestyle() == "None"})
+    assert xs == [1.0], xs
+    (tmp_path / "forced_only").mkdir()
+    p.set_folder(_forced_folder(tmp_path / "forced_only"))      # forced runs only: no point, a message
+    p.tabs.setCurrentIndex(0)
+    app.processEvents()
+    assert p.decay_list.count() == 0 and "none in this folder" in p.summary.text()
+    assert not any(ln.get_linestyle() == "None" for ln in p.figures["omega"].axes[0].lines)
     p.set_folder(tmp_path / "empty")                             # nothing there: empty plots, no error
     for i in range(len(TABS)):
         p.tabs.setCurrentIndex(i)

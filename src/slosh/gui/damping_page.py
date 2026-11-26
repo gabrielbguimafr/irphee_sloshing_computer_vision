@@ -1,19 +1,19 @@
-"""Damping page: free decay (paper figures 6 and 7) and effective damping per frequency.
+"""Damping page: free decay of the decay videos (…d), paper figures 6 and 7.
 
-Left: the result folder (that of the configuration open in Processing, or
-any other), the decay videos found in it, processing of a decay video, the
-fit settings, the tank breadth for Keulegan's estimate. Right, in tabs:
+The damping is measured only on the free-decay videos (``…d``: the motor
+stops and the liquid oscillates freely); the forced runs have no decay and
+are not used. Left: the result folder (that of the configuration open in
+Processing, or any other), the decays found in it, processing of a decay
+video (another video can be chosen, after a warning), the fit settings, the
+tank breadth for Keulegan's estimate. Right, in tabs:
 
-* **δ₁ vs Ω** (paper figure 7a): δ₁ of each decay (marker at the Ω of the
-  forcing before the stop) with their mean as a red line, γ_eff of every
-  forced run (energy balance, with error bars), Keulegan's laminar estimate;
-  δ₁ [1/s] or γ₁ = δ₁/ω₁;
+* **δ₁ vs Ω** (paper figure 7a): δ₁ of each decay video (marker at the Ω of
+  the forcing before the stop) with their mean as a red line, Keulegan's
+  laminar estimate; δ₁ [1/s] or γ₁ = δ₁/ω₁;
 * **Decay** (figure 6b): CM/w (%) against t/T after the motor stop, with the
   fitted envelope ±C·exp(−δ₁t);
 * **Log fit**: ln|A| of the peaks and troughs, the points used and the line;
-* **Spectrum** (figure 7b): of the decay, with ω₁;
-* **γ vs amplitude**: γ_eff of the forced runs against X̂, and the decay γ —
-  the amplitude dependence of the damping.
+* **Spectrum** (figure 7b): of the decay, with ω₁.
 
 The computations are in :mod:`slosh.damping` (no Qt).
 """
@@ -55,8 +55,7 @@ from ..physics import natural_frequency
 from .results import FONT, LIGHT, _Toolbar
 from .validators import DecimalSpinBox
 
-TABS = [("omega", "δ₁ vs Ω"), ("decay", "Decay"), ("log", "Log fit"), ("spectrum", "Spectrum"),
-        ("amplitude", "γ vs amplitude")]
+TABS = [("omega", "δ₁ vs Ω"), ("decay", "Decay"), ("log", "Log fit"), ("spectrum", "Spectrum")]
 DECAY_C, EFF_C, MEAN_C, THEORY_C, COMP_C = "#1f6fd1", "#e07b1a", "#d62728", "#6a6a6a", "#7b4fc9"
 
 
@@ -109,8 +108,6 @@ class DampingPage(QWidget):
         self.config_source = lambda: None        # set by the main window: the config open in Processing
         self.decays: list[D.DecayFit] = []
         self.compare_decays: list[D.DecayFit] = []
-        self.points: list[D.EffectivePoint] = []
-        self.compare_points: list[D.EffectivePoint] = []
         self.run_thread: DecayRun | None = None
         self._dirty = True
         self._stale = False                      # new results were saved: reload when shown
@@ -197,10 +194,14 @@ class DampingPage(QWidget):
         self.stop_button = QPushButton("Stop")
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self._stop)
+        self.other_video = QPushButton("Other video…")
+        self.other_video.setToolTip("Process any video as a free decay (a forced run has no decay: you are warned)")
+        self.other_video.clicked.connect(self._choose_video)
         h.addWidget(self.video_box, 1)
         h.addWidget(self.process_button)
         h.addWidget(self.stop_button)
         v.addLayout(h)
+        v.addWidget(self.other_video)
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         v.addWidget(self.progress)
@@ -232,19 +233,15 @@ class DampingPage(QWidget):
         self.quantity.addItem("δ₁ (1/s)", "delta")
         self.quantity.addItem("γ₁ = δ₁/ω₁", "gamma")
         f.addRow("Plot", self.quantity)
-        self.show_eff = QCheckBox("effective damping of the forced runs")
-        self.show_eff.setChecked(True)
-        f.addRow("", self.show_eff)
         for w in (self.transient, self.min_amp):
             w.valueChanged.connect(self._refit)
         self.t_off.valueChanged.connect(self._refit)
         for w in (self.breadth,):
             w.valueChanged.connect(lambda *_: self.redraw())
         self.quantity.currentIndexChanged.connect(lambda *_: self.redraw())
-        self.show_eff.toggled.connect(lambda *_: self.redraw())
         h = QHBoxLayout()
         save = QPushButton("Save tables")
-        save.setToolTip("damping_decay.dat and damping_effective.dat in the data folder")
+        save.setToolTip("damping_decay.dat (the decay videos) in the data folder")
         save.clicked.connect(self.save_tables)
         fig = QPushButton("Save figure…")
         fig.clicked.connect(self.save_figure)
@@ -324,9 +321,10 @@ class DampingPage(QWidget):
             return self.cfg.tank_width_mm, self.cfg.water_depth_mm
         return 500.0, 400.0
 
-    def _fit_folder(self, folder: Path | None) -> tuple[list[D.DecayFit], list[D.EffectivePoint]]:
+    def _fit_folder(self, folder: Path | None) -> list[D.DecayFit]:
+        """Decay fits of the decay videos (…d) of ``folder``; the forced runs are not used."""
         if folder is None or not folder.is_dir():
-            return [], []
+            return []
         w, h = self._geometry()
         _f1, omega1 = natural_frequency(w, h)
         fits = []
@@ -340,16 +338,11 @@ class DampingPage(QWidget):
                                     t_off=None if self.auto_off.isChecked() else self.t_off.value(),
                                     transient_s=self.transient.value(), min_amp_mm=self.min_amp.value(),
                                     omega_drive=D.omega_of_code(code)))
-        try:
-            pts = D.effective_damping(folder, w, h)
-        except (OSError, ValueError) as e:
-            self.message.emit(f"Damping: effective damping not computed ({e})")
-            pts = []
-        return fits, pts
+        return fits
 
     def _load(self):
-        self.decays, self.points = self._fit_folder(self.folder)
-        self.compare_decays, self.compare_points = self._fit_folder(self.compare)
+        self.decays = self._fit_folder(self.folder)
+        self.compare_decays = self._fit_folder(self.compare)
         cur = self.decay_list.currentRow()
         self.decay_list.blockSignals(True)
         self.decay_list.clear()
@@ -393,9 +386,9 @@ class DampingPage(QWidget):
                              f"{int(d.used.sum())} peaks; spectrum peak {d.f_peak:.4f} Hz")
         else:
             lines.append("Free decay: none in this folder — process a decay video (…d) above.")
-        if self.points:
-            g = np.array([p.gamma for p in self.points])
-            lines.append(f"Forced runs ({len(self.points)}): γ_eff from {g.min():.5f} to {g.max():.5f}")
+        bad = [d for d in self.decays if not d.ok]
+        if bad:
+            lines.append(f"Not fitted ({len(bad)}): " + ", ".join(d.code for d in bad) + " — see the list")
         if self.breadth.value() > 0:
             z, dl = D.keulegan(w, h, self.breadth.value())
             lines.append(f"Keulegan (laminar, breadth {self.breadth.value():g} mm): δ₁ = {dl:.4f} 1/s, γ₁ = {z:.5f}")
@@ -406,6 +399,44 @@ class DampingPage(QWidget):
         if self.cfg is None or self.video_box.currentData() is None or self._running():
             return
         code, video = self.video_box.currentData()
+        self._start(code, video)
+
+    def _choose_video(self):
+        """Any video as a free decay. Saved under a decay code (…d), so a forced run's
+        series are never overwritten; a video whose name does not end with d is
+        probably a forced run (no decay): the user is warned first."""
+        import re
+        if self.cfg is None or self._running():
+            if self.cfg is None:
+                self.message.emit("Damping: open a configuration in Processing first.")
+            return
+        start = str(self.cfg.runs[0].video.parent) if self.cfg.runs else str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(self, "Video to process as a free decay", start,
+                                              "Videos (*.mp4 *.avi *.mov *.mkv *.MP4 *.AVI *.MOV);;All files (*)")
+        if not path:
+            return
+        stem = Path(path).stem
+        m = re.search(r"([0-9]{4})([dD])?$", stem) or re.search(r"([0-9]{4})", stem)
+        if m is None:
+            QMessageBox.warning(self, "Decay video", f"{Path(path).name}: no frequency code (4 digits, e.g. 1000d) "
+                                                     "in the name — cannot tell which decay it is.")
+            return
+        code = m.group(1) + "d"
+        if not stem.lower().endswith("d"):
+            r = QMessageBox.question(
+                self, "Not a decay video",
+                f"{Path(path).name} does not end with d: it is probably a forced run, where the motor runs until "
+                f"the end and there is no free decay to measure.\n\nProcess it anyway as the decay {code}?")
+            if r != QMessageBox.Yes:
+                return
+        if self.cfg.output_data and any(self.cfg.output_data.glob(f"*{code}*")):
+            r = QMessageBox.question(self, "Decay video", f"The decay {code} already has results in "
+                                                          f"{self.cfg.output_data}. Replace them?")
+            if r != QMessageBox.Yes:
+                return
+        self._start(code, path)
+
+    def _start(self, code: str, video):
         self.run_thread = DecayRun(self.cfg, Path(video), code, self)
         self.run_thread.progress.connect(self._progress)
         self.run_thread.log.connect(lambda t: None)
@@ -462,7 +493,7 @@ class DampingPage(QWidget):
         if self.folder is None:
             return
         try:
-            paths = D.save_tables(self.folder, self.decays, self.points)
+            paths = D.save_tables(self.folder, self.decays, [])
         except OSError as e:
             QMessageBox.warning(self, "Damping", f"Could not save: {e}")
             return
@@ -546,15 +577,14 @@ class DampingPage(QWidget):
         ax.set_xticks([])
         ax.set_yticks([])
 
-    # ---- δ vs Ω (paper figure 7a)
+    # ---- δ vs Ω (paper figure 7a): the decay videos only
     def _plot_omega(self, ax, colors):
         w, h = self._geometry()
         _f1, omega1 = natural_frequency(w, h)
         gam = self.quantity.currentData() == "gamma"
         k = 1 / omega1 if gam else 1.0
         drawn = False
-        for decs, pts, tag, mk in ((self.decays, self.points, "", "o"), (self.compare_decays, self.compare_points,
-                                                                          " (compared)", "s")):
+        for decs, tag, mk in ((self.decays, "", "o"), (self.compare_decays, " (compared)", "s")):
             ok = [d for d in decs if d.ok]
             if ok:
                 om = [d.omega_drive if math.isfinite(d.omega_drive) else 1.0 for d in ok]
@@ -565,23 +595,22 @@ class DampingPage(QWidget):
                     mean = float(np.mean([d.delta for d in ok])) * k
                     ax.axhline(mean, color=MEAN_C, lw=1.4, label=f"mean {mean:.4g}")
                 drawn = True
-            if pts and self.show_eff.isChecked():
-                ax.errorbar([p.omega for p in pts], [p.gamma * omega1 * k for p in pts],
-                            yerr=[p.err_gamma * omega1 * k for p in pts], fmt="^" if not tag else "v",
-                            color=EFF_C if not tag else COMP_C, mfc="none", ms=6, capsize=2, lw=0.8,
-                            label=f"effective (forced runs){tag}")
-                drawn = True
         if self.breadth.value() > 0:
             z, dl = D.keulegan(w, h, self.breadth.value())
             ax.axhline(z if gam else dl, color=THEORY_C, ls="--", lw=1.1, label="Keulegan (laminar)")
         if not drawn:
-            self._empty(ax, colors, "No damping data in this folder.\nProcess the videos, or a decay video (…d).")
+            self._empty(ax, colors, "No free decay in this folder.\nProcess a decay video (…d) on the left.")
             return
         ax.axvline(1.0, color=colors["text"], ls=":", lw=0.8, alpha=0.6)
         ax.set_xlabel("Ω = f / f₁")
         ax.set_ylabel("γ₁ = δ₁ / ω₁" if gam else "δ₁ (1/s)")
-        ax.set_title("Damping per excitation frequency")
-        ax.set_ylim(bottom=0)
+        ax.set_title("Free-decay damping (decay videos …d)")
+        top = ax.get_ylim()[1]
+        ax.set_ylim(0, top * 1.25 if top > 0 else 1)                # room above the points and the legend
+        lo, hi = ax.get_xlim()
+        if hi - lo < 0.1:                                            # one decay: a readable Ω range around it
+            mid = (lo + hi) / 2
+            ax.set_xlim(mid - 0.1, mid + 0.1)
 
     # ---- decay with envelope (paper figure 6b)
     def _plot_decay(self, ax, colors):
@@ -643,21 +672,3 @@ class DampingPage(QWidget):
         ax.set_xlabel("ω / ω₁")
         ax.set_ylabel("Power (normalised)")
         ax.set_title(f"Spectrum of the decay {d.code}")
-
-    # ---- γ vs amplitude
-    def _plot_amplitude(self, ax, colors):
-        if not self.points and not any(d.ok for d in self.decays):
-            self._empty(ax, colors, "No damping data in this folder.")
-            return
-        for pts, tag, mk, c in ((self.points, "", "^", EFF_C), (self.compare_points, " (compared)", "v", COMP_C)):
-            if pts:
-                ax.errorbar([p.x_hat_pct for p in pts], [p.gamma for p in pts], yerr=[p.err_gamma for p in pts],
-                            fmt=mk, color=c, mfc="none", capsize=2, lw=0.8, label=f"forced runs{tag}")
-        ok = [d for d in self.decays if d.ok]
-        if ok:
-            g = float(np.mean([d.gamma for d in ok]))
-            ax.axhline(g, color=MEAN_C, lw=1.3, label=f"free decay γ₁ = {g:.5f}")
-        ax.set_xlabel("CM amplitude X̂ / w (%)")
-        ax.set_ylabel("γ_eff")
-        ax.set_title("Damping against the sloshing amplitude")
-        ax.set_ylim(bottom=0)
