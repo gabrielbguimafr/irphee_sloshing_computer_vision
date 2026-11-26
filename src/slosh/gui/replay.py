@@ -121,6 +121,7 @@ def encode_frame(f: dict) -> tuple[bytes | None, dict]:
     ov["k"] = int(f.get("k", 0))
     ov["fps"] = float(f.get("fps", 0.0) or 0.0)
     ov["cm_mm"] = tuple(float(v) for v in f.get("cm_mm", (np.nan, np.nan)))
+    ov["tank_mm"] = float(f.get("tank_mm", np.nan))
     return (buf.tobytes() if ok else None), ov
 
 
@@ -140,6 +141,7 @@ class Recording:
         self.t: list[float] = []                   # time (s) of each recorded frame
         self.cm_x: list[float] = []                # raw CM of each frame (mm), as in the live traces
         self.cm_y: list[float] = []
+        self.tank: list[float] = []                # tank position of each frame (mm), as in the live trace
         self.overlay: list[dict] = []              # small per-frame data (profile as float32)
         self.bytes = 0
         self.finished = False
@@ -178,6 +180,7 @@ class Recording:
             self.t.append(k / fps)
             self.cm_x.append(float(cx))
             self.cm_y.append(float(cy))
+            self.tank.append(float(ov.get("tank_mm", np.nan)))
             self.k.append(k)                       # last: the frame is now readable
 
     def frame(self, i: int) -> dict | None:
@@ -194,16 +197,21 @@ class Recording:
         f["k"] = self.k[i]
         return f
 
-    def cm_window(self, i: int, before_s: float, after_s: float):
-        """(t, cm_x, cm_y) of the recorded frames within [t_i − before, t_i + after]."""
+    def trace_window(self, i: int, before_s: float, after_s: float):
+        """(t, cm_x, cm_y, tank) of the recorded frames within [t_i − before, t_i + after]."""
         n = self.count
         t = np.asarray(self.t[:n])
         if not n:
-            return t, t, t
+            return t, t, t, t
         tc = t[min(max(i, 0), n - 1)]
         a, b = np.searchsorted(t, [tc - before_s, tc + after_s], side="left")
         b = min(n, b + 1)
-        return t[a:b], np.asarray(self.cm_x[a:b]), np.asarray(self.cm_y[a:b])
+        return (t[a:b], np.asarray(self.cm_x[a:b]), np.asarray(self.cm_y[a:b]),
+                np.asarray(self.tank[a:b], float))
+
+    def cm_window(self, i: int, before_s: float, after_s: float):
+        """(t, cm_x, cm_y) of the recorded frames within [t_i − before, t_i + after]."""
+        return self.trace_window(i, before_s, after_s)[:3]
 
     def index_of_t(self, t: float) -> int:
         """Index of the recorded frame closest to time ``t`` (s)."""

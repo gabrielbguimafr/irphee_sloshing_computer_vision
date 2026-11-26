@@ -781,7 +781,8 @@ blue disc & centre of mass \\
 \end{tabular}
 \end{center}
 
-\paragraph{Panels.} \emph{Queue}, \emph{Log}, \emph{CM X}, \emph{CM Y} and
+\paragraph{Panels.} \emph{Queue}, \emph{Log}, \emph{CM X}, \emph{Tank} (the tank position, i.e. the
+forcing measured from the dots), \emph{CM Y} (off by default) and
 \emph{Information} are dockable: drag a border to resize, drag a title to move
 a panel or stack it as a tab, $\times$ closes it, the \menu{Panels} menu opens it
 again or restores the default layout. \menu{Animation only} (\key{F11}, or a
@@ -804,7 +805,7 @@ the next frames are still being processed:
         (\key{Shift} = 10 frames); \menu{Play} at 0.1$\times$ to 4$\times$;
   \item the list on the left chooses the recording (stopped and failed videos
         are kept, useful to see where the detection failed);
-  \item the CM X / CM Y panels follow the slider: 10~s around the replayed
+  \item the CM X, Tank and CM Y panels follow the slider: 10~s around the replayed
         frame with a cursor; clicking a CM plot jumps the video to that instant;
   \item \menu{Live} returns to the frame being processed.
 \end{itemize}
@@ -845,8 +846,11 @@ frame as a PNG.
         nothing behind.
 \end{itemize}
 
-\paragraph{Bottom bar.} \menu{CM X motion}, \menu{CM Y motion} (= the panels)
+\paragraph{Bottom bar.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.
+Turning CM Y on makes room by reducing CM X and Tank: the three share the
+height the traces had (each keeps a readable height) and the animation keeps
+its size; turning it off gives the room back.
 Turning the animation off saves the drawing time (about 4~ms per frame);
 closing panels does not speed up the processing. \menu{Frames} limits each
 video for a quick test (\emph{all} = the whole window). \menu{Parallel} is the

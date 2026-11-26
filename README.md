@@ -184,8 +184,10 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    panel shows the same messages as `slosh run`.
 3. **Animation** (centre): the frame animation (same drawing as MATLAB's
    `MOSTRAR_FRAMES`).
-4. **Panels** around the animation: *Queue*, *Log*, *CM X* and *CM Y* (live
-   traces of the centre of mass) and *Information* (current file, frame and
+4. **Panels** around the animation: *Queue*, *Log*, *CM X*, *Tank* and *CM Y*
+   (live traces of the horizontal centre of mass, of the tank position — the
+   forcing, measured from the dots — and of the vertical centre of mass; CM Y
+   is off by default) and *Information* (current file, frame and
    frames left, speed, estimated time, position in the queue, last result,
    progress bars).
    - Drag a border between panels to make them bigger or smaller.
@@ -203,7 +205,7 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
      Shift = 10 frames). ▶ plays the recording at 0.1×–4× the real speed.
    - The list on the left chooses the video (stopped and failed videos are
      kept too: useful to see where the detection went wrong).
-   - The *CM X* and *CM Y* panels follow the slider: they show the 10 s
+   - The *CM X*, *Tank* and *CM Y* panels follow the slider: they show the 10 s
      around the replayed frame, with a cursor on it (the part after the
      cursor is fainter). Clicking or dragging on a CM plot jumps the video to
      that instant.
@@ -218,9 +220,11 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    - *Replay* in the bottom bar switches the recording off (it costs ~3 ms
      per frame).
 6. **Bar** (bottom):
-   - *CM X motion*, *CM Y motion* (= the CM X / CM Y panels) and *Frame
+   - *CM X motion*, *Tank motion*, *CM Y motion* (= their panels) and *Frame
      animation* choose what is shown, and can be changed while processing. They do not change the
-     results: both CM components are always computed and saved.
+     results: everything is always computed and saved. Turning *CM Y* on makes
+     room by reducing CM X and Tank (the three share the same height; the
+     animation keeps its size); turning it off gives the room back.
    - *Frames* limits each video for a quick test (*all* = the whole time
      window of the config).
    - *Parallel* = videos processed at the same time (*auto* = from the cores

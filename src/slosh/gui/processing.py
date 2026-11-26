@@ -73,7 +73,10 @@ STATE_TEXT = {
 }
 TRACE_X = QColor(60, 140, 230)
 TRACE_Y = QColor(230, 130, 40)
-LAYOUT_VERSION = 1          # bump when the panels change (old saved layouts are then ignored)
+TRACE_TANK = QColor(90, 170, 90)
+LAYOUT_VERSION = 3          # bump when the panels change (old saved layouts are then ignored)
+TRACE_KEYS = ("cm_x", "tank", "cm_y")   # the strip charts under the animation, top to bottom
+MIN_TRACE_DOCK = 82                      # px per trace panel (title + a readable plot) when three are shown
 LAYOUT_KEY = "processing/layout"
 
 
@@ -268,12 +271,15 @@ class ProcessingPage(QWidget):
         self._dock("log", "Log", self._build_log())
         self.trace_x = TracePlot("CM X — horizontal (mm)", TRACE_X)
         self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
+        self.trace_tank = TracePlot("Tank — position (mm)", TRACE_TANK)
         self._dock("cm_x", "CM X", self.trace_x)
+        self._dock("tank", "Tank", self.trace_tank)
         self._dock("cm_y", "CM Y", self.trace_y)
-        self.trace_x.seek_requested.connect(self._replay_seek_time)
-        self.trace_y.seek_requested.connect(self._replay_seek_time)
+        for tr in self.traces():
+            tr.seek_requested.connect(self._replay_seek_time)
         self._dock("info", "Information", self._build_info())
         self._focus_saved: list[str] | None = None    # panels hidden by "Animation only"
+        self._trace_room: int | None = None    # height of the traces before CM Y was turned on
         self._layout_ready = False
         self._saving_layout = False
         self._default_layout()
@@ -527,7 +533,8 @@ class ProcessingPage(QWidget):
         h.splitDockWidget(D["queue"], D["log"], Qt.Vertical)
         h.addDockWidget(Qt.BottomDockWidgetArea, D["cm_x"])
         h.splitDockWidget(D["cm_x"], D["info"], Qt.Horizontal)
-        h.splitDockWidget(D["cm_x"], D["cm_y"], Qt.Vertical)
+        h.splitDockWidget(D["cm_x"], D["tank"], Qt.Vertical)
+        h.splitDockWidget(D["tank"], D["cm_y"], Qt.Vertical)
         for d in D.values():
             d.show()
         self._default_sizes_pending = True
@@ -543,7 +550,32 @@ class ProcessingPage(QWidget):
         h.resizeDocks([D["queue"], D["log"]], [int(0.62 * H), int(0.38 * H)], Qt.Vertical)
         rest = int(0.70 * W)
         h.resizeDocks([D["cm_x"], D["info"]], [int(0.58 * rest), int(0.42 * rest)], Qt.Horizontal)
-        h.resizeDocks([D["cm_x"], D["cm_y"]], [int(0.14 * H), int(0.14 * H)], Qt.Vertical)
+        shown = [D[k] for k in TRACE_KEYS if not D[k].isHidden()]
+        if shown:      # room for three readable traces, so CM Y fits without taking from the animation
+            room = max(int(0.28 * H), 3 * MIN_TRACE_DOCK)
+            h.resizeDocks(shown, [room // len(shown)] * len(shown), Qt.Vertical)
+
+    def traces(self):
+        return (self.trace_x, self.trace_tank, self.trace_y)
+
+    def _trace_height(self) -> int:
+        return sum(self.docks[k].height() for k in TRACE_KEYS if not self.docks[k].isHidden())
+
+    def _balance_traces(self, total: int):
+        """The visible traces share ``total`` px equally: turning CM Y on takes
+        its room from CM X and Tank, turning it off gives it back to them. Each
+        keeps a readable height (:data:`MIN_TRACE_DOCK`); only what does not fit
+        is taken from the animation, and it is given back when CM Y goes off."""
+        shown = [self.docks[k] for k in TRACE_KEYS if not self.docks[k].isHidden()]
+        if not shown or total <= 0 or not self.isVisible():
+            return
+        if self._trace_room is None:
+            self._trace_room = total                   # the room the user had: restored later
+        room = max(self._trace_room, MIN_TRACE_DOCK * len(shown))
+        if len(shown) <= 2:
+            room = self._trace_room                    # back to what it was
+            self._trace_room = None
+        self.dock_host.resizeDocks(shown, [room // len(shown)] * len(shown), Qt.Vertical)
 
     def showEvent(self, ev):  # noqa: N802 (Qt API)
         super().showEvent(ev)
@@ -581,8 +613,8 @@ class ProcessingPage(QWidget):
         self._schedule_save()
 
     def _sync_panel_options(self):
-        """The CM X / CM Y tick boxes of the bottom bar follow their panels."""
-        for box, key in ((self.show_x, "cm_x"), (self.show_y, "cm_y")):
+        """The CM X / Tank / CM Y tick boxes of the bottom bar follow their panels."""
+        for box, key in self._trace_boxes():
             # the action is updated before the panel itself is shown/hidden
             on = self.docks[key].toggleViewAction().isChecked()
             if box.isChecked() != on and self._focus_saved is None:
@@ -635,11 +667,14 @@ class ProcessingPage(QWidget):
         self.show_x = QCheckBox("CM X motion")
         self.show_x.setToolTip("Live trace of the horizontal centre of mass (CM X panel)")
         self.show_y = QCheckBox("CM Y motion")
-        self.show_y.setToolTip("Live trace of the vertical centre of mass (CM Y panel)")
+        self.show_y.setToolTip("Live trace of the vertical centre of mass (CM Y panel). With it on, CM X, Tank\n"
+                               "and CM Y share the room the traces had: the animation keeps its size.")
+        self.show_tank = QCheckBox("Tank motion")
+        self.show_tank.setToolTip("Live trace of the tank position (Tank panel): the forcing, measured from the dots")
         self.show_anim = QCheckBox("Frame animation")
         self.show_anim.setToolTip("Show the detection frame by frame (like MATLAB's MOSTRAR_FRAMES).\n"
                                   "Can be switched on and off while processing.")
-        for c in (self.show_x, self.show_y, self.show_anim):
+        for c in (self.show_x, self.show_tank, self.show_y, self.show_anim):
             c.toggled.connect(self._options_changed)
 
         self.max_frames = QSpinBox()
@@ -707,6 +742,7 @@ class ProcessingPage(QWidget):
         h.addWidget(self.panels_button)
         h.addWidget(QLabel("Show:"))
         h.addWidget(self.show_x)
+        h.addWidget(self.show_tank)
         h.addWidget(self.show_y)
         h.addWidget(self.show_anim)
         h.addWidget(sep)
@@ -731,10 +767,13 @@ class ProcessingPage(QWidget):
     def _restore_options(self):
         s = _settings()
         b = lambda k, d: str(s.value(k, d)).lower() in ("true", "1")  # noqa: E731
-        for c, k in ((self.show_x, "processing/show_cm_x"), (self.show_y, "processing/show_cm_y"),
-                     (self.show_anim, "processing/animation"), (self.record_box, "processing/replay")):
+        for c, k, default in ((self.show_x, "processing/show_cm_x", True),
+                              (self.show_tank, "processing/show_tank", True),
+                              (self.show_y, "processing/show_cm_y2", False),   # off by default (new key)
+                              (self.show_anim, "processing/animation", True),
+                              (self.record_box, "processing/replay", True)):
             c.blockSignals(True)
-            c.setChecked(b(k, True))
+            c.setChecked(b(k, default))
             c.blockSignals(False)
         try:
             self.jobs_spin.blockSignals(True)
@@ -748,18 +787,26 @@ class ProcessingPage(QWidget):
     def _options_changed(self, *_):
         s = _settings()
         s.setValue("processing/show_cm_x", self.show_x.isChecked())
-        s.setValue("processing/show_cm_y", self.show_y.isChecked())
+        s.setValue("processing/show_cm_y2", self.show_y.isChecked())
+        s.setValue("processing/show_tank", self.show_tank.isChecked())
         s.setValue("processing/animation", self.show_anim.isChecked())
         s.setValue("processing/replay", self.record_box.isChecked())
         self._apply_view_options()
 
+    def _trace_boxes(self):
+        return ((self.show_x, "cm_x"), (self.show_tank, "tank"), (self.show_y, "cm_y"))
+
     def _apply_view_options(self):
-        for box, key in ((self.show_x, "cm_x"), (self.show_y, "cm_y")):
+        total, changed = self._trace_height(), False
+        for box, key in self._trace_boxes():
             d = self.docks[key]
             if d.isHidden() == box.isChecked():
                 if self._focus_saved is not None and box.isChecked():
                     self.toggle_focus()                   # leaving "animation only"
                 d.setVisible(box.isChecked())
+                changed = True
+        if changed and total > 0:
+            QTimer.singleShot(0, lambda: self._balance_traces(total))
         anim = self.show_anim.isChecked()
         if self.worker is not None:
             self.worker.sink.enabled = anim
@@ -1053,8 +1100,8 @@ class ProcessingPage(QWidget):
             return
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
-        self.trace_x.clear()
-        self.trace_y.clear()
+        for tr in self.traces():
+            tr.clear()
         if self.show_anim.isChecked() and self._live:      # the last frame stays until the new video's arrives
             self.frame_view.set_placeholder(f"Following {j.name}…", clear=False)
         self.info["video"].setText(j.name)
@@ -1164,10 +1211,10 @@ class ProcessingPage(QWidget):
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
         if self._live:
-            self.trace_x.clear()
-            self.trace_y.clear()
+            for tr in self.traces():
+                tr.clear()
         else:                     # keep showing the replay; the live samples start over underneath
-            for tr in (self.trace_x, self.trace_y):
+            for tr in self.traces():
                 tr.t.clear()
                 tr.v.clear()
         if self.show_anim.isChecked() and self._live:
@@ -1193,6 +1240,7 @@ class ProcessingPage(QWidget):
         self._job_info["progress"] = p
         self.trace_x.extend(p["t"], p["cm_x"])
         self.trace_y.extend(p["t"], p["cm_y"])
+        self.trace_tank.extend(p["t"], p.get("tank", [float("nan")] * len(p["t"])))
         frac = p["done"] / max(1, p["total"])
         left = p["total"] - p["done"]
         eta = left / p["speed"] if p["speed"] > 0 else float("nan")
@@ -1270,8 +1318,8 @@ class ProcessingPage(QWidget):
         self._live = bool(can)
         self.live_button.setChecked(self._live)
         if self._live:
-            self.trace_x.show_live()
-            self.trace_y.show_live()
+            for tr in self.traces():
+                tr.show_live()
             self._replay_pause()
             cur = self._current_rec()
             if cur in self._recs:
@@ -1322,10 +1370,11 @@ class ProcessingPage(QWidget):
         self._replay_label_for(i, f["k"])
         # CM traces: the same instant, window centred on it
         w = self.trace_x.window_s
-        t, cx, cy = rec.cm_window(i, TracePlot.REPLAY_BEFORE * w, (1 - TracePlot.REPLAY_BEFORE) * w)
+        t, cx, cy, tank = rec.trace_window(i, TracePlot.REPLAY_BEFORE * w, (1 - TracePlot.REPLAY_BEFORE) * w)
         tc = rec.t[i]
         self.trace_x.show_replay(t, cx, tc)
         self.trace_y.show_replay(t, cy, tc)
+        self.trace_tank.show_replay(t, tank, tc)
 
     def _replay_seek_time(self, t: float):
         """Click on a CM trace: go to that instant of the recording shown."""
@@ -1415,8 +1464,8 @@ class ProcessingPage(QWidget):
         if self._replay_rec() is None:
             self.frame_view.set_placeholder("The animation appears here while a video is processed.")
             self.caption.setText(" ")
-            self.trace_x.show_live()
-            self.trace_y.show_live()
+            for tr in self.traces():
+                tr.show_live()
 
     def export_replay(self):
         """Dialog to save a recording as a video (or the current frame as a PNG)."""
