@@ -73,3 +73,11 @@ def test_human_size():
     assert human_size(512) == "512 B"
     assert human_size(1536) == "1.5 KB"
     assert human_size(3 * 1024**3) == "3.0 GB"
+
+
+def test_video_pattern(tmp_path):
+    from slosh.gui.scan import list_folder, summarize, video_pattern
+    _make(tmp_path, ["064_4000_0900.mp4", "064_4000_0950.mp4", "064_4000_1000d.mp4", "other_0900.avi"])
+    s = summarize(tmp_path, list_folder(tmp_path))
+    assert video_pattern(s.videos_freq) == tmp_path / "064_4000_{freq}.mp4"   # the most common one
+    assert video_pattern([]) is None

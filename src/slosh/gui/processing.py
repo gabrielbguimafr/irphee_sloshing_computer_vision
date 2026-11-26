@@ -949,7 +949,7 @@ class ProcessingPage(QWidget):
                                               f"Video decoder: {decoder_info(cfg.decoder)}"))
         override = output_override(self.cfg_path) if self.cfg_path else None
         shown = override if override is not None else cfg.output_data
-        out = QPushButton(f"Output: {shown.name}")
+        out = QPushButton(f"Results: {shown.name}")
         out.setObjectName("linkButton")
         out.setCursor(Qt.PointingHandCursor)
         out.setToolTip(("Folder chosen here (not the one in the .toml)\n" if override is not None else
@@ -963,12 +963,16 @@ class ProcessingPage(QWidget):
         self.config_info.addWidget(out)
 
         self.output_button = QToolButton()
-        self.output_button.setText("Change…")
-        self.output_button.setToolTip("Choose where the results of this configuration are saved")
+        self.output_button.setText("Results folder…")
+        self.output_button.setToolTip(f"Where the results of this configuration are saved (now: {shown}).\n"
+                                      "Choose another folder (data/ and figures/ are created inside), or go back "
+                                      "to the folders written in the configuration file.\nThe videos and the "
+                                      "configuration are not changed.")
         self.output_button.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.output_button)
-        menu.addAction("Choose a folder…", self._choose_output)
-        reset = menu.addAction("Use the folders of the configuration file", lambda: self._set_output(None))
+        menu.addAction("Save the results in another folder…", self._choose_output)
+        reset = menu.addAction("Save the results in the folders of the configuration file",
+                               lambda: self._set_output(None))
         reset.setEnabled(override is not None)
         self.output_button.setMenu(menu)
         self.output_button.setEnabled(not self.is_running())
@@ -1135,7 +1139,7 @@ class ProcessingPage(QWidget):
         except OSError as e:
             self.log(f"Not started: {e}")
             QMessageBox.warning(self, "Processing not started",
-                                f"{e}\n\nChoose another output folder (Change… next to Output) or fix the "
+                                f"{e}\n\nChoose another folder (Results folder… next to Results) or fix the "
                                 "[paths] of the configuration.")
             return
         for d in made:

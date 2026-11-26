@@ -277,7 +277,7 @@ def check_config(report: Report, path: Path, read_video: bool = True) -> None:
         report.add(sec, "result folders", OK, f"{cfg.output_data}" + ("  (created now)" if made else ""))
     except OSError as e:
         report.add(sec, "result folders", FAIL, str(e), "fix [paths] output_data / output_figures, "
-                   "or choose another folder on the Processing page (Change…)")
+                   "or choose another folder on the Processing page (Results folder…)")
 
 
 # =========================================================================

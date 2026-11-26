@@ -60,7 +60,7 @@ def main(argv=None) -> int:
         QMessageBox.warning(
             window, "slosh — folders",
             "The slosh folders could not be created:\n\n" + "\n".join(ws.problems)
-            + f"\n\nThe program works, but choose another folder for the results (Processing → Change…) "
+            + f"\n\nThe program works, but choose another folder for the results (Processing → Results folder…) "
             f"or set the environment variable {ENV_HOME} to a folder you can write.")
     elif ws.created:
         window.statusBar().showMessage(f"First run: slosh folders created in {ws.root}", 15000)

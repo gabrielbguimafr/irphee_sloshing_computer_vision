@@ -55,7 +55,7 @@ of its configuration):
     results/<name>/figures/   .png figures
 
 The configuration files point here ([paths] output_data and output_figures).
-Another folder can be chosen without editing them: *Change…* next to *Output*
+Another folder can be chosen without editing them: *Results folder…* next to *Results*
 on the Processing page, or `slosh run <config> --output <folder>`.
 """
 
