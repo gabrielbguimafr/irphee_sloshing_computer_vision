@@ -156,6 +156,10 @@ def analyze_video(
     )
     sp = SurfaceParams.from_config(cfg)
     x_dots0 = cfg.roi_dots.x0
+    # tank centre for the CM: mid-point of the dots (V12) or of the walls
+    shift = cal.center_shift(cfg.calib.tank_center)
+    if shift:
+        log(f"  tank centre: mid-point of the walls ({shift:+.1f} px = {shift * px:+.2f} mm from the dots)")
 
     prev_center = cal.rest_center_x
     prev_profile = np.full(w, np.nan)
@@ -204,7 +208,7 @@ def analyze_video(
             prev_profile = profile
 
             # --- PART 4: CM, amplitudes, η ---
-            m = frame_metrics(profile, y_ref, mid, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
+            m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
             cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
             amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
             crest[i], trough[i] = m.crest_px, m.trough_px
@@ -220,13 +224,13 @@ def analyze_video(
                 dy = cfg.roi_dots.y0 - roi.y0
                 dots_xy = [(cx + dx, cy + dy) for cx, cy, ok in ((cxL, cyL, okL), (cxR, cyR, okR))
                            if ok and np.isfinite(cx)]
-                cm_x_px = mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
+                cm_x_px = mid + shift + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
                 cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref_draw
                 viewer.show(
                     freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], profile=profile,
-                    y_max=ymb, y_ref=y_ref_draw, y_ref_slope=y_ref_slope, mid=mid, col_l=col_l, col_r=col_r,
+                    y_max=ymb, y_ref=y_ref_draw, y_ref_slope=y_ref_slope, mid=mid + shift, col_l=col_l, col_r=col_r,
                     wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r),
-                    rest_center=cal.rest_center_x - roi.x0, dots_xy=dots_xy,
+                    rest_center=cal.rest_center_x + shift - roi.x0, dots_xy=dots_xy,
                     cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
                     tank_mm=(center - cal.rest_center_x) * px,
                 )

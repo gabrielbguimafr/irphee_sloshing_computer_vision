@@ -87,12 +87,13 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         if col_r - col_l < 10:
             col_l, col_r = max(0, mid + cal.offset_l), min(w - 1, mid + cal.offset_r)
         wall_l, wall_r = max(0, mid + cal.offset_l), min(w - 1, mid + cal.offset_r)
-        rest_center = cal.rest_center_x - roi.x0
+        shift = cal.center_shift(cfg.calib.tank_center)   # tank centre: dots (V12) or walls
+        rest_center = cal.rest_center_x + shift - roi.x0
         px = cal.px_to_mm
     else:
         notes.append("no calibration: the whole ROI is searched, no walls / CM")
         y_ref = np.nan
-        mid = w // 2
+        mid, shift = w // 2, 0.0
         col_l, col_r = cfg.wall_margin_px, w - 1 - cfg.wall_margin_px
         wall_l, wall_r = 0, w - 1
         rest_center = np.nan
@@ -115,9 +116,10 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     # ---- PART 4: CM (only with a calibration: y_ref and the scale are needed)
     cm_xy, cm_mm = (np.nan, np.nan), (np.nan, np.nan)
     if cal is not None and np.isfinite(profile).any():
-        m = frame_metrics(profile, y_ref, mid, col_l, col_r, cfg.water_depth_mm / px, px, cfg.crest_exclude_pct)
+        m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, cfg.water_depth_mm / px, px,
+                          cfg.crest_exclude_pct)
         cm_mm = (m.cm_x_mm, m.cm_y_mm)
-        cm_xy = (mid + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan,
+        cm_xy = (mid + shift + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan,
                  m.y_cm_row if np.isfinite(m.y_cm_row) else y_draw)
 
     image = roi_rgb
@@ -132,7 +134,7 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     sink = FrameSink(lambda _f: None, cfg.filter_mode, liquid_rgb=cfg.liquid_rgb)
     f = sink._payload(dict(
         freq=freq or "—", k=k, fps=fps, roi_rgb=image, profile=profile, y_max=ymb,
-        y_ref=0.0, mid=mid, col_l=col_l, col_r=col_r,
+        y_ref=0.0, mid=mid + shift, col_l=col_l, col_r=col_r,
         wall_l=wall_l, wall_r=wall_r, rest_center=rest_center, dots_xy=dots_xy, cm_xy=cm_xy, cm_mm=cm_mm))
     f["y_ref"], f["y_ref_slope"] = y_draw, y_slope   # NaN without a calibration: no line drawn
     if show_channel:

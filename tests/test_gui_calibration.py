@@ -140,3 +140,18 @@ def test_previous_calibration_points_are_reloaded(app, page, tmp_path):
     assert again.points["right_dot"] == pytest.approx(DOTS[1], abs=0.6)
     assert again.current is not None and again.scale_walls.isChecked()
     assert np.isfinite(again.current.y_ref)
+
+
+def test_tank_centre_choice_is_saved_without_a_new_calibration(app, page, tmp_path):
+    _mark(page)
+    shift = (WALLS[0] + 0.3 + WALLS[1] - 0.4) / 2 - page.points["left_dot"][0] / 2 - page.points["right_dot"][0] / 2
+    assert page.centre_mode() == "dots" and not page.centre_save.isEnabled()
+    assert f"{shift:+.1f} px" in page.centre_label.text()
+    page.centre_walls.setChecked(True)
+    assert page.centre_mode() == "walls" and page.centre_save.isEnabled()
+    assert "save the choice" in page.centre_label.text()
+    page.centre_save.click()
+    assert 'tank_center = "walls"' in (tmp_path / "c.toml").read_text(encoding="utf-8")
+    assert load_config(tmp_path / "c.toml").calib.tank_center == "walls"
+    assert not page.centre_save.isEnabled() and "save the choice" not in page.centre_label.text()
+    assert page.run_config().calib.tank_center == "walls"

@@ -725,6 +725,12 @@ The calibration of \S\ref{sec:calibration} on the frame, without the command lin
   \item \textbf{Still-water surface}: detected at rest on the free-decay video
         (recommended: the same algorithm as the processing) or marked by hand
         (a row clicked on the frame; the detected value is still reported).
+  \item \textbf{Tank centre}: origin of the horizontal CM, between the dots
+        (V12) or between the walls (\S\ref{sec:metrics}). Both mid-points are
+        drawn on the frame and their distance is shown (from the points marked,
+        or from the calibration in use). \menu{Save the choice to the .toml}
+        writes \code{[calibration] tank\_center} at once: no new calibration is
+        needed, since the tracking and the walls do not change.
   \item \textbf{Run} (in a thread, with Cancel): the result is compared with the
         calibration in use (y\_ref, tank centre at rest, wall offsets, scale,
         frames with both dots, colours at rest) and the median profile,
@@ -954,6 +960,7 @@ slosh gui [folder]                                # graphical interface
 \code{--replace-summary} & delete the response files first (by default the rows of other frequencies are kept) \\
 \code{--y-ref-mode flat|tilted} & override \code{[detection] y\_ref\_mode} \\
 \code{--temporal-check robust|v12} & override \code{[detection] temporal\_check} \\
+\code{--tank-center dots|walls} & override \code{[calibration] tank\_center} \\
 \code{--jobs auto|N} & videos at the same time (\S\ref{sec:parallel}); \code{--show-frames} forces 1 \\
 \midrule
 \code{slosh bench} option & \\
@@ -1183,6 +1190,19 @@ positive upwards and zero for still water.
 
 \paragraph{Amplitude at the walls.} In each half of the tank, the value of
 $\zeta$ with the largest magnitude (signed), in mm.
+
+\paragraph{Tank centre $m$.} The tank is tracked with the two dots, and the
+walls are placed from their mid-point $c$ with the offsets of the calibration:
+$c + o_L$ and $c + o_R$. With \code{[calibration] tank\_center = "dots"} (V12)
+$m = c$; with \code{"walls"}, $m = c + (o_L + o_R)/2$, the mid-point of the
+walls. Both move with the tank, so the tank motion is the same; only the origin
+of $X_\text{CM}$ and the limit between the two halves for the wall amplitudes
+change. When the dots are not symmetric about the tank, $m = c$ gives still
+water a non-zero $X_\text{CM}$: on 064\_4000 the walls are at $o_L = -574$ and
+$o_R = +582$~px, 4~px (1.7~mm) of difference. $\hat X$, $\hat Y$ and
+$\Delta\varphi$ do not depend on it (the mean of the CM is removed first, see the
+DC removal below); the raw CM curves, the CM marker of the animation and the
+left/right amplitudes do.
 
 \paragraph{Crest and trough of the frame.} Instead of the plain maximum and
 minimum of $\zeta$ over the columns, the percentiles $100-p$ and $p$ are used,

@@ -624,6 +624,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[calibration] rest_frames` | `180` | number of rest frames |
 | `[calibration] px_to_mm` | `0.431034482758620` | scale (mm/px) used when `dots_distance_mm` is not given |
 | `[calibration] dots_distance_mm` | — | real distance between the dots (mm): the scale is then measured |
+| `[calibration] tank_center` | `"dots"` | origin of the horizontal CM and limit between the left/right wall amplitudes: mid-point of the two `"dots"` (V12) or of the two inner `"walls"` (dot mid-point + (offset left + offset right) / 2, constant). The tank is tracked with the dots in both cases. On 064_4000 the two are 4 px (1.7 mm) apart: only the raw CM curves, the CM marker and the left/right split change, not X̂, Ŷ or the phase. Set on the Calibration page (no new calibration needed) or with `--tank-center` |
 | `[calibration] scale_from` | `"auto"` | where mm/px comes from: `"walls"` (tank width ÷ distance between the inner walls), `"dots"` (`dots_distance_mm` ÷ dot distance), `"fixed"` (`px_to_mm`); `"auto"` = dots when `dots_distance_mm` is given, otherwise fixed (V12) |
 
 **Surface filters**

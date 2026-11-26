@@ -53,6 +53,15 @@ class Calibration:
     # None for calibrations without a rest profile (MATLAB files).
     still_water_line: tuple[float, float] | None = None   # (row_at_centre, slope in rows per column)
 
+    def center_shift(self, mode: str = "dots") -> float:
+        """px from the mid-point of the dots to the tank centre used for the CM.
+
+        ``"dots"``: 0 (V12). ``"walls"``: the mid-point of the inner walls,
+        ``(offset_l + offset_r) / 2`` — the walls are fixed to the dots, so the
+        shift is the same in every frame.
+        """
+        return (self.offset_l + self.offset_r) / 2 if mode == "walls" else 0.0
+
     def y_ref_rows(self, x_global: np.ndarray, mode: str = "flat"):
         """Still-water row of each column (``x_global``: global 0-based x).
 

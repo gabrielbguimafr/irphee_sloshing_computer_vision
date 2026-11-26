@@ -168,9 +168,15 @@ class CalibrationParams:
     # "fixed" (px_to_mm), or "auto" = "dots" when dots_distance_mm is given,
     # otherwise "fixed" (the behaviour of V12)
     scale_from: str = "auto"
+    # tank centre for the horizontal CM and the left/right split of the wall
+    # amplitudes: "dots" = mid-point of the two dots (V12); "walls" = mid-point
+    # of the two inner walls (the dots tracked, plus the fixed shift
+    # (offset_left + offset_right) / 2 of the calibration). Same tank motion.
+    tank_center: str = "dots"
 
 
 SCALE_SOURCES = ("auto", "walls", "dots", "fixed")
+TANK_CENTERS = ("dots", "walls")
 Y_REF_MODES = ("flat", "tilted")
 TEMPORAL_CHECKS = ("robust", "v12")
 
@@ -310,6 +316,7 @@ def load_config(path: str | Path) -> Config:
         px_to_mm=float(cal.get("px_to_mm", CalibrationParams.px_to_mm)),
         dots_distance_mm=None if dd is None or (isinstance(dd, float) and math.isnan(dd)) else float(dd),
         scale_from=_choice(cal.get("scale_from", "auto"), SCALE_SOURCES, "[calibration] scale_from"),
+        tank_center=_choice(cal.get("tank_center", "dots"), TANK_CENTERS, "[calibration] tank_center"),
     )
     if calib.scale_from == "dots" and not calib.dots_distance_mm:
         raise ValueError('[calibration] scale_from = "dots" needs dots_distance_mm (the real distance between the dots)')
