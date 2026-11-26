@@ -230,6 +230,7 @@ class ConfigurationPage(QWidget):
     message = Signal(str)
     config_saved = Signal(object)          # Path of the file written
     config_opened = Signal(object)         # Path (to keep Processing on the same file)
+    library_requested = Signal()           # the Library… button
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -303,6 +304,10 @@ class ConfigurationPage(QWidget):
         self.reload_button = QPushButton("Revert")
         self.reload_button.setToolTip("Discard the changes and read the file again")
         self.reload_button.clicked.connect(lambda: self.doc and self.doc.path and self.open(self.doc.path, force=True))
+        self.library_button = QPushButton("Library…")
+        self.library_button.setToolTip("Every saved configuration: open, duplicate (e.g. another depth), "
+                                       "import MATLAB parameters, remove")
+        self.library_button.clicked.connect(self.library_requested.emit)
         self.save_as_button = QPushButton("Save as…")
         self.save_as_button.clicked.connect(self.save_as)
         self.save_button = QPushButton("Save")
@@ -313,7 +318,8 @@ class ConfigurationPage(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(title)
         bar.addWidget(self.file_box, 1)
-        for b in (self.new_button, self.open_button, self.reload_button, self.save_as_button, self.save_button):
+        for b in (self.library_button, self.new_button, self.open_button, self.reload_button, self.save_as_button,
+                  self.save_button):
             bar.addWidget(b)
         return bar
 
@@ -362,6 +368,10 @@ class ConfigurationPage(QWidget):
         self.name_edit = QLineEdit()
         self.name_edit.setToolTip("Name of the test series (used for the results folder and the figure titles)")
         f.addRow("Name", self.name_edit)
+        self.description_edit = QLineEdit()
+        self.description_edit.setPlaceholderText("e.g. 0.64 % series, depth 115 mm, amber dye, camera at 1.2 m")
+        self.description_edit.setToolTip("What this configuration is: shown in the configuration library")
+        f.addRow("Description", self.description_edit)
 
         self.video_edit = QLineEdit()
         self.video_edit.setPlaceholderText("../videos/064_4000_{freq}.mp4")
@@ -411,7 +421,7 @@ class ConfigurationPage(QWidget):
         self.calib_edit.setPlaceholderText("default: <data>/calibration.json")
         f.addRow("Calibration file", self._path_row(self.calib_edit, False, "calibration.json written by "
                                                                              "`slosh calibrate` (optional)"))
-        self._watch(self.name_edit, self.video_edit, self.data_edit, self.figures_edit, self.calib_edit)
+        self._watch(self.name_edit, self.description_edit, self.video_edit, self.data_edit, self.figures_edit, self.calib_edit)
         self.video_edit.textChanged.connect(self._videos_changed)
         return g
 
@@ -801,7 +811,8 @@ class ConfigurationPage(QWidget):
                      "(choose where the .toml goes).")
 
     def _browse(self):
-        start = str(self.folder or REPO_CONFIGS)
+        from .processing import library_folder
+        start = str(self.folder or library_folder())
         p, _ = QFileDialog.getOpenFileName(self, "Configuration file", start, "TOML (*.toml);;All files (*)")
         if p:
             self.open(Path(p))
@@ -817,7 +828,8 @@ class ConfigurationPage(QWidget):
         if self.doc is None:
             return False
         name = self.name_edit.text().strip() or "config"
-        start = self.doc.path or (REPO_CONFIGS / f"{name}.toml")
+        from .processing import library_folder
+        start = self.doc.path or (library_folder() / f"{name}.toml")
         p, _ = QFileDialog.getSaveFileName(self, "Save configuration", str(start), "TOML (*.toml)")
         if not p:
             return False
@@ -868,6 +880,7 @@ class ConfigurationPage(QWidget):
         self._filling = True
         try:
             self.name_edit.setText(str(v[""]["name"]))
+            self.description_edit.setText(str(v[""].get("description", "")))
             p = v["paths"]
             self.video_edit.setText(str(p["video"]))
             self.data_edit.setText(str(p["output_data"]))
@@ -951,6 +964,7 @@ class ConfigurationPage(QWidget):
         """Widgets -> values (same shape as ConfigDoc.values); None (with a message) on an error."""
         v = self.doc.values()
         v[""]["name"] = self.name_edit.text().strip()
+        v[""]["description"] = self.description_edit.text().strip()
         p = v["paths"]
         p["video"] = self.video_edit.text().strip()
         p["output_data"] = self.data_edit.text().strip()
@@ -1145,6 +1159,8 @@ class ConfigurationPage(QWidget):
         if self.preview_video.count() and (cur is None or i < 0):
             self._load_preview()
         elif not self.preview_video.count():
+            self._token += 1                    # a frame still being read belongs to the previous videos
+            self._preview_img = None
             self.preview.set_image(None)
             self.preview.text = ("Save the configuration first (relative video paths start at its folder)."
                                  if self.doc and self.doc.path is None and not Path(self.video_edit.text()).is_absolute()
@@ -1298,7 +1314,7 @@ class ConfigurationPage(QWidget):
         self._pool.start(job)
 
     def _preview_ready(self, token, img, err):
-        self._jobs.pop(token, None)
+        job = self._jobs.pop(token, None)
         if token != self._token:
             return                                          # an older request
         if img is None:
@@ -1312,7 +1328,8 @@ class ConfigurationPage(QWidget):
         self._preview_img = img
         self._schedule_roi_view(0)
         h, w = img.shape[:2]
-        self.preview.set_image(img, f"{Path(self.preview_video.currentData()).name} — frame "
+        video = job.video if job is not None else (self.preview_video.currentData() or "")
+        self.preview.set_image(img, f"{Path(video).name} — frame "
                                     f"{self.preview_frame.value()} — {w} × {h} px")
         self._rois_to_preview()
 

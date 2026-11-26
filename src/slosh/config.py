@@ -210,6 +210,7 @@ class Config:
     decoder: str = "opencv"       # YUV -> RGB: opencv | auto | bt709 | bt601 (see slosh.video)
     prefetch: int = 4             # frames decoded ahead in a thread while one is analysed (0 = off)
     jobs: str | int = "auto"      # videos processed at the same time: "auto" or a number (see slosh.parallel)
+    description: str = ""         # free text shown in the configuration library ("0.64 %, 115 mm, amber dye")
     save_eta: bool = True
     error_type: str = "std"       # error bars: 'std' (spread) | 'sem' (standard error of the mean)
     save_figures: bool = True     # the 10 V12 figures (.png in output_figures)
@@ -319,6 +320,7 @@ def load_config(path: str | Path) -> Config:
 
     return Config(
         name=d.get("name", path.stem),
+        description=str(d.get("description", "")),
         video_pattern=pattern,
         output_data=output_data,
         output_figures=p(paths.get("output_figures", paths["output_data"])),

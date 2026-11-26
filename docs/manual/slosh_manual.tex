@@ -451,6 +451,40 @@ t_start = [  90,     90,     60  ]   # start of the steady state (s)
 t_end   = [ 140,    140,    110  ]   # end of the steady state (s)
 \end{lstlisting}
 
+\subsection{Importing MATLAB parameter files}
+
+The IRPHE series keep their parameters as the MATLAB variables at the top of
+\code{COD\_IRPHE\_V12.m}, saved as text files (\code{064 1150 DADOS.txt}, ...).
+\code{slosh import-matlab} (or \menu{Import MATLAB parameters...} in the
+configuration library, \S\ref{sec:gui-library}) makes a configuration from them:
+
+\begin{lstlisting}
+slosh import-matlab "../0_64_por_cento/064 1150 DADOS.txt"   # -> configs/064_1150.toml
+slosh import-matlab ../0_64_por_cento/*.txt --out configs/
+\end{lstlisting}
+
+\begin{itemize}
+  \item Mapped: \code{MODO\_FILTRO}, \code{margem\_parede\_px}, \code{y\_max\_busca\_roi},
+        \code{janela\_busca}, \code{w\_tanque\_mm}, \code{h\_agua\_mm}, the two ROIs,
+        \code{freq}, \code{t\_inicio}, \code{t\_final}. The wall offsets and the dot
+        method are only reported (the calibration provides them in \slosh).
+  \item Strings, numbers, cell arrays, numeric arrays, \code{...} continuations,
+        \code{\%} comments and references (\code{x\_dot\_min = x\_min}) are read;
+        expressions are skipped.
+  \item What is missing is reported, never guessed silently: a missing depth comes
+        from the folder name (\code{1150} $\rightarrow$ 115~mm), a missing filter is
+        \code{V\_drop}, and settings taken from the template are listed.
+  \item Videos are expected in \code{<experiment>/<depth>/<series>\_<depth>\_\{freq\}.mp4}.
+        When \code{<depth>/dados\_brutos} has the MATLAB calibration, the configuration
+        uses it, and the dot ROI and dot enhancement \emph{it was made with} replace
+        those of the parameter file (on the 0.64\,% series the 1150 file had been
+        edited after its calibration, and the 1250/1350 calibrations used dot
+        enhancement, which the files do not say).
+\end{itemize}
+
+\code{configs/} contains the configurations of the 0.64\,% series made this way
+(90, 115, 125, 135 and 146.5~mm) next to \code{example\_064\_4000.toml} (400~mm).
+
 \subsection{All options}
 
 {\small
@@ -459,6 +493,8 @@ t_end   = [ 140,    140,    110  ]   # end of the steady state (s)
 Key & Default & Meaning \\
 \midrule
 \endhead
+\code{description} & \code{""} & what this series is (depth, fill level, dye...): shown in the library \\
+\midrule
 \multicolumn{3}{@{}l}{\textbf{[paths]}}\\
 \code{video} & --- & pattern of the videos; \code{\{freq\}} is replaced by the code \\
 \code{output\_data} & --- & results folder (\code{.dat}, \code{.npz}, calibration) \\
@@ -561,6 +597,32 @@ preview shows the first frame and the metadata of the selected video.}
   \item \menu{Show in Results} sends a \code{.dat} file or a results folder to
         the Results page.
 \end{itemize}
+
+\subsection{Configuration library}\label{sec:gui-library}
+
+People keep one configuration per test series (depth, fill level, dye, camera
+position). \menu{Library...} on the Configuration page, or \menu{File $\rightarrow$
+Configuration library...} (\key{Ctrl+L}), lists every saved configuration with
+what tells them apart: description, water depth, runs and videos found,
+filter, calibration (slosh, MATLAB, none) and date, with a search field.
+
+\begin{itemize}
+  \item \menu{Open} (or a double click) edits it on the Configuration page;
+        \menu{Use in Processing} loads it there.
+  \item \menu{Duplicate...}: a new configuration from the selected one, with a new
+        name and description and, optionally, another water depth. The copy keeps
+        the setup (ROIs, detection, runs), gets its own results folder and keeps the
+        comments of the file. At the same depth it keeps the calibration; at another
+        depth it must be calibrated (y\_ref, walls and scale change).
+  \item \menu{Import MATLAB parameters...}: \S\ref{sec:config}.
+  \item \menu{Move to recycle bin}: the results and the calibration are not touched.
+\end{itemize}
+
+The library is just a folder of \code{.toml} files: by default \code{configs/}
+of \slosh, or another folder chosen with \menu{Change...} (e.g. a shared drive).
+The configurations of the open experiment folder and the recent ones are listed
+too. The \code{description} field (Configuration page, under the name) is what
+the list shows to tell similar configurations apart.
 
 \subsection{Configuration}\label{sec:gui-config}
 
@@ -864,6 +926,7 @@ slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto
 slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, test1/figures
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
 slosh bench configs/my_test.toml                  # best number of parallel videos here
+slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
@@ -1403,6 +1466,8 @@ Module & Responsibility \\
 \code{stats.py} & error bars, one peak per cycle \\
 \code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, saving, response files, merge \\
 \code{parallel.py} & several videos at once: planning, thread budget, child processes, \code{slosh bench} \\
+\code{library.py} & configuration library: list with a summary of each, duplicate \\
+\code{matlab\_params.py} & MATLAB parameter files (BLOCK 0 of V12) $\rightarrow$ configuration \\
 \code{resources.py} & cores (usable, physical, Apple performance cores) and memory, no extra dependency \\
 \code{filenames.py} & output names and legacy MATLAB names \\
 \code{plots.py} & figures per video and response curves \\
@@ -1415,6 +1480,7 @@ Module & Responsibility \\
 \code{gui/home.py}, \code{scan.py}, \code{preview.py} & Home page; folder scanning (no Qt); previews \\
 \code{gui/configuration.py} & Configuration page and ROI drawing \\
 \code{gui/config\_doc.py} & editing the \code{.toml} with \code{tomlkit} (no Qt) \\
+\code{gui/library\_dialog.py} & the configuration library window and the duplicate dialog \\
 \code{gui/roi\_view.py} & detection on one frame for the ROI view (no Qt) \\
 \code{gui/calibration\_page.py} & Calibration page: zoomable frame, points, scale, run thread, save \\
 \code{gui/info.py}, \code{help\_texts.py} & \textcircled{\scriptsize i} buttons and their texts \\

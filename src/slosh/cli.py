@@ -109,6 +109,14 @@ def main(argv=None) -> int:
     b.add_argument("--max-jobs", type=int, default=None,
                    help="largest number of videos at once to try (default: the cores of this computer)")
 
+    im = sub.add_parser("import-matlab", help="make a configuration from a MATLAB parameter file (BLOCK 0 of V12)")
+    im.add_argument("params", nargs="+", help='the .txt file(s), e.g. "064 1150 DADOS.txt"')
+    im.add_argument("--out", help="the .toml to write (one input file) or the folder for several "
+                                  "(default: configs/ of slosh, named <series>_<depth>.toml)")
+    im.add_argument("--experiment", help="folder with the depth folders (videos in <experiment>/<depth>/, MATLAB "
+                                         "calibration in <depth>/dados_brutos); default: the folder of the .txt")
+    im.add_argument("--force", action="store_true", help="overwrite an existing .toml")
+
     g = sub.add_parser("gui", help='open the graphical interface (requires: pip install -e ".[gui]")')
     g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
@@ -119,6 +127,8 @@ def main(argv=None) -> int:
         return _cmd_calibrate(a)
     if a.cmd == "bench":
         return _cmd_bench(a)
+    if a.cmd == "import-matlab":
+        return _cmd_import(a)
     if a.cmd == "gui":
         try:
             from .gui.app import main as gui_main
@@ -175,6 +185,41 @@ def main(argv=None) -> int:
                 viewer.close()
         print(f"\n=== Processing complete. Data in: {cfg.output_data}")
     return 0
+
+
+def _cmd_import(a) -> int:
+    """``slosh import-matlab``: V12 parameter blocks -> slosh configurations."""
+    import re
+
+    from .library import REPO_CONFIGS
+    from .matlab_params import import_matlab_params
+    files = [Path(f) for f in a.params]
+    status = 0
+    for f in files:
+        if not f.is_file():
+            print(f"{f}: not found")
+            status = 1
+            continue
+        nums = re.findall(r"\d+", f.stem)
+        stem = f"{nums[0]}_{nums[1].ljust(4, '0')}" if len(nums) > 1 else re.sub(r"\W+", "_", f.stem)
+        if a.out and (len(files) == 1 and Path(a.out).suffix == ".toml"):
+            out = Path(a.out)
+        else:
+            out = Path(a.out or REPO_CONFIGS) / f"{stem}.toml"
+        if out.exists() and not a.force:
+            print(f"{out} already exists (use --force to overwrite)")
+            status = 1
+            continue
+        try:
+            path, notes = import_matlab_params(f, out, experiment=Path(a.experiment) if a.experiment else f.parent)
+        except Exception as e:  # noqa: BLE001
+            print(f"{f.name}: FAILED — {e}")
+            status = 1
+            continue
+        print(f"{f.name} -> {path}")
+        for n in notes:
+            print(f"   - {n}")
+    return status
 
 
 def _cmd_bench(a) -> int:

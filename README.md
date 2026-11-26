@@ -53,6 +53,33 @@ opens directly in it.
 - **Results** plots the `.dat` files interactively, with overlay of several
   folders/files (details below).
 
+### Configuration library
+
+Each test series has its own configuration (one per depth, fill level, dye,
+camera position…). **Library…** on the Configuration page, or **File →
+Configuration library…** (Ctrl+L), lists every saved configuration with what
+tells them apart: description, water depth, runs and videos found, filter,
+calibration (slosh, MATLAB or none) and date. Search by any of them.
+
+- **Open** (or double-click) edits it on the Configuration page; **Use in
+  Processing** loads it there.
+- **Duplicate…** makes a new configuration from the selected one: new name
+  and description, and optionally **another water depth**. The copy keeps
+  the setup (ROIs, detection, runs) and gets its own results folder; at the
+  same depth it keeps the calibration, at another depth it must be calibrated.
+- **Import MATLAB parameters…** turns MATLAB parameter files (BLOCK 0 of
+  V12, e.g. `064 1150 DADOS.txt`) into configurations (details in section 3).
+- **Move to recycle bin** removes one (results and calibration are not
+  touched; it can be restored).
+
+The library is a folder of `.toml` files: by default `configs/` of this
+repository, or any other folder chosen with *Change…* (a shared drive, for
+example). The configurations of the open experiment folder and the recently
+used ones are listed too. `configs/` comes with the 0.64 % series:
+`example_064_4000.toml` (400 mm) and `064_0900`, `064_1150`, `064_1250`,
+`064_1350`, `064_1465` (90–146.5 mm), imported from the MATLAB parameter
+files and pointing to their MATLAB calibrations.
+
 ### Configuration page
 
 Everything of the `.toml` (section 3) in a form, without a text editor:
@@ -329,6 +356,7 @@ slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try anothe
 slosh run configs/my_test.toml --output D:/sloshing/test1   # results in D:/sloshing/test1/data and /figures
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (default: auto)
 slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
+slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 ```
 
@@ -500,6 +528,26 @@ Every test series has one TOML file. Copy the example and edit it:
 cp configs/example_064_4000.toml configs/my_test.toml
 ```
 
+(or *Duplicate…* in the configuration library). From a **MATLAB parameter
+file** — the variables at the top of `COD_IRPHE_V12.m`, kept as
+`064 1150 DADOS.txt` etc.:
+
+```bash
+slosh import-matlab "../0_64_por_cento/064 1150 DADOS.txt"     # -> configs/064_1150.toml
+slosh import-matlab ../0_64_por_cento/*.txt --out configs/      # several at once
+```
+
+It maps `MODO_FILTRO`, `margem_parede_px`, `y_max_busca_roi`,
+`janela_busca`, `w_tanque_mm`, `h_agua_mm`, the two ROIs, `freq`,
+`t_inicio` and `t_final`, and lists what it could not fill (e.g. a missing
+depth is taken from the folder name, `1150` → 115 mm). The videos are
+expected in `<experiment>/<depth>/<series>_<depth>_{freq}.mp4`; when
+`<depth>/dados_brutos` has the MATLAB calibration, the configuration uses it,
+and the dot ROI and dot enhancement **it was made with** win over the
+parameter file (otherwise slosh would refuse the calibration). Check each
+imported configuration on the Configuration page (ROI view) before
+processing.
+
 Relative paths are resolved from the folder of the `.toml` itself. ROIs use
 **1-based, inclusive** pixels, the same convention as image viewers and
 MATLAB.
@@ -538,6 +586,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 
 | Section / key | Default | What it does |
 |---|---|---|
+| `description` | `""` | what this series is (depth, fill level, dye…): shown in the configuration library |
 | `[detection] filter_mode` | `"V_drop"` | surface detection filter (see *Surface filters* below) |
 | `[detection] threshold` | the filter's | minimum gradient accepted as the surface (negative for `_drop`) |
 | `[detection] liquid_rgb`, `air_rgb` | — | `[R, G, B]` of the liquid and of the air, for `color_rise` |
@@ -789,6 +838,8 @@ src/slosh/
   stats.py          error bars and per-cycle peaks
   pipeline.py       processing of each video and writing of the outputs
   parallel.py       several videos at once (processes, thread budget, slosh bench)
+  library.py        configuration library: list, summary, duplicate
+  matlab_params.py  MATLAB parameter files (BLOCK 0 of V12) -> configuration
   resources.py      cores (physical, Apple performance cores) and memory of this computer
   filenames.py      output file names (+ legacy MATLAB names)
   viewer.py         frame-by-frame display window

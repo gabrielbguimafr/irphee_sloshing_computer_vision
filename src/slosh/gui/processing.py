@@ -107,6 +107,17 @@ def recent_configs() -> list[str]:
     return [p for p in v if Path(p).is_file()]
 
 
+def library_folder() -> Path:
+    """Folder of the configuration library (default: configs/ of slosh)."""
+    v = _settings().value("library/folder", "")
+    p = Path(v) if v else REPO_CONFIGS
+    return p if p.is_dir() else REPO_CONFIGS
+
+
+def set_library_folder(folder: Path | None) -> None:
+    _settings().setValue("library/folder", str(folder) if folder else "")
+
+
 def _remember_config(p: Path) -> None:
     lst = [str(p)] + [q for q in recent_configs() if Path(q) != p]
     _settings().setValue("recent_configs", lst[:MAX_RECENT_CONFIGS])
@@ -170,8 +181,9 @@ def config_candidates(folder: Path | None) -> list[Path]:
         except OSError:
             pass
     found += [Path(p) for p in recent_configs()]
-    if REPO_CONFIGS.is_dir():
-        found += sorted(REPO_CONFIGS.glob("*.toml"))
+    for lib in dict.fromkeys([library_folder(), REPO_CONFIGS]):     # the library, then the shipped ones
+        if lib.is_dir():
+            found += sorted(p for p in lib.glob("*.toml") if not p.name.startswith("."))
     unique: list[Path] = []
     for p in found:
         if p.is_file() and not any(_same_dir(p, q) for q in unique):
