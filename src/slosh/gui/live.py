@@ -19,7 +19,8 @@ CYAN = QColor(0, 220, 220)
 ORANGE = QColor(255, 128, 0)
 GREEN = QColor(0, 255, 0)
 GREY = QColor(128, 128, 128)
-MAGENTA = QColor(255, 128, 255)
+ROI_MID = QColor(0, 0, 0, 80)   # centre of the ROI: faint dark grey, so it is not taken for the tank centre
+MAGENTA = QColor(230, 0, 230)   # tank centre at rest: saturated, visible on the amber liquid
 RED = QColor(255, 0, 0)
 CM_BLUE = QColor(30, 90, 255)
 
@@ -142,8 +143,8 @@ def _paint_overlay(p, target, ox, oy, s, iw, f):
     vline(f["wall_r"], WALL_BLUE)
     vline(f["col_l"], CYAN)
     vline(f["col_r"], CYAN)
-    vline(iw / f.get("scale", 1.0) / 2, GREY, Qt.DotLine, 1)
-    vline(f["rest_center"], MAGENTA, Qt.DotLine, 1)
+    vline(iw / f.get("scale", 1.0) / 2, ROI_MID, Qt.DotLine, 1)
+    vline(f["rest_center"], MAGENTA, Qt.DotLine, 1.8)
     vline(f["mid"], GREEN, Qt.DashLine, 1.5)
 
     if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
