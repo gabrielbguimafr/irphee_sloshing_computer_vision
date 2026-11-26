@@ -293,7 +293,7 @@ def run_batch_parallel(cfg, cal, runs, plan: JobPlan, max_frames=None, log=print
     """``slosh run`` with several videos at once. Same files as the sequential
     run: per-video files from the children, then the response files and the
     figures of every finished video (in the order of the configuration)."""
-    from .pipeline import save_figures, save_summary
+    from .pipeline import merge_summary, save_figures
     results: dict[int, object] = {}
     tasks = [VideoTask(i, cfg, cal, run, max_frames) for i, run in enumerate(runs)]
     t0 = time.perf_counter()
@@ -311,7 +311,7 @@ def run_batch_parallel(cfg, cal, runs, plan: JobPlan, max_frames=None, log=print
             return
         results[task.index] = r
         ordered = [results[i] for i in sorted(results)]
-        save_summary(cfg, ordered)
+        merge_summary(cfg, [r], log=lambda m: log(f"[{task.run.freq}] {m}"))
         if cfg.save_figures:
             save_figures(cfg, r, ordered, lambda m: log(f"[{task.run.freq}] {m}"))
         log(f"[{task.run.freq}] done — {len(results)}/{len(tasks)} videos finished "

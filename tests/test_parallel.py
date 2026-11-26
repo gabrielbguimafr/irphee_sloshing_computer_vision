@@ -200,3 +200,22 @@ def test_interface_parallel_queue(experiment, tmp_path, monkeypatch):
         assert filecmp.cmp(tmp_path / "seq" / "data" / f"cm_x_{f}.dat", tmp_path / "gui" / "data" / f"cm_x_{f}.dat",
                            shallow=False)
     page.shutdown()
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_cli_keeps_the_other_frequencies(experiment, tmp_path, jobs):
+    """`slosh run --freq` merges the response files (sequential and parallel);
+    --replace-summary starts them over."""
+    from slosh.cli import main
+    out = tmp_path / "out"
+    rows = lambda: np.loadtxt(out / "data" / "response_phase.dat", ndmin=2)  # noqa: E731
+    base = [str(experiment / "c.toml"), "--output", str(out), "--no-figures", "--jobs", jobs]
+    assert main(["run", *base]) == 0
+    full = rows()
+    assert full.shape[0] == 3
+    assert main(["run", *base, "--freq", "0950"]) == 0
+    again = rows()
+    np.testing.assert_allclose(again[:, 0], [0.90, 0.95, 1.00])               # the other two kept
+    np.testing.assert_array_equal(again, full)                                 # 0950 replaced by the same values
+    assert main(["run", *base, "--freq", "0950", "--replace-summary"]) == 0
+    np.testing.assert_allclose(rows()[:, 0], [0.95])

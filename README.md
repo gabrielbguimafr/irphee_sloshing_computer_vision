@@ -204,11 +204,12 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
      Stop act on all of them; *Next frame* is for one video at a time.
    - *Start*, *Pause*/*Resume*, *Next frame* (while paused) and *Stop*.
 
-The files written are the same as with `slosh run`. There is one
-difference when only some frequencies are processed: the rows of the
-response curves (`response_*.dat`) are **merged**. The rows of the processed
-frequencies are replaced, the rows of the others are kept, and the
-response figures are redrawn from the merged files. *Stop* interrupts the
+The files written are the same as with `slosh run`. When only some
+frequencies are processed, the rows of the response curves
+(`response_*.dat`) are **merged** (here and in `slosh run`): the rows of the
+processed frequencies are replaced, the rows of the others are kept, the
+rows stay in Ω order, and the response figures are redrawn from the merged
+files. *Stop* interrupts the
 current video without saving it; videos already finished keep their results.
 Closing the window while processing asks for confirmation first.
 
@@ -320,7 +321,8 @@ slosh-gui
 
 ```bash
 slosh run configs/my_test.toml                    # every frequency
-slosh run configs/my_test.toml --freq 0960 0970   # only some
+slosh run configs/my_test.toml --freq 0960 0970   # only some (the other rows of response_*.dat are kept)
+slosh run configs/my_test.toml --freq 0960 --replace-summary   # response curves with this run only
 slosh run configs/my_test.toml --max-frames 300   # quick test
 slosh run configs/my_test.toml --show-frames      # window with the frame-by-frame detection
 slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try another filter / decoder

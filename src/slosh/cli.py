@@ -72,6 +72,9 @@ def main(argv=None) -> int:
     r.add_argument("--display-step", type=int, default=None,
                    help="in the display window, draw 1 out of N frames (all frames are still processed)")
     r.add_argument("--no-figures", action="store_true", help="do not save the .png figures")
+    r.add_argument("--replace-summary", action="store_true",
+                   help="delete the response files first: the curves then contain only the frequencies of this "
+                        "run (by default the rows of the other frequencies are kept)")
     r.add_argument("--jobs", help='videos processed at the same time: "auto" (from the cores and the memory of '
                                   'this computer) or a number; 1 = one after the other ([processing] jobs)')
 
@@ -154,6 +157,9 @@ def main(argv=None) -> int:
         except ValueError as e:
             print(e)
             return 1
+        if a.replace_summary:
+            from .pipeline import clear_summary
+            clear_summary(cfg)
         if viewer is not None and plan.jobs > 1:
             print("--show-frames shows one video at a time: processing one after the other.")
             plan.jobs = 1
