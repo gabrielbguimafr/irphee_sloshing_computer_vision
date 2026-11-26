@@ -105,7 +105,7 @@ def _videos(folder, codes=("0900", "0950")):
         (folder / f"064_4000_{c}.mp4").write_bytes(b"0")
 
 
-def test_process_these_videos_uses_the_configuration_of_the_folder(app, window, tmp_path):
+def test_process_these_videos_uses_the_configuration_of_the_folder(app, window, tmp_path, monkeypatch):
     from pathlib import Path
     exp = tmp_path / "with_config"
     _videos(exp)
@@ -116,9 +116,24 @@ def test_process_these_videos_uses_the_configuration_of_the_folder(app, window, 
     window.home.open_folder(exp)
     assert window.home.process_button.isEnabled()
     window.processing.load_config(src)                           # another configuration is open
+    seen = {}
+    out = tmp_path / "elsewhere"
+
+    def run_dialog(dlg):                                         # the dialog shows where the results go
+        seen["configs"] = list(dlg.configs)
+        seen["data"] = dlg.data_label.text()
+        dlg._set_output(out)                                     # "Results folder…" in the dialog
+        seen["data_after"], seen["source"] = dlg.data_label.text(), dlg.source_label.text()
+        return 1                                                 # accepted
+
+    monkeypatch.setattr(type(window), "_exec_process_dialog", staticmethod(run_dialog))
     window.home.process_button.click()
     app.processEvents()
+    assert seen["configs"] == [exp / "mine.toml"]
+    assert "results" in seen["data"] and seen["data"] != seen["data_after"]
+    assert str(out / "data") in seen["data_after"] and "Chosen in the interface" in seen["source"]
     assert Path(window.processing.cfg_path) == exp / "mine.toml"
+    assert window.processing.cfg.output_data == out / "data"        # Processing uses the folder chosen there
     assert window.pages.currentWidget() is window.processing
 
 

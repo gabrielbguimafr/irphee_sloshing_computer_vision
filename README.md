@@ -47,8 +47,11 @@ opens directly in it.
   results — with a type filter, search and a preview (first frame and
   metadata of a video, calibration values, content of the `.dat` files,
   figures). **Process these videos →** goes straight to Processing with the
-  configuration whose videos are in that folder (a list to choose from when
-  several use them); when none does, it offers to create one for these videos
+  configuration whose videos are in that folder. A dialog first shows the
+  configuration (several to choose from when several use these videos) and
+  **where its results go** — the data and figures folders, whether they come
+  from the `.toml` or were chosen in the interface, how many runs already have
+  results there — with *Results folder…* to send them elsewhere. When none does, it offers to create one for these videos
   on the Configuration page (the videos and the runs are filled in; you give
   the steady-state window of each run, the depth and the ROIs, then Save).
 - **Configuration** edits the `.toml` of a test series in a form (details below).

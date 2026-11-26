@@ -1,0 +1,182 @@
+"""Home → *Process these videos*: choose the configuration, and see where its results go.
+
+For each configuration whose videos are in the folder: the file, the videos,
+the depth, the number of runs and, above all, **where the results go** (the
+data folder and the figures folder, and whether they come from the file or
+were chosen in the interface) with how many runs already have results there.
+*Results folder…* changes it (the same per-configuration choice as on the
+Processing page); *Open in Processing* uses the selected configuration.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QToolButton,
+    QVBoxLayout,
+)
+
+from ..config import load_config
+from ..filenames import series_freqs
+from .processing import output_override, set_output_override
+
+
+def describe(path: Path) -> dict:
+    """What the dialog shows for one configuration (no Qt)."""
+    out = {"path": Path(path), "error": ""}
+    try:
+        cfg = load_config(path)
+    except Exception as e:  # noqa: BLE001 — shown in the dialog
+        out["error"] = f"{type(e).__name__}: {e}"
+        return out
+    ov = output_override(Path(path))
+    if ov is not None:
+        cfg.set_output_folder(ov)
+    codes = [r.freq for r in cfg.runs]
+    try:
+        done = set(series_freqs(cfg.output_data, "cm_x")) if cfg.output_data.is_dir() else set()
+    except OSError:
+        done = set()
+    out.update(
+        name=cfg.name, videos=str(cfg.runs[0].video.parent / Path(cfg.video_pattern).name) if cfg.runs
+        else cfg.video_pattern, depth=cfg.water_depth_mm, n_runs=len(codes),
+        n_found=sum(r.video.is_file() for r in cfg.runs), data=cfg.output_data,
+        figures=cfg.output_figures if cfg.save_figures else None, override=ov,
+        n_done=len(done.intersection(codes)), data_exists=cfg.output_data.is_dir())
+    return out
+
+
+def _path_label() -> QLabel:
+    lab = QLabel("—")
+    lab.setTextFormat(Qt.PlainText)
+    lab.setWordWrap(True)
+    lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    return lab
+
+
+class ProcessDialog(QDialog):
+    def __init__(self, folder: Path, configs: list[Path], current: Path | None = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Process these videos")
+        self.setMinimumWidth(720)
+        self.folder = Path(folder)
+        self.configs = [Path(c) for c in configs]
+
+        top = QLabel(f"Configuration{'s' if len(configs) > 1 else ''} using the videos of {self.folder.name}:"
+                     if len(configs) > 1 else f"Configuration of the videos of {self.folder.name}:")
+        self.list = QListWidget()
+        self.list.setMaximumHeight(max(60, min(160, 28 * len(configs) + 8)))
+        for c in self.configs:
+            it = QListWidgetItem(f"{c.name}    —    {c.parent}")
+            it.setToolTip(str(c))
+            self.list.addItem(it)
+        self.list.currentRowChanged.connect(self._show)
+
+        box = QGroupBox("Where the results go")
+        f = QFormLayout(box)
+        self.data_label, self.figures_label, self.source_label, self.done_label = (_path_label() for _ in range(4))
+        f.addRow("Data (.dat)", self.data_label)
+        f.addRow("Figures", self.figures_label)
+        f.addRow("", self.source_label)
+        f.addRow("Already there", self.done_label)
+        self.output_button = QToolButton()
+        self.output_button.setText("Results folder…")
+        self.output_button.setToolTip("Save the results of this configuration in another folder (data/ and figures/ "
+                                      "are created inside); the videos and the .toml are not changed")
+        self.output_button.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.output_button)
+        menu.addAction("Save the results in another folder…", self._choose_output)
+        self.reset_action = menu.addAction("Save the results in the folders of the configuration file",
+                                           lambda: self._set_output(None))
+        self.output_button.setMenu(menu)
+        f.addRow("", self.output_button)
+
+        info = QGroupBox("Configuration")
+        g = QFormLayout(info)
+        self.file_label, self.videos_label, self.runs_label = (_path_label() for _ in range(3))
+        g.addRow("File", self.file_label)
+        g.addRow("Videos", self.videos_label)
+        g.addRow("Runs", self.runs_label)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.ok_button = QPushButton("Open in Processing")
+        self.ok_button.setDefault(True)
+        self.buttons.addButton(self.ok_button, QDialogButtonBox.AcceptRole)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        lay = QVBoxLayout(self)
+        lay.addWidget(top)
+        lay.addWidget(self.list)
+        lay.addWidget(box)
+        lay.addWidget(info)
+        lay.addWidget(self.buttons)
+        row = next((i for i, c in enumerate(self.configs) if current is not None and _same(c, current)), 0)
+        self.list.setCurrentRow(row)
+        self._show(row)
+
+    def selected(self) -> Path | None:
+        i = self.list.currentRow()
+        return self.configs[i] if 0 <= i < len(self.configs) else None
+
+    def _show(self, i: int):
+        if not 0 <= i < len(self.configs):
+            return
+        d = describe(self.configs[i])
+        self.file_label.setText(str(d["path"]))
+        if d["error"]:
+            for lab in (self.data_label, self.figures_label, self.source_label, self.done_label,
+                        self.videos_label, self.runs_label):
+                lab.setText("—")
+            self.runs_label.setText(f"Could not read the file: {d['error']}")
+            self.ok_button.setEnabled(False)
+            self.output_button.setEnabled(False)
+            return
+        self.ok_button.setEnabled(True)
+        self.output_button.setEnabled(True)
+        self.data_label.setText(str(d["data"]) + ("" if d["data_exists"] else "   (created when the first video is done)"))
+        self.figures_label.setText(str(d["figures"]) if d["figures"] else "none (save_figures = false)")
+        self.source_label.setText(f"Chosen in the interface: {d['override']} (not the folders written in the .toml)"
+                                  if d["override"] is not None else "The folders written in the configuration file")
+        self.reset_action.setEnabled(d["override"] is not None)
+        self.done_label.setText(f"{d['n_done']} of {d['n_runs']} runs already have results there"
+                                + (" — processing them again replaces them" if d["n_done"] else ""))
+        self.videos_label.setText(d["videos"])
+        self.runs_label.setText(f"{d['n_runs']} runs, {d['n_found']} videos found · depth {d['depth']:g} mm")
+
+    def _choose_output(self):
+        c = self.selected()
+        if c is None:
+            return
+        d = describe(c)
+        start = d.get("override") or (Path(d["data"]).parent if d.get("data") else self.folder)
+        p = QFileDialog.getExistingDirectory(self, "Folder for the results (data/ and figures/ are created inside)",
+                                             str(start))
+        if p:
+            self._set_output(Path(p))
+
+    def _set_output(self, folder: Path | None):
+        c = self.selected()
+        if c is None:
+            return
+        set_output_override(c, folder)
+        self._show(self.list.currentRow())
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False

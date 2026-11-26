@@ -627,7 +627,11 @@ preview shows the first frame and the metadata of the selected video.}
   \item \menu{Show in Results} sends a \code{.dat} file or a results folder to
         the Results page.
   \item \menu{Process these videos} opens Processing with the configuration
-        whose videos are in the folder (to choose from when several use them).
+        whose videos are in the folder. A dialog first shows the configuration
+        (to choose from when several use them) and where its results go: the
+        data and figures folders, whether they come from the file or were
+        chosen in the interface, and how many runs already have results there;
+        \menu{Results folder\ldots} sends them elsewhere.
         When none does, it offers to create one on the Configuration page, with
         the video pattern and one run per video filled in; the steady-state
         window of each run, the depth and the ROIs are then given and the file
