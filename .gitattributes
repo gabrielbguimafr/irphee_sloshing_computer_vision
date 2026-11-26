@@ -2,3 +2,4 @@
 # LF in .sh files, whatever the system of whoever clones the repository.
 *.bat text eol=crlf
 *.sh  text eol=lf
+*.command text eol=lf

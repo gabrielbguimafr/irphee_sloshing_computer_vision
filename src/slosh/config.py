@@ -26,6 +26,7 @@ if sys.version_info >= (3, 11):
 else:  # pragma: no cover
     import tomli as tomllib
 
+from .paths import portable_path
 from .stats import ERROR_TYPES
 from .surface import parse_mode
 from .video import DECODERS, READ_MODES
@@ -294,7 +295,7 @@ def load_config(path: str | Path) -> Config:
     base = path.parent
 
     def p(x):  # paths are relative to the config file ("configs/../results" -> "results")
-        q = Path(x)
+        q = Path(portable_path(x))          # ~, and on macOS / Linux the \\ of a Windows-made file
         return Path(os.path.abspath(q if q.is_absolute() else (base / q)))
 
     paths = d["paths"]
@@ -327,7 +328,7 @@ def load_config(path: str | Path) -> Config:
     ts, te = runs["t_start"], runs["t_end"]
     if not (len(freqs) == len(ts) == len(te)):
         raise ValueError("runs.freq, runs.t_start and runs.t_end must have the same length")
-    pattern = paths["video"]
+    pattern = portable_path(paths["video"])
     run_list = [Run(*_run_values(f, a, b), p(video_path(pattern, str(f)))) for f, a, b in zip(freqs, ts, te)]
     if len({r.freq for r in run_list}) != len(run_list):
         raise ValueError("runs.freq: a frequency is listed twice")

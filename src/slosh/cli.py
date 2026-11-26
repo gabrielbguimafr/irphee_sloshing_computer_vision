@@ -28,6 +28,17 @@ def _report_legacy(cfg: Config) -> None:
     print()
 
 
+def _load(path):
+    """The configuration, or a one-line error (no traceback) when the file is
+    missing or invalid."""
+    try:
+        return load_config(path)
+    except FileNotFoundError:
+        raise SystemExit(f"Error: configuration file not found: {Path(path).resolve()}") from None
+    except Exception as e:  # noqa: BLE001 — TOML syntax, missing keys, invalid values
+        raise SystemExit(f"Error in {path}: {type(e).__name__}: {e}") from None
+
+
 def _overrides(cfg, a) -> None:
     """--decoder / --filter / --output (same checks as in the config file)."""
     from .config import _filter_mode
@@ -131,6 +142,8 @@ def main(argv=None) -> int:
     g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
     a = ap.parse_args(argv)
+    from .paths import ensure_workspace
+    ensure_workspace(log=print)                  # first run: configs/ and results/ of the workspace
     if a.cmd == "plot":
         return _cmd_plot(a)
     if a.cmd == "calibrate":
@@ -147,7 +160,7 @@ def main(argv=None) -> int:
             return 1
         return gui_main(["slosh-gui"] + ([a.folder] if a.folder else []))
     if a.cmd == "run":
-        cfg = load_config(a.config)
+        cfg = _load(a.config)
         _report_legacy(cfg)
         if a.read_mode:
             cfg.read_mode = a.read_mode
@@ -177,6 +190,12 @@ def main(argv=None) -> int:
         except ValueError as e:
             print(e)
             return 1
+        from .paths import prepare_output
+        try:                                     # before minutes of processing: can the results be written?
+            prepare_output(cfg.output_data, cfg.output_figures if cfg.save_figures else None)
+        except OSError as e:
+            print(f"Error: {e}")
+            return 1
         if a.replace_summary:
             from .pipeline import clear_summary
             clear_summary(cfg)
@@ -201,8 +220,8 @@ def _cmd_import(a) -> int:
     """``slosh import-matlab``: V12 parameter blocks -> slosh configurations."""
     import re
 
-    from .library import REPO_CONFIGS
     from .matlab_params import import_matlab_params
+    from .paths import configs_dir
     files = [Path(f) for f in a.params]
     status = 0
     for f in files:
@@ -215,7 +234,7 @@ def _cmd_import(a) -> int:
         if a.out and (len(files) == 1 and Path(a.out).suffix == ".toml"):
             out = Path(a.out)
         else:
-            out = Path(a.out or REPO_CONFIGS) / f"{stem}.toml"
+            out = Path(a.out or configs_dir()) / f"{stem}.toml"
         if out.exists() and not a.force:
             print(f"{out} already exists (use --force to overwrite)")
             status = 1
@@ -236,7 +255,7 @@ def _cmd_bench(a) -> int:
     """``slosh bench``: frames per second with 1, 2, … videos at once on this computer."""
     from .parallel import benchmark, plan_jobs
     from .resources import detect
-    cfg = load_config(a.config)
+    cfg = _load(a.config)
     try:
         cal = load_for_config(cfg, log=lambda m: None)
     except (FileNotFoundError, ValueError) as e:
@@ -270,7 +289,7 @@ def _cmd_calibrate(a) -> int:
     from . import calibrate as C
     from .calibration import export_matlab, load_matlab_calibration
 
-    cfg = load_config(a.config)
+    cfg = _load(a.config)
     _report_legacy(cfg)
     _overrides(cfg, a)
     out = Path(a.out) if a.out else cfg.calibration
@@ -334,7 +353,7 @@ def _cmd_plot(a) -> int:
     from . import plots
     from .physics import natural_frequency
 
-    cfg = load_config(a.config)
+    cfg = _load(a.config)
     _report_legacy(cfg)
     data = Path(a.data) if a.data else cfg.output_data
     out = Path(a.out) if a.out else cfg.output_figures

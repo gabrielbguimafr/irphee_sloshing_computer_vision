@@ -229,7 +229,8 @@ def import_matlab_params(txt: Path, out: Path, name: str | None = None, experime
             notes += _settings_of_calibration(raw, values)
         if not any(folder.glob(f"{stem}_*.mp4")):
             notes.append(f"no video found as {folder / (stem + '_<freq>.mp4')} — set it with *Pick a video…*")
-    repo_results = Path(__file__).resolve().parents[2] / "results"
+    from .paths import results_dir
+    repo_results = results_dir()
     paths["output_data"] = rel_path(repo_results / name / "data", base)
     paths["output_figures"] = rel_path(repo_results / name / "figures", base)
     values.setdefault("paths", {}).update(paths)
