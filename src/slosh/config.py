@@ -198,6 +198,7 @@ class Config:
     base_dir: Path = Path(".")           # folder of the config file (relative paths)
     tank_width_mm: float = 500.0
     tank_breadth_mm: float | None = None   # perpendicular to the motion: only for the Keulegan damping
+    forcing_pct: float | None = None       # nominal tank amplitude / width (%), e.g. 0.64 (Duffing fit)
     water_depth_mm: float = 400.0
     filter_mode: str = "V_drop"
     threshold: float | None = None      # gradient threshold (None = default of the filter)
@@ -351,6 +352,7 @@ def load_config(path: str | Path) -> Config:
         tank_width_mm=tank.get("width_mm", 500.0),
         water_depth_mm=tank.get("water_depth_mm", 400.0),
         tank_breadth_mm=float(tank["breadth_mm"]) if tank.get("breadth_mm") else None,
+        forcing_pct=float(tank["forcing_pct"]) if tank.get("forcing_pct") else None,
         filter_mode=_filter_mode(det.get("filter_mode", "V_drop")),
         threshold=None if det.get("threshold") is None else float(det["threshold"]),
         liquid_rgb=_rgb(det.get("liquid_rgb"), "[detection] liquid_rgb"),

@@ -148,6 +148,14 @@ def main(argv=None) -> int:
                                                   "estimate (default: [tank] breadth_mm)")
     dm.add_argument("--save", action="store_true", help="write damping_decay.dat and damping_effective.dat")
 
+    du = sub.add_parser("duffing", help="fit the Duffing oscillator to the response curve: the nonlinearity epsilon")
+    du.add_argument("config")
+    du.add_argument("--folder", help="result folder to read (default: [paths] output_data of the config)")
+    du.add_argument("--forcing", type=float, help="forcing amplitude A in %% of the tank width (default: "
+                                                  "[tank] forcing_pct, else the median measured on the tank)")
+    du.add_argument("--gamma", type=float, help="fixed damping ratio gamma1 (default: fitted together with epsilon)")
+    du.add_argument("--save", action="store_true", help="write duffing_fit.dat in the folder")
+
     dr = sub.add_parser("doctor", help="check the installation, the folders and the configurations "
                                        "(is everything there to process?)")
     dr.add_argument("configs", nargs="*", help="configurations to check (default: every .toml of the library)")
@@ -169,6 +177,8 @@ def main(argv=None) -> int:
         return _cmd_import(a)
     if a.cmd == "damping":
         return _cmd_damping(a)
+    if a.cmd == "duffing":
+        return _cmd_duffing(a)
     if a.cmd == "doctor":
         from . import doctor
         gui = True
@@ -284,6 +294,49 @@ def _cmd_damping(a) -> int:
         for p in D.save_tables(folder, decays, pts):
             print(f"  saved {p}")
     return 0
+
+
+def _cmd_duffing(a) -> int:
+    """``slosh duffing``: epsilon (and gamma1) of the Duffing oscillator (slosh.duffing)."""
+    import math
+
+    import numpy as np
+
+    from . import damping as D
+    from . import duffing as F
+    from .filenames import find_response
+    from .physics import natural_frequency
+    cfg = _load(a.config)
+    folder = Path(a.folder) if a.folder else cfg.output_data
+    p = find_response(folder, "cm_x")
+    if p is None:
+        print(f"No response curve (response_cm_x.dat) in {folder}: process the videos first.")
+        return 1
+    d = np.loadtxt(p, ndmin=2)
+    w, h = cfg.tank_width_mm, cfg.water_depth_mm
+    _f1, omega1 = natural_frequency(w, h)
+    c1 = D.participating_mass(w, h)
+    A = a.forcing or cfg.forcing_pct
+    src = "given" if a.forcing else "[tank] forcing_pct" if cfg.forcing_pct else "median measured on the tank"
+    if not A:
+        A = F.forcing_amplitude(D.effective_damping(folder, w, h)) * 100
+    if not (A and math.isfinite(A)):
+        print("The forcing amplitude is unknown: give --forcing (e.g. 0.64) or set [tank] forcing_pct.")
+        return 1
+    r = F.fit(d[:, 0], d[:, 1] / 100, c1, A / 100, omega1, w / 1000,
+              fit_gamma=a.gamma is None, gamma0=a.gamma)
+    print(f"{folder}: {r.n} points, c1 = {c1:.4f}, A = {A:.3f} % ({src})")
+    print("  " + r.message())
+    if math.isfinite(r.eps):
+        print(f"  best: eps = {r.eps:.4g} ± {r.eps_ci95:.3g}, gamma1 = {r.gamma:.5f}, delta1 = {r.delta:.4f} 1/s, "
+              f"ell = {r.ell:.4g} 1/(m² s²), mean error {r.err_rel:.1f} %")
+    if a.save and math.isfinite(r.eps):
+        out = folder / "duffing_fit.dat"
+        np.savetxt(out, [[r.eps, r.eps_ci95, r.gamma, r.gamma_ci95, r.delta, r.ell, r.err_rel, r.n, A, c1,
+                          1.0 if r.valid else 0.0]], fmt="%.7e",
+                   header="eps eps_ci95 gamma gamma_ci95 delta_1/s ell_1/(m2s2) err_rel_pct n_points A_pct c1 valid")
+        print(f"  saved {out}")
+    return 0 if r.valid else 2
 
 
 def _cmd_import(a) -> int:

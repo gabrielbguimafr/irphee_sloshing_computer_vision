@@ -46,6 +46,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("tank", "width_mm", 500),
     ("tank", "water_depth_mm", 400),
     ("tank", "breadth_mm", None),
+    ("tank", "forcing_pct", None),
     ("roi", "y_min", 1), ("roi", "y_max", 100), ("roi", "x_min", 1), ("roi", "x_max", 100),
     ("roi_dots", "y_min", 1), ("roi_dots", "y_max", 100), ("roi_dots", "x_min", 1), ("roi_dots", "x_max", 100),
     ("detection", "filter_mode", "V_drop"),

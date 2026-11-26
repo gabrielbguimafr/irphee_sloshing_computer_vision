@@ -23,6 +23,7 @@ from .. import __version__
 from .calibration_page import CalibrationPage
 from .configuration import ConfigurationPage
 from .damping_page import DampingPage
+from .duffing_page import DuffingPage
 from .home import HomePage
 from .processing import ProcessingPage
 from .results import ResultsPage
@@ -38,6 +39,7 @@ STEPS = [
     ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
     ("Damping", "Damping of the first mode: free decay (motor stopped) and effective damping per frequency",
      "damping"),
+    ("Duffing", "Duffing oscillator fitted to the response curve: the nonlinearity ε", "duffing"),
 ]
 
 
@@ -80,10 +82,16 @@ class MainWindow(QMainWindow):
         self.damping.config_source = lambda: self.processing.cfg_path     # follows the config of Processing
         self.processing.results_saved.connect(self.damping.mark_stale)
 
+        self.duffing = DuffingPage()
+        self.duffing.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.duffing.config_source = lambda: self.processing.cfg_path
+        self.processing.results_saved.connect(self.duffing.mark_stale)
+
         self.pages = QStackedWidget()
         self._page_of_row: dict[int, QWidget] = {}
         pages = {"home": self.home, "configuration": self.configuration, "calibration": self.calibration,
-                 "processing": self.processing, "results": self.results, "damping": self.damping}
+                 "processing": self.processing, "results": self.results, "damping": self.damping,
+                 "duffing": self.duffing}
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")

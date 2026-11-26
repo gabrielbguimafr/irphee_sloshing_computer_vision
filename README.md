@@ -312,6 +312,37 @@ t/T with the envelope), *Log fit*, *Spectrum* (figure 7b) and *γ vs amplitude*.
 *Save tables* writes `damping_decay.dat` and `damping_effective.dat`. Same on
 the command line: `slosh damping <config> [--process-decay 1000d] [--save]`.
 
+### Duffing page
+
+The Duffing oscillator of Bäuerlein & Avila (2021, eq. 4.9),
+X'' + 2γ₁X' + X + εX³ = c₁AΩ²cos Ωt, fitted to the response curve X̂(Ω) of
+the CM. Harmonic balance gives a cubic in u = X̂²,
+(9/16)ε²u³ + (3/2)ε(1−Ω²)u² + [(1−Ω²)² + (2γ₁Ω)²]u − (c₁AΩ²)² = 0, whose
+positive roots are the branches (lower, upper, unstable).
+
+- **ε and γ₁ are fitted together** (the height of the peak, X̂ ≈ c₁A/2γ₁, is
+  set by the damping; a fixed free-decay γ₁ would push its error into ε). γ₁
+  can also be fixed (default: the free-decay γ₁ of the folder).
+- Implicit residual (the cubic at the measured points, no branch to choose),
+  many starting points, **95 % interval of ε** from the Jacobian.
+- **When no valid fit exists, a message says why**: too few points, the
+  optimiser did not converge, a parameter on its search limit, the model
+  missing the points (mean error > 15 %), or ε not determined by the points
+  (its 95 % interval includes 0 — e.g. near the critical depth, where the
+  response is almost linear).
+- Forcing amplitude A: `[tank] forcing_pct` of the configuration (e.g.
+  0.64), else the median measured on the tank (the measured range is shown).
+- Untick points to leave them out. Tabs: *Response curve* (points, branches,
+  unstable branch, linear ε = 0 curve, backbone Ω² = 1 + ¾εX̂²) and *Phase*
+  (measured against the model, as a cross-check). *Save result* writes
+  `duffing_fit.dat`. Command line: `slosh duffing <config> [--forcing 0.64]
+  [--gamma 0.0084] [--save]` (exit code 2 when there is no valid fit).
+
+Same numbers as the MATLAB `FIT_EPS_ALTURAS.m` (A = 0.64 %): 400 mm
+ε = −60.4 ± 4.2 (softening), 146.5 mm −5.9 ± 1.9, 115 mm +3.6 ± 1.6
+(hardening); 125 and 135 mm: no valid fit (ε compatible with 0); 90 mm: mean
+error 15.1 % > 15 %.
+
 On 064_4000 the decay gives δ₁ = 0.064 1/s (γ₁ = 8.2 × 10⁻³; paper:
 0.065 1/s, 8.4 × 10⁻³); the forced runs give γ_eff ≈ 7.5 × 10⁻³ at small
 amplitude, rising to 1.2 × 10⁻² at the response maximum.
@@ -425,6 +456,7 @@ slosh bench configs/my_test.toml                  # measure the best number of p
 slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 slosh damping configs/my_test.toml --process-decay 1000d --save   # damping: decay + per frequency
+slosh duffing configs/my_test.toml --forcing 0.64  # Duffing: epsilon of the response curve
 slosh doctor                                      # is everything there? (installation, folders, every config)
 slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
 ```
