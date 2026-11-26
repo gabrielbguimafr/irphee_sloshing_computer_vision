@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -63,6 +62,7 @@ from PySide6.QtWidgets import (
 from .. import calibrate as C
 from ..config import Config, load_config
 from .info import with_info
+from .validators import DecimalSpinBox, esc
 from .wheel import guard_wheel
 
 # the four points of calibrar_paredes.m + the optional still-water point
@@ -88,7 +88,7 @@ def free_decay_videos(cfg: Config) -> list[Path]:
     except Exception:  # noqa: BLE001
         return []
     stem = Path(cfg.video_pattern).name
-    rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"\d{4}d") + "$", re.IGNORECASE)
+    rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"[0-9]{4}d") + "$", re.IGNORECASE)
     return sorted(p for p in folder.glob("*") if rx.match(p.name)) if folder.is_dir() else []
 
 
@@ -444,13 +444,13 @@ class CalibrationPage(QWidget):
         self.width_label = QLabel()
         self.width_label.setObjectName("mutedText")
         self.width_label.setWordWrap(True)
-        self.dots_mm = QDoubleSpinBox()
+        self.dots_mm = DecimalSpinBox()
         self.dots_mm.setRange(0.1, 100000)
         self.dots_mm.setDecimals(2)
         self.dots_mm.setSuffix(" mm")
         self.dots_mm.setValue(300.0)
         self.dots_mm.valueChanged.connect(self._update_scale)
-        self.fixed_mm = QDoubleSpinBox()
+        self.fixed_mm = DecimalSpinBox()
         self.fixed_mm.setRange(1e-6, 100)
         self.fixed_mm.setDecimals(9)
         self.fixed_mm.setSingleStep(0.001)
@@ -624,7 +624,7 @@ class CalibrationPage(QWidget):
                 cfg.set_output_folder(output_folder)
         except Exception as e:  # noqa: BLE001 — shown to the user
             self.cfg, self.cfg_path = None, path
-            self.banner.setText(f"<b>{path.name}</b> could not be read: {e}")
+            self.banner.setText(f"<b>{esc(path.name)}</b> could not be read: {esc(e)}")
             self._set_enabled(False)
             return False
         self.cfg, self.cfg_path = cfg, path
@@ -751,7 +751,7 @@ class CalibrationPage(QWidget):
             self.state_label.setProperty("state", "ok")
         self.state_label.style().unpolish(self.state_label)
         self.state_label.style().polish(self.state_label)
-        self.banner.setText(f"<b>{cfg.name}</b> — the calibration is saved to <code>{where}</code>. "
+        self.banner.setText(f"<b>{esc(cfg.name)}</b> — the calibration is saved to <code>{esc(where)}</code>. "
                             "It is made once per setup (camera, lighting, depth).")
 
     def _set_enabled(self, on: bool):

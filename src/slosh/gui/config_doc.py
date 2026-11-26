@@ -80,7 +80,7 @@ name = "{name}"
 description = ""      # what this series is (depth, fill level, dye…): shown in the library
 
 [paths]
-video = ""            # {{freq}} is replaced by 0900, 0905...
+video = ""            # {freq} is replaced by 0900, 0905...
 output_data = ""      # results (.dat) and calibration.json
 output_figures = ""   # .png figures
 
@@ -180,7 +180,11 @@ class ConfigDoc:
 
     @classmethod
     def new(cls, name: str = "new_test") -> "ConfigDoc":
-        return cls(tomlkit.parse(TEMPLATE.format(name=name)), None)
+        # the name is set as a TOML value (quoted by tomlkit), never pasted into the text
+        one_line = " ".join(str(name).split())                 # the header comment: no line break
+        doc = tomlkit.parse(TEMPLATE.replace('name = "{name}"', 'name = ""').replace("{name}", one_line))
+        doc["name"] = str(name)
+        return cls(doc, None)
 
     # ------------------------------------------------------------ reading
     def values(self) -> dict:
