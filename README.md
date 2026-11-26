@@ -29,7 +29,8 @@ On Windows, tick *"Add python.exe to PATH"* while installing Python.
    | System | How to open |
    |---|---|
    | **Windows** | **double-click `START_GUI.bat`** |
-   | **Linux / macOS** | in a terminal, inside the project folder: `bash start_gui.sh` |
+   | **macOS** | **double-click `start_gui.command`** (first time: right-click → *Open*, if macOS asks) — or `bash start_gui.sh` in a terminal |
+   | **Linux** | in a terminal, inside the project folder: `./start_gui.sh` (or `bash start_gui.sh`) |
 
 The **first time**, the launcher prepares everything by itself: it creates the
 Python environment (`.venv` folder) and installs the program and the
@@ -291,6 +292,33 @@ the system theme (the choice is remembered).
 | Unexpected error while the interface is open | it is shown in a dialog with the details; the program stays open |
 
 ---
+
+## Where slosh keeps its files
+
+On the first run (interface or `slosh` command) slosh creates its
+**workspace**: a `configs/` folder (the configuration library) and a
+`results/` folder (default place of the results), each with a short README.
+Nothing is overwritten; deleted folders are created again at the next start.
+
+| How slosh runs | Workspace |
+|---|---|
+| from its own folder (clone or zip, `START_GUI.bat` / `start_gui.sh`) | that folder: `configs/` and `results/` next to the code |
+| installed with pip, or its folder is read-only | `slosh` in the documents folder of the system |
+| environment variable `SLOSH_HOME` set | that folder (e.g. a shared drive) |
+
+Documents folder: Windows — the *Documents* folder (also when it was moved,
+e.g. to OneDrive); macOS — `~/Documents`; Linux — `XDG_DOCUMENTS_DIR`
+(`~/.config/user-dirs.dirs`), else `~/Documents`, else the home folder.
+
+The result folders of a configuration (`[paths] output_data`,
+`output_figures`) are created and checked **before** a video is processed:
+a folder that cannot be written stops at once with a message, not after
+minutes of processing. Paths in a `.toml` are relative to the `.toml` and
+use `/`; `~` is the home folder on every system, and a file written on
+Windows with `..\videos\…` also opens on macOS / Linux (an absolute
+Windows path such as `D:\videos` is reported as such there). The settings of
+the interface are kept by Qt where each system expects them, and the replay
+cache in the temporary folder of the system.
 
 ## Manual installation (command line)
 

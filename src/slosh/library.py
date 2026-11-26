@@ -3,8 +3,8 @@
 A configuration (``.toml``) describes one test series: videos, tank, ROIs,
 detection, runs. People keep several — one per depth, fill level, dye,
 camera position — and pick the one to use. The library is a folder of
-``.toml`` files (by default ``configs/`` of this repository; the interface
-can use another one, e.g. a shared drive). Nothing is stored elsewhere: a
+``.toml`` files (by default ``configs/`` of the workspace, see
+:mod:`slosh.paths`; the interface can use another one, e.g. a shared drive). Nothing is stored elsewhere: a
 saved configuration is just its file.
 
 :func:`scan` reads every configuration of some folders into a
@@ -21,7 +21,6 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REPO_CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 
 
 @dataclass

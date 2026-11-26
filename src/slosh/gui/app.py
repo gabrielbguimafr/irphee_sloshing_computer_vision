@@ -44,8 +44,10 @@ def main(argv=None) -> int:
     apply_theme(app, saved_theme())   # default: dark
     _install_error_dialog()
 
+    from ..paths import ENV_HOME, ensure_workspace
     from .main_window import MainWindow  # after QApplication exists
 
+    ws = ensure_workspace()                   # first run: configs/ and results/ of the workspace
     window = MainWindow()
     # folder given on the command line or dropped on the launcher;
     # if it is a file (e.g. a video), open the folder that contains it
@@ -54,6 +56,14 @@ def main(argv=None) -> int:
         p = Path(target)
         window.home.open_folder(p.parent if p.is_file() else p)
     window.show()
+    if ws.problems:
+        QMessageBox.warning(
+            window, "slosh — folders",
+            "The slosh folders could not be created:\n\n" + "\n".join(ws.problems)
+            + f"\n\nThe program works, but choose another folder for the results (Processing → Change…) "
+            f"or set the environment variable {ENV_HOME} to a folder you can write.")
+    elif ws.created:
+        window.statusBar().showMessage(f"First run: slosh folders created in {ws.root}", 15000)
 
     # only for automated launcher tests: quit by itself after N ms
     quit_ms = os.environ.get("SLOSH_GUI_TEST_QUIT_MS")

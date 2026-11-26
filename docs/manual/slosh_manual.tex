@@ -178,6 +178,35 @@ Dropping an experiment folder onto \code{START\_GUI.bat} opens the interface
 directly in that folder. To force a reinstallation, delete \code{.venv} and run
 the launcher again.
 
+\subsection{Where the files go}\label{sec:workspace}
+
+On the first run (interface or command line) \slosh{} creates its
+\emph{workspace} (\code{slosh.paths}): \code{configs/} (configuration library)
+and \code{results/} (default place of the results), each with a short README;
+nothing is ever overwritten.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\slosh{} runs & Workspace \\
+\midrule
+from its own folder (clone, zip, launchers) & that folder \\
+installed with pip, or its folder is read-only & \code{slosh} in the documents folder \\
+\code{SLOSH\_HOME} set & that folder \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The documents folder is the \emph{Documents} known folder on Windows (also when
+moved to OneDrive), \code{\textasciitilde/Documents} on macOS, and
+\code{XDG\_DOCUMENTS\_DIR} on Linux (else \code{\textasciitilde/Documents}, else the
+home folder). Before a video is processed, the result folders of the
+configuration are created and a test file is written: a wrong or read-only
+path stops at once with a message. Paths in a \code{.toml} are relative to the
+file; \code{\textasciitilde} is the home folder everywhere, and \code{\textbackslash}
+of a file written on Windows is read as \code{/} on macOS and Linux.
+
 \subsection{Manual installation}
 
 \begin{lstlisting}[language=bash]

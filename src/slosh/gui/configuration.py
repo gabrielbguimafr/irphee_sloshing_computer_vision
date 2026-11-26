@@ -55,17 +55,16 @@ from .validators import FREQ_RX as FREQ_CODE_RX
 from .validators import (DECIMAL_RX, INT_RX, MAX_TEXT, NAME_RX, DecimalSpinBox, NumericDelegate,
                          esc, parse_number, restrict, safe_name)
 from .info import with_info
+from ..paths import configs_dir, results_dir
 from .live import FrameView
 from .wheel import guard_wheel
 from .processing import (
-    REPO_CONFIGS,
     _remember_config,
     config_candidates,
     output_override,
     set_output_override,
 )
 
-REPO_RESULTS = REPO_CONFIGS.parent / "results"
 ROI_COLORS = {"roi": QColor(255, 140, 0), "roi_dots": QColor(230, 60, 230)}
 ROI_NAMES = {"roi": "surface ROI", "roi_dots": "dots ROI"}
 def keep_precise(shown: float, original, decimals: int):
@@ -402,7 +401,7 @@ class ConfigurationPage(QWidget):
         choose.setToolTip("data/ and figures/ are created inside the folder you choose")
         choose.clicked.connect(self._choose_results_folder)
         default = QPushButton("slosh results/")
-        default.setToolTip(f"{REPO_RESULTS}/<name>/data and …/figures")
+        default.setToolTip(f"{results_dir()}/<name>/data and …/figures")
         default.clicked.connect(self._default_results_folder)
         self.open_results_button = QPushButton("Open")
         self.open_results_button.setToolTip("Open the data folder")
@@ -824,8 +823,8 @@ class ConfigurationPage(QWidget):
             return
         self.doc = ConfigDoc.new(name)
         v = self.doc.values()
-        v["paths"]["output_data"] = (REPO_RESULTS / name / "data").as_posix()
-        v["paths"]["output_figures"] = (REPO_RESULTS / name / "figures").as_posix()
+        v["paths"]["output_data"] = (results_dir() / name / "data").as_posix()
+        v["paths"]["output_figures"] = (results_dir() / name / "figures").as_posix()
         self._fill(v)
         self._fill_file_box()
         self._changed()
@@ -1121,7 +1120,7 @@ class ConfigurationPage(QWidget):
         self.colors_from_cal.setEnabled(self._calibration_colors() is not None)
 
     def _base(self) -> Path:
-        return self.doc.path.parent if self.doc and self.doc.path else REPO_CONFIGS
+        return self.doc.path.parent if self.doc and self.doc.path else configs_dir()
 
     def _abs(self, text: str) -> Path | None:
         if not text:
@@ -1298,13 +1297,13 @@ class ConfigurationPage(QWidget):
     def _choose_results_folder(self):
         cur = self._abs(self.data_edit.text().strip())
         p = QFileDialog.getExistingDirectory(self, "Results folder (data/ and figures/ are created inside)",
-                                             str(cur.parent if cur else REPO_RESULTS))
+                                             str(cur.parent if cur else results_dir()))
         if p:
             self._set_results_folder(Path(p))
 
     def _default_results_folder(self):
         name = safe_name(self.name_edit.text()) or "results"
-        self._set_results_folder(REPO_RESULTS / name)
+        self._set_results_folder(results_dir() / name)
 
     def _open_results(self):
         d = self._abs(self.data_edit.text().strip())

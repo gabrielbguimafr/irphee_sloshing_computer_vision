@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -50,6 +51,7 @@ from PySide6.QtWidgets import (
 from ..calibration import load_for_config
 from ..config import Config, load_config
 from ..filenames import find_series
+from ..paths import configs_dir, example_configs_dir, prepare_output
 from ..pipeline import omega_nondim
 from ..surface import describe_mode
 from ..video import decoder_info
@@ -59,8 +61,6 @@ from .replay import SessionCache
 from .worker import ProcessingWorker
 
 MAX_RECENT_CONFIGS = 8
-# configs shipped with the repository (exists in an editable install / a clone)
-REPO_CONFIGS = Path(__file__).resolve().parents[3] / "configs"
 
 STATE_TEXT = {
     "idle": "Not selected",
@@ -111,10 +111,10 @@ def recent_configs() -> list[str]:
 
 
 def library_folder() -> Path:
-    """Folder of the configuration library (default: configs/ of slosh)."""
+    """Folder of the configuration library (default: configs/ of the workspace, :mod:`slosh.paths`)."""
     v = _settings().value("library/folder", "")
-    p = Path(v) if v else REPO_CONFIGS
-    return p if p.is_dir() else REPO_CONFIGS
+    p = Path(v) if v else configs_dir()
+    return p if p.is_dir() else configs_dir()
 
 
 def set_library_folder(folder: Path | None) -> None:
@@ -184,8 +184,8 @@ def config_candidates(folder: Path | None) -> list[Path]:
         except OSError:
             pass
     found += [Path(p) for p in recent_configs()]
-    for lib in dict.fromkeys([library_folder(), REPO_CONFIGS]):     # the library, then the shipped ones
-        if lib.is_dir():
+    for lib in dict.fromkeys([library_folder(), configs_dir(), example_configs_dir()]):   # library, then examples
+        if lib is not None and lib.is_dir():
             found += sorted(p for p in lib.glob("*.toml") if not p.name.startswith("."))
     unique: list[Path] = []
     for p in found:
@@ -1130,6 +1130,16 @@ class ProcessingPage(QWidget):
         if self.queue.remaining() == 0:
             self.message.emit("Nothing to process: tick one or more videos in the queue.")
             return
+        try:                                      # before minutes of processing: can the results be written?
+            made = prepare_output(self.cfg.output_data, self.cfg.output_figures if self.cfg.save_figures else None)
+        except OSError as e:
+            self.log(f"Not started: {e}")
+            QMessageBox.warning(self, "Processing not started",
+                                f"{e}\n\nChoose another output folder (Change… next to Output) or fix the "
+                                "[paths] of the configuration.")
+            return
+        for d in made:
+            self.log(f"Created the result folder {d}")
         self.queue.finished_this_session = 0
         self._replay_pause()
         self._live = True                         # a new run follows the processing
