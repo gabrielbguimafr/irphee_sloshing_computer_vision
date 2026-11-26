@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import readiness
 from ..calibration import load_for_config
 from ..config import Config, load_config
 from ..filenames import find_series
@@ -156,6 +157,15 @@ def set_output_override(cfg_path: Path, folder: Path | None) -> None:
     _settings().setValue(OUTPUT_KEY, json.dumps(d))
 
 
+def folder_has_videos(folder: Path) -> bool:
+    """True when ``folder`` has frequency videos (``<prefix>_<freq>.mp4``)."""
+    from .scan import list_folder, summarize
+    try:
+        return bool(summarize(folder, list_folder(folder)).videos_freq)
+    except OSError:
+        return False
+
+
 def _same_dir(a: Path, b: Path) -> bool:
     try:
         return a.resolve() == b.resolve()
@@ -225,6 +235,8 @@ class ProcessingPage(QWidget):
     results_saved = Signal(object, str, str)   # output folder, config name, frequency
     show_results_requested = Signal()
     edit_requested = Signal(object)  # Path of the config to open on the Configuration page
+    create_requested = Signal(object)  # folder (or None): start the set-up guide for a new configuration
+    fix_requested = Signal(object, str)  # config path, guide step that fixes what is missing
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -244,6 +256,7 @@ class ProcessingPage(QWidget):
         self._filling = False
         self._job_info: dict = {}
         self._pcts: dict = {}                  # queue index -> % of every running video
+        self._problems: list = []              # what the configuration still misses (slosh.readiness)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 0)
@@ -821,23 +834,53 @@ class ProcessingPage(QWidget):
 
     # ================================================================ config
     def set_folder(self, folder: Path | None):
-        """Called when the Home page opens/navigates a folder."""
+        """Called when the Home page opens/navigates a folder.
+
+        The configuration whose videos are in the folder is loaded. A folder of
+        videos that no configuration uses leaves Processing empty (with *Create a
+        configuration*): a configuration of other videos is never loaded on its
+        own. A folder without videos keeps the current configuration; at start-up
+        the one used last time is loaded (never an example of the repository)."""
         self.folder = Path(folder) if folder else None
         if self.is_running():
             return
         self._fill_config_box()
-        want = None
-        if self.folder:
-            want = next((p for p in self._config_paths() if config_matches_folder(p, self.folder)), None)
-        if want is None and self.cfg_path is not None:
-            want = self.cfg_path
-        if want is None:
-            want = next(iter(self._config_paths()), None)
-        if want is not None and (self.cfg_path is None or not _same_dir(want, self.cfg_path)
-                                 or self.cfg is None):
-            self.load_config(want)
+        if self.folder is None:
+            if self.cfg is None:
+                last = next(iter(recent_configs()), None)
+                if last is not None:
+                    self.load_config(Path(last))
+                else:
+                    self.unload()
+            return
+        want = next((p for p in self._config_paths() if config_matches_folder(p, self.folder)), None)
+        if want is not None:
+            if self.cfg_path is None or not _same_dir(want, self.cfg_path) or self.cfg is None:
+                self.load_config(want)
+            else:
+                self._select_in_box(self.cfg_path)
+        elif folder_has_videos(self.folder):
+            self.unload()                           # the current configuration is about other videos
         else:
             self._select_in_box(self.cfg_path)
+
+    def unload(self):
+        """No configuration: empty queue, *Create a configuration* in the bar."""
+        if self.is_running():
+            return
+        self.cfg, self.cfg_path = None, None
+        self.queue = JobQueue()
+        self._problems = []
+        self._fill_config_box()
+        self._fill_tree()
+        self._fill_config_info()
+        self._update_buttons()
+
+    def tick(self, codes) -> int:
+        """Ticks exactly the runs ``codes`` in the queue (videos that exist); returns how many."""
+        codes = {str(c) for c in codes}
+        self._check_where(lambda j: j.freq in codes)
+        return sum(1 for j in self.queue.jobs if j.checked)
 
     def _config_paths(self) -> list[Path]:
         return [self.config_box.itemData(i) for i in range(self.config_box.count())
@@ -852,6 +895,8 @@ class ProcessingPage(QWidget):
         self.config_box.clear()
         if not paths:
             self.config_box.addItem("No configuration found — use Browse…", None)
+        elif self.cfg_path is None:
+            self.config_box.addItem("— no configuration loaded: choose one, or create one —", None)
         for p in paths:
             match = bool(self.folder) and config_matches_folder(p, self.folder)
             self.config_box.addItem(f"{p.name}    —    {p.parent}" + ("    (videos in this folder)" if match else ""), p)
@@ -931,7 +976,19 @@ class ProcessingPage(QWidget):
             return
         cfg = self.cfg
         if cfg is None:
-            self.config_info.addWidget(self._chip("Choose a configuration (.toml) to fill the queue", "warn"))
+            self._problems = []
+            has_videos = self.folder is not None and folder_has_videos(self.folder)
+            self.config_info.addWidget(self._chip(
+                f"No configuration uses the videos of {self.folder.name}" if has_videos else
+                "No configuration loaded", "warn",
+                "A video is processed only with a configuration: its runs (time windows), the tank, the ROIs and "
+                "the calibration."))
+            create = QPushButton("Create a configuration…")
+            create.setObjectName("primary")
+            create.setToolTip("Step-by-step guide: videos, tank, ROIs, time windows, results folder, calibration")
+            create.clicked.connect(lambda: self.create_requested.emit(self.folder if has_videos else None))
+            self.config_info.addWidget(create)
+            self.config_info.addWidget(QLabel("or choose one in the list above (Browse… for any .toml)"))
             self.config_info.addStretch(1)
             return
         n = len(self.queue)
@@ -977,7 +1034,26 @@ class ProcessingPage(QWidget):
         self.output_button.setMenu(menu)
         self.output_button.setEnabled(not self.is_running())
         self.config_info.addWidget(self.output_button)
-        self.config_info.addStretch(1)
+        self._problems = readiness.check(cfg)
+        if self._problems:
+            lab = QLabel("Not ready: " + readiness.summary(self._problems))
+            lab.setObjectName("notReady")
+            lab.setTextFormat(Qt.PlainText)
+            lab.setWordWrap(True)
+            lab.setMinimumWidth(120)
+            lab.setToolTip("A video is processed only with a complete configuration:\n\n"
+                           + "\n".join(f"• {p.text}" + (f"\n   ({p.detail})" if p.detail else "")
+                                        for p in self._problems))
+            self.config_info.addWidget(lab, 1)
+            step = self._problems[0].step
+            fix = QPushButton(f"Fix: {readiness.STEP_TITLES[step]} →")
+            fix.setObjectName("primary")
+            fix.setToolTip("Opens the set-up guide at the step that fixes it")
+            path = self.cfg_path
+            fix.clicked.connect(lambda: self.fix_requested.emit(path, step))
+            self.config_info.addWidget(fix)
+        else:
+            self.config_info.addStretch(1)
 
     def _choose_output(self):
         start = output_override(self.cfg_path) or (self.cfg.output_data.parent if self.cfg else Path.home())
@@ -1131,6 +1207,9 @@ class ProcessingPage(QWidget):
     def start(self):
         if self.is_running() or self.cfg is None:
             return
+        if self._problems:                        # never processed with an incomplete configuration
+            self.message.emit("Not ready: " + readiness.summary(self._problems))
+            return
         if self.queue.remaining() == 0:
             self.message.emit("Nothing to process: tick one or more videos in the queue.")
             return
@@ -1196,9 +1275,12 @@ class ProcessingPage(QWidget):
 
     def _update_buttons(self):
         running = self.is_running()
-        self.start_button.setEnabled(not running and self.cfg is not None and self.queue.remaining() > 0)
+        self.start_button.setEnabled(not running and self.cfg is not None and self.queue.remaining() > 0
+                                     and not self._problems)
         n = self.queue.remaining()
         self.start_button.setText(f"Start ({n})" if n and not running else "Start")
+        self.start_button.setToolTip("Not ready: " + "; ".join(p.text for p in self._problems) if self._problems
+                                     else "Process the ticked videos")
         self.pause_button.setEnabled(running)
         self.step_button.setEnabled(running and self.pause_button.isChecked()
                                     and not (self.worker is not None and self.worker.parallel))

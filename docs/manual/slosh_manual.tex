@@ -605,6 +605,24 @@ The interface has a sidebar with the steps \menu{Home}, \menu{Configuration},
 light and the system theme. Unexpected errors are shown in a dialog with the
 details; the program stays open.
 
+\subsection{Set-up guide}\label{sec:gui-guide}
+
+A video is processed only with a complete configuration. When there is none,
+or it lacks something, a bar above the pages goes through eight steps:
+videos, tank and depth, regions (ROIs), time windows, results folder, save,
+calibration, process. Each step opens its page, highlights the part of the
+form and says what is missing; it is done when its check passes
+(\code{slosh.readiness}). One can go back to any step and forward up to the
+first one not done. A new configuration has the tank width and the water
+depth \emph{not set} (0) and the ROIs at a placeholder, so nothing is taken from
+a default silently. For the time windows, \menu{Show the motion over the video}
+plots the mean absolute difference of consecutive frames at every key frame
+(about one per second, \code{slosh.motion}) inside the surface ROI (liquid) and
+the dots ROI (tank): the steady state is where the liquid curve is flat; a left
+click sets $t_\text{start}$, a right click $t_\text{end}$. The calibration
+follows the save, since it is written into the file. The last step opens
+Processing with the videos ticked; it starts only with \menu{Start}.
+
 \subsection{Home}
 
 \begin{figure}[H]
@@ -631,7 +649,10 @@ preview shows the first frame and the metadata of the selected video.}
         (to choose from when several use them) and where its results go: the
         data and figures folders, whether they come from the file or were
         chosen in the interface, and how many runs already have results there;
-        \menu{Results folder\ldots} sends them elsewhere.
+        \menu{Results folder\ldots} sends them elsewhere. With a video
+        selected in the table, only that video is ticked; a selected video the
+        configuration does not list is added to it and the set-up guide asks
+        for its time window.
         When none does, it offers to create one on the Configuration page, with
         the video pattern and one run per video filled in; the steady-state
         window of each run, the depth and the ROIs are then given and the file
@@ -794,7 +815,14 @@ synchronised with the replayed frame, and the Information panel.}
 
 \paragraph{Configuration bar.} Pick the \code{.toml}: the list has the configs of
 the open folder, the recent ones and those in \code{configs/}; the one whose
-videos are in the folder opened on Home is chosen automatically. Chips tell
+videos are in the folder opened on Home is chosen automatically. A
+configuration of other videos is never loaded on its own: for a folder of
+videos no configuration uses, the page stays empty with \menu{Create a
+configuration\ldots} (the set-up guide, section~\ref{sec:gui-guide}). Start is
+blocked while the configuration is incomplete (tank width or water depth not
+set, an ROI not drawn or outside the frame, no calibration or one made for
+other ROIs); \emph{Not ready} says why and \menu{Fix} opens the guide at that
+step. \code{slosh run} refuses an incomplete configuration too. Chips tell
 whether every video exists, whether the calibration is usable, the filter /
 decoder / depth / error type, and where the results go. \menu{Results
 folder\ldots} $\to$ \menu{Save the results in another folder\ldots} saves the
