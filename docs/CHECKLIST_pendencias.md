@@ -17,8 +17,8 @@ Marque com `[x]` ao concluir.
 ## Processamento
 - [x] **9. Processamento paralelo** — leitura antecipada em thread (1,43×) + vários vídeos em processos (`--jobs`, `[processing] jobs`, campo *Parallel*; `auto` pelos núcleos físicos / núcleos de desempenho do Mac M e pela memória); `slosh bench`; resultados idênticos ao sequencial.
 - [x] **10. `merge_summary` para `slosh run --freq`** — a linha de comando junta as linhas como a interface (em ordem de Ω; figuras de resposta a partir dos arquivos); `--replace-summary` recomeça.
-- [ ] **11. Reprocessar 064_4000 com o decoder `auto`**.
-- [ ] **12. Configs para as outras profundidades**.
+- [x] **11. Reprocessar 064_4000 com o decoder `auto`** — 18/18 vídeos; vs MATLAB V12 (`dados_barras_erro_std.dat`): diferença mediana 0,01 barra de erro, máxima 1,03 (`docs/validation/064_4000.md`). Pendente: 0905 e 0930 saem 1 frame deslocados no modo `seek` (resultados iguais).
+- [x] **12. Configs para as outras profundidades** — biblioteca de configurações (Ctrl+L: abrir, usar, duplicar para outra profundidade, importar, lixeira; pasta configurável; campo *description*), `slosh import-matlab` e as configs 064_0900/1150/1250/1350/1465 em `configs/` com as calibrações MATLAB.
 
 ## Projeto
 - [ ] **13. Vídeo de exemplo + CI** — vídeo curto no repositório e testes automáticos no GitHub.

@@ -57,6 +57,7 @@ class MainWindow(QMainWindow):
         # a saved configuration is used by Processing right away (unless it is running)
         self.configuration.config_saved.connect(self._config_saved)
         self.configuration.config_opened.connect(self._config_opened)
+        self.configuration.library_requested.connect(self.show_library)
         self.processing.edit_requested.connect(self._edit_config)
 
         self.calibration = CalibrationPage()
@@ -124,6 +125,29 @@ class MainWindow(QMainWindow):
         self._folder_changed(None)
         self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
 
+    def show_library(self):
+        """The saved configurations: open one, use it, duplicate, import, remove."""
+        from .library_dialog import LibraryDialog
+        current = (self.configuration.doc.path if self.configuration.doc is not None and self.configuration.doc.path
+                   else self.processing.cfg_path)
+        dlg = LibraryDialog(self.processing.folder, current=current, parent=self)
+        dlg.open_requested.connect(self._library_open)
+        dlg.use_requested.connect(self._library_use)
+        dlg.exec()
+        self.processing._fill_config_box(self.processing.cfg_path)   # new / removed files in the lists
+        self.configuration._fill_file_box()
+
+    def _library_open(self, path):
+        self.show_step("Configuration")
+        self.configuration.open(path)
+
+    def _library_use(self, path):
+        if self.processing.is_running():
+            QMessageBox.information(self, "Configuration library", "Processing is running: stop it first.")
+            return
+        self.processing.load_config(path)
+        self.show_step("Processing")
+
     def _export_replay(self):
         self.show_step("Processing")
         self.processing.export_replay()
@@ -133,6 +157,7 @@ class MainWindow(QMainWindow):
         m.addAction(QAction("&Open folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
         m.addAction(QAction("&Refresh", self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
         m.addSeparator()
+        m.addAction(QAction("Configuration &library…", self, shortcut="Ctrl+L", triggered=self.show_library))
         m.addAction(QAction("&Export replay…", self, shortcut="Ctrl+E", triggered=self._export_replay))
         m.addSeparator()
         m.addAction(QAction("&Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))

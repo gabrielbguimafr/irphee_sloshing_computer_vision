@@ -1,0 +1,63 @@
+# 064_1350 — slosh configuration
+# Relative paths are resolved from THIS file's folder.
+# ROIs use the MATLAB convention (1-based, inclusive pixels).
+
+name = "064_1350"
+description = "series 064, water depth 135 mm (imported from 064 1350 DADOS.txt)"      # what this series is (depth, fill level, dye…): shown in the library
+
+[paths]
+video = "../../0_64_por_cento/1350/064_1350_{freq}.mp4"            # {freq} is replaced by 0900, 0905...
+output_data = "../results/064_1350/data"      # results (.dat) and calibration.json
+output_figures = "../results/064_1350/figures"   # .png figures
+decay_calibration = "../../0_64_por_cento/1350/dados_brutos/calibracao_decaimento.mat"
+wall_offsets = "../../0_64_por_cento/1350/dados_brutos/offsets_paredes.mat"
+
+[calibration]          # how `slosh calibrate` works
+wall_video = ""        # video where the walls and dots are clicked ("" = first run)
+wall_frame = 5         # frame with the tank at rest
+decay_video = ""       # free-decay video ("" = the only *_<f>d video next to the runs)
+rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
+rest_frames = 180
+px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
+scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
+
+[tank]
+width_mm = 500
+water_depth_mm = 135
+
+[roi]          # window containing the free surface
+y_min = 1700
+y_max = 2583
+x_min = 273
+x_max = 1539
+
+[roi_dots]     # band containing the two tracking dots
+y_min = 1920
+y_max = 2066
+x_min = 273
+x_max = 1539
+
+[detection]
+filter_mode = "M_zero_cross"
+search_window = 200
+y_max_search = 700
+wall_margin_px = 8
+crest_trough_exclude_pct = 1.0   # % of the columns ignored at each end for crest / trough (0 = max / min)
+y_ref_mode = "flat"   # still water: "flat" (one row, V12) | "tilted" (line fitted at rest, per column)
+dot_enhance = false
+dot_enhance_method = "tophat"
+
+[reading]
+mode = "seek"
+decoder = "auto"
+
+[output]
+save_eta = true
+error_type = "std"
+save_figures = true
+figure_prefix = "064"
+
+[runs]
+freq    = ["0950", "0960", "0970", "0980", "0985", "0990", "0995", "1000", "1010", "1020", "1030", "1050", "1070", "1110"]
+t_start = [10, 20, 20, 10, 30, 20, 40, 30, 30, 20, 30, 20, 10, 10]
+t_end   = [40, 40, 40, 40, 60, 60, 80, 60, 60, 50, 60, 50, 30, 30]

@@ -27,6 +27,7 @@ from ..config import CalibrationParams, load_config, normalize_legacy
 # (section, key, default). "" = top level. None = optional (absent by default).
 FIELDS: list[tuple[str, str, object]] = [
     ("", "name", ""),
+    ("", "description", ""),
     ("paths", "video", ""),
     ("paths", "output_data", ""),
     ("paths", "output_figures", ""),
@@ -74,6 +75,7 @@ TEMPLATE = '''# {name} — slosh configuration
 # ROIs use the MATLAB convention (1-based, inclusive pixels).
 
 name = "{name}"
+description = ""      # what this series is (depth, fill level, dye…): shown in the library
 
 [paths]
 video = ""            # {{freq}} is replaced by 0900, 0905...
