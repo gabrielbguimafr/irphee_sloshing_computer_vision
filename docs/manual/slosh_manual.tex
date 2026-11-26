@@ -801,9 +801,11 @@ keeps every frame of every video: the child processes write the frames
 directly into the session cache, so no image crosses between processes.
 
 \begin{note}[Partial series]
-When only some frequencies are processed, the response files are
-\emph{merged}: the rows of the processed frequencies are replaced, the others
-are kept, and the response figures are redrawn from the merged files.
+When only some frequencies are processed (here or with \code{slosh run
+--freq}), the response files are \emph{merged}: the rows of the processed
+frequencies are replaced, the others are kept, the rows stay in $\Omega$
+order, and the response figures are redrawn from the merged files.
+\code{slosh run --replace-summary} starts the response files over.
 \end{note}
 
 \subsection{Results}\label{sec:gui-results}
@@ -881,6 +883,7 @@ slosh gui [folder]                                # graphical interface
 \code{--output DIR} & results in \code{DIR/data} and \code{DIR/figures} \\
 \code{--show-frames}, \code{--display-step N} & detection window (\key{space} pause, \key{$\rightarrow$} next frame, \key{q} close) \\
 \code{--no-figures} & do not write the \code{.png} files \\
+\code{--replace-summary} & delete the response files first (by default the rows of other frequencies are kept) \\
 \code{--y-ref-mode flat|tilted} & override \code{[detection] y\_ref\_mode} \\
 \code{--jobs auto|N} & videos at the same time (\S\ref{sec:parallel}); \code{--show-frames} forces 1 \\
 \midrule

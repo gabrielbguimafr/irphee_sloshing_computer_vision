@@ -52,3 +52,21 @@ def test_file_with_other_columns_is_rewritten(tmp_path):
     ph = _rows(tmp_path, "phase")
     assert ph.shape == (1, 3) and ph[0, 1] == -40.0
     assert any("columns" in n for n in notes)
+
+
+def test_a_new_frequency_lands_in_omega_order(tmp_path):
+    cfg = _cfg(tmp_path)
+    save_summary(cfg, [_result("0900", -5.0), _result("1000", -170.0)])
+    merge_summary(cfg, [_result("0950", -45.0)], log=lambda *_: None)
+    np.testing.assert_allclose(_rows(tmp_path, "phase")[:, 0], [0.90, 0.95, 1.00])
+    np.testing.assert_allclose(_rows(tmp_path, "phase")[:, 1], [-5.0, -45.0, -170.0])
+
+
+def test_clear_summary_removes_only_the_response_files(tmp_path):
+    from slosh.pipeline import clear_summary
+    cfg = _cfg(tmp_path)
+    save_summary(cfg, [_result("0900", -5.0)])
+    (tmp_path / "cm_x_0900.dat").write_text("1 2\n")
+    removed = clear_summary(cfg, log=lambda *_: None)
+    assert len(removed) == 8 and not (tmp_path / response_name("phase")).exists()
+    assert (tmp_path / "cm_x_0900.dat").exists()

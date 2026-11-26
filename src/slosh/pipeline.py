@@ -5,13 +5,14 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
 from .calibration import Calibration
 from .config import Config, Run
 from .dots import DotTracker, enhance_dot
-from .filenames import find_response, response_name, series_name
+from .filenames import RESPONSE, find_response, response_name, series_name
 from .matlab_compat import round_half_away, save_ascii
 from .physics import (
     clean_crest_series,
@@ -424,12 +425,32 @@ def merge_summary(cfg: Config, results: list[VideoResult], log=print) -> None:
                         used[j[0]] = True
                 rows += [new[j] for j in np.flatnonzero(~used)]
                 merged = np.vstack(rows)
+                merged = merged[np.argsort(merged[:, 0], kind="stable")]   # a new frequency lands in Ω order
         save_ascii(out / response_name(kind), merged)
+
+
+def clear_summary(cfg: Config, log=print) -> list[Path]:
+    """Deletes the response files (current names) of ``output_data``, so the
+    next run starts the response curves from scratch (``--replace-summary``)."""
+    removed = []
+    for names in RESPONSE.values():
+        p = Path(cfg.output_data) / names[0]
+        if p.is_file():
+            p.unlink()
+            removed.append(p)
+    if removed:
+        log(f"Response files removed ({len(removed)}): the curves start from this run only.")
+    return removed
 
 
 def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=print,
               viewer=None) -> list[VideoResult]:
-    """Processes the series in order, passing the dot anchor from video to video (as in V12)."""
+    """Processes the series in order, passing the dot anchor from video to video (as in V12).
+
+    The response files are MERGED after every video (:func:`merge_summary`):
+    processing only some frequencies replaces their rows and keeps the
+    others, as in the interface. On an empty folder the files are those of V12.
+    """
     results = []
     anchor = None
     for run in cfg.runs:
@@ -439,7 +460,7 @@ def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=pr
         anchor = r.prev_anchor
         save_video_result(cfg, r)
         results.append(r)
-        save_summary(cfg, results)  # incremental, as in V12
+        merge_summary(cfg, [r], log=log)  # incremental, as in V12; other frequencies kept
         if cfg.save_figures:
             save_figures(cfg, r, results, log)
     return results
@@ -457,14 +478,8 @@ def save_figures(cfg: Config, r: VideoResult, results: list[VideoResult], log=pr
             r.amp_left, r.amp_right, r.crest_series_pct, r.trough_series_pct, prefix=cfg.figure_prefix,
         )
         f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
-        col = lambda a: np.array([getattr(x, a) for x in results])  # noqa: E731
-        plots.response_figures(
-            cfg.output_figures, f1_hz, np.array([omega_axis(x.freq) for x in results]),
-            crest_pct=col("crest_pct"), trough_pct=col("trough_pct"), phase_deg=col("phase_deg"),
-            x_hat_pct=col("x_hat_pct"), y_hat_pct=col("y_hat_pct"),
-            err_crest=col("err_crest_pct"), err_trough=col("err_trough_pct"),
-            err_phase=col("err_phase_deg"), err_x=col("err_x_hat_pct"), err_y=col("err_y_hat_pct"),
-        )
+        # the response curves from the files: every frequency of the folder, not only this run
+        plots.response_figures_from_files(cfg.output_data, cfg.output_figures, f1_hz)
         log(f"  Figures saved in: {cfg.output_figures}")
     except Exception as e:  # noqa: BLE001 — a figure never stops the processing
         log(f"  WARNING: figures failed ({e}) — continuing.")
