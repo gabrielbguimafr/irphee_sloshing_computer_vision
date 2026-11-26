@@ -105,8 +105,9 @@ def analyze_video(
     shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
 
     ``progress`` (optional) is called after every frame as
-    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm)`` with the
-    raw CM of that frame (before the DC removal). An exception raised by it
+    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm, tank_mm)``
+    with the raw CM and tank position of that frame (before the DC removal;
+    tank = centre of the dots − centre at rest, in mm). An exception raised by it
     stops the processing of the video and is passed on to the caller (the
     interface uses this for its Stop button); the video file is closed anyway.
 
@@ -226,6 +227,7 @@ def analyze_video(
                     wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r),
                     rest_center=cal.rest_center_x - roi.x0, dots_xy=dots_xy,
                     cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
+                    tank_mm=(center - cal.rest_center_x) * px,
                 )
                 now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
 
@@ -233,7 +235,7 @@ def analyze_video(
                 el = time.perf_counter() - t0
                 log(f"    frame {k} ({k - fs + 1}/{fe - fs + 1}) — {(k - fs + 1) / el:.1f} frames/s")
             if progress is not None:
-                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm)
+                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm, (center - cal.rest_center_x) * px)
                 tick = time.perf_counter()   # a pause in the interface is not reading time
     finally:
         vs.close()

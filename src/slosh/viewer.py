@@ -148,7 +148,7 @@ class FrameViewer:
 
     # ------------------------------------------------------------------ frame
     def show(self, *, freq, k, fps, roi_rgb, profile, y_max, y_ref, mid, col_l, col_r,
-             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm, y_ref_slope=0.0):
+             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm, y_ref_slope=0.0, tank_mm=None):
         """Draws one frame. Coordinates in 0-based px of the surface ROI."""
         if not self.active:
             return

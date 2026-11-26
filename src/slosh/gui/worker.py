@@ -365,15 +365,16 @@ class ProcessingWorker(QThread):
         self._t_job = time.perf_counter()
         self._paused_s = 0.0
         self._last_progress = 0.0
-        self._buf_t, self._buf_x, self._buf_y = [], [], []
+        self._buf_t, self._buf_x, self._buf_y, self._buf_tank = [], [], [], []
         self._last = None
 
-    def _on_frame(self, k, fs, fe, fps, cm_x_mm, cm_y_mm):
+    def _on_frame(self, k, fs, fe, fps, cm_x_mm, cm_y_mm, tank_mm=np.nan):
         if self.stop_requested:
             raise Stopped
         self._buf_t.append(k / fps)
         self._buf_x.append(float(cm_x_mm))
         self._buf_y.append(float(cm_y_mm))
+        self._buf_tank.append(float(tank_mm))
         self._last = (k, fs, fe, fps)
         now = time.perf_counter()
         if now - self._last_progress >= PROGRESS_INTERVAL_S:
@@ -401,6 +402,6 @@ class ProcessingWorker(QThread):
             "freq": self._freq, "index": self._index, "k": k, "frame_start": fs, "frame_end": fe, "fps_video": fps,
             "done": done, "total": fe - fs + 1, "speed": done / elapsed, "elapsed": elapsed,
             "f_exc": self._f_exc, "paused": paused, "final": final,
-            "t": self._buf_t, "cm_x": self._buf_x, "cm_y": self._buf_y,
+            "t": self._buf_t, "cm_x": self._buf_x, "cm_y": self._buf_y, "tank": self._buf_tank,
         })
-        self._buf_t, self._buf_x, self._buf_y = [], [], []
+        self._buf_t, self._buf_x, self._buf_y, self._buf_tank = [], [], [], []

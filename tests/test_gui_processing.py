@@ -98,8 +98,9 @@ def _fake_analyze(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, v
             viewer.show(freq=run.freq, k=k, fps=60.0, roi_rgb=np.zeros((40, 60, 3), np.uint8),
                         profile=np.full(60, 10.0), y_max=35, y_ref=10.0, mid=30, col_l=5, col_r=55,
                         wall_l=3, wall_r=57, rest_center=30.0, dots_xy=[(10.0, 45.0)],
-                        cm_xy=(30.0, 20.0), cm_mm=(np.sin(k / 5), 0.1 * np.cos(k / 5)))
-        progress(k, 1, n, 60.0, np.sin(k / 5), 0.1 * np.cos(k / 5))
+                        cm_xy=(30.0, 20.0), cm_mm=(np.sin(k / 5), 0.1 * np.cos(k / 5)),
+                        tank_mm=3.0 * np.sin(k / 7))
+        progress(k, 1, n, 60.0, np.sin(k / 5), 0.1 * np.cos(k / 5), 3.0 * np.sin(k / 7))
         time.sleep(SLOW["sleep"])
     t = np.arange(1, n + 1) / 60.0
     z = np.zeros(n)
@@ -213,8 +214,9 @@ def test_panels_close_reopen_and_follow_the_tick_boxes(page):
     page.show()
     QApplication.processEvents()
     d = page.docks
-    assert set(d) == {"queue", "log", "cm_x", "cm_y", "info"}
-    assert all(not x.isHidden() for x in d.values())
+    assert set(d) == {"queue", "log", "cm_x", "tank", "cm_y", "info"}
+    assert [k for k, x in d.items() if x.isHidden()] == ["cm_y"]      # CM Y off by default, Tank on
+    assert page.show_tank.isChecked() and not page.show_y.isChecked()
 
     d["log"].close()                                   # the × of the panel
     assert d["log"].isHidden() and not d["log"].toggleViewAction().isChecked()
@@ -225,8 +227,12 @@ def test_panels_close_reopen_and_follow_the_tick_boxes(page):
     assert d["cm_x"].isHidden()
     d["cm_x"].toggleViewAction().trigger()             # panel -> bottom bar
     assert page.show_x.isChecked()
+    d["cm_y"].toggleViewAction().trigger()             # panel -> bottom bar
+    assert page.show_y.isChecked()
     d["cm_y"].close()
     assert not page.show_y.isChecked()
+    d["tank"].close()
+    assert not page.show_tank.isChecked()
     page.hide()
 
 
@@ -243,7 +249,7 @@ def test_animation_only_hides_and_restores_the_same_panels(page):
     assert page.frame_view.width() > w0                # the animation got the space
     assert page.show_x.isChecked()                     # the tick boxes keep the user's choice
     page.toggle_focus()
-    assert [k for k, x in d.items() if x.isHidden()] == ["info"]
+    assert [k for k, x in d.items() if x.isHidden()] == ["cm_y", "info"]
     assert not page.focus_action.isChecked()
     page.hide()
 
@@ -374,3 +380,50 @@ def test_output_folder_chosen_in_the_interface(app, page, tmp_path):
     assert page.cfg.output_data == other / "data"
     page._set_output(None)                                          # "Use the folders of the configuration file"
     assert output_override(page.cfg_path) is None and page.cfg.output_data == tmp_path / "out" / "data"
+
+
+def test_cm_y_takes_its_room_from_the_other_traces(page):
+    """Turning CM Y on: CM X, Tank and CM Y share the height the traces had
+    (the animation keeps its size); off: CM X and Tank get it back."""
+    page.resize(1300, 860)
+    page.show()
+    for _ in range(5):
+        QApplication.processEvents()
+    d = page.docks
+    total = page._trace_height()
+    anim = page.frame_view.height()
+    page.show_y.setChecked(True)
+    for _ in range(5):
+        QApplication.processEvents()
+    from slosh.gui.processing import MIN_TRACE_DOCK
+    hs = [d[k].height() for k in ("cm_x", "tank", "cm_y")]
+    room = max(total, 3 * MIN_TRACE_DOCK)          # the same room, unless that would make them unreadable
+    assert abs(sum(hs) - room) <= 12 and max(hs) - min(hs) <= 12          # equal shares
+    assert min(hs) >= MIN_TRACE_DOCK - 6
+    assert abs(page.frame_view.height() - (anim - (room - total))) <= 12   # the animation gives only the rest
+    page.show_y.setChecked(False)
+    for _ in range(5):
+        QApplication.processEvents()
+    assert abs(page._trace_height() - total) <= 12                          # back as it was
+    assert abs(page.frame_view.height() - anim) <= 12
+    page.hide()
+
+
+def test_tank_trace_follows_live_and_replay(app, page):
+    page.record_box.setChecked(True)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    assert len(page.trace_tank.t) > 0                                       # live samples arrived
+    rec = page.cache.recordings[0]
+    assert len(rec.tank) == rec.count and np.isfinite(rec.tank).all()
+    page.rec_box.setCurrentIndex(0)
+    page._replay_choose(0)
+    page.replay_slider.setValue(10)
+    t, v, tc = page.trace_tank._replay
+    w = page.trace_x.window_s
+    t2, _x, _y, tank = rec.trace_window(10, 0.6 * w, 0.4 * w)
+    assert page.trace_tank.replaying and tc == pytest.approx(rec.t[10])
+    np.testing.assert_allclose(t, t2)
+    np.testing.assert_allclose(v, tank)                                    # the tank of the replayed instant
+    assert np.allclose(tank, 3.0 * np.sin(np.asarray(rec.k)[:len(tank)] / 7))   # what the pipeline sent
