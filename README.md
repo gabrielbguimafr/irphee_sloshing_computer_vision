@@ -284,8 +284,9 @@ the system theme (the choice is remembered).
 
 ### Damping page
 
-Damping of the first sloshing mode, by two independent measures (Bäuerlein &
-Avila 2021, §3.3, figures 6–7):
+Damping of the first sloshing mode, measured **only on the free-decay videos**
+(`…d`: the motor stops and the liquid oscillates freely; Bäuerlein & Avila
+2021, §3.3, figures 6–7). The forced runs have no decay and are not used.
 
 - **Free decay.** After the motor stops the CM decays as
   C·exp(−δ₁t)·cos(ω₁t). The page finds the stop in the tank motion (or takes
@@ -294,22 +295,19 @@ Avila 2021, §3.3, figures 6–7):
   peaks and troughs separately, and the spectrum of the decay (peak at ω₁).
   The decay videos (`…d`, e.g. `064_4000_1000d.mp4`) are processed over their
   whole length with **Process** (the series go to the data folder as
-  `cm_x_1000d.dat`…; no response curve is touched).
-- **Effective damping of each forced run**, from the energy balance (power in
-  = power dissipated): γ_eff = c₁·Ω·(A/X̂)·sin φ / 2, with A the tank
-  amplitude, X̂ the CM amplitude, φ the phase lag and c₁ the participating
-  mass of the first mode. It does not depend on the stiffness (linear or
-  Duffing), so it stays valid next to a shifted resonance, and shows how the
-  damping grows with the sloshing amplitude.
+  `cm_x_1000d.dat`…; no response curve is touched). *Other video…* processes
+  any video as a decay: a name that does not end with `d` (a forced run, no
+  decay) is warned about first, and the result is saved under the decay code
+  (`…d`), so no forced-run series is overwritten.
 - **Keulegan's** laminar boundary-layer estimate (the lower bound) when the
   tank breadth perpendicular to the motion is given (`[tank] breadth_mm`, or
   the field of the page).
 
-Tabs: *δ₁ vs Ω* (paper figure 7a: decays, their mean as a red line, the
-effective damping with error bars, Keulegan), *Decay* (figure 6b: X/w against
-t/T with the envelope), *Log fit*, *Spectrum* (figure 7b) and *γ vs amplitude*.
+Tabs: *δ₁ vs Ω* (paper figure 7a: one point per decay video, at the Ω of the
+forcing before the stop, their mean as a red line, Keulegan), *Decay* (figure
+6b: X/w against t/T with the envelope), *Log fit* and *Spectrum* (figure 7b).
 *Compare with…* overlays another folder, e.g. the MATLAB `dados_brutos`.
-*Save tables* writes `damping_decay.dat` and `damping_effective.dat`. Same on
+*Save tables* writes `damping_decay.dat`. Same on
 the command line: `slosh damping <config> [--process-decay 1000d] [--save]`.
 
 ### Duffing page
