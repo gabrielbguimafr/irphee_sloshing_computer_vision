@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -76,6 +77,7 @@ class MainWindow(QMainWindow):
             lambda folder, name, freq: self.results.reload_folder(folder, f"{name} ({Path(folder).name})", freq))
         self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
         self.home.show_in_results.connect(self._show_in_results)
+        self.home.process_requested.connect(self.process_folder)
 
         self.damping = DampingPage()
         self.damping.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
@@ -290,6 +292,49 @@ class MainWindow(QMainWindow):
             if self.pages.currentWidget() is self.processing:
                 self.processing.save_layout()          # panel sizes, while the page is still visible
             self.pages.setCurrentWidget(page)
+
+    def process_folder(self, folder):
+        """Home → *Process these videos*: the configuration whose videos are in
+        ``folder`` opens in Processing (one to choose if several); with none, a new
+        configuration for these videos is started on the Configuration page."""
+        from .processing import config_candidates, config_matches_folder
+        from .scan import list_folder, summarize, video_pattern
+        folder = Path(folder)
+        p = self.processing
+        if p.is_running():
+            self.show_step("Processing")
+            self.statusBar().showMessage("A video is being processed: stop it or wait before changing the "
+                                         "configuration.", 8000)
+            return
+        matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
+        if len(matches) > 1:
+            labels = [f"{c.name}    —    {c.parent}" for c in matches]
+            cur = next((i for i, c in enumerate(matches) if p.cfg_path and Path(p.cfg_path) == c), 0)
+            label, ok = QInputDialog.getItem(self, "Process these videos",
+                                             f"Several configurations use the videos of {folder.name}:",
+                                             labels, cur, False)
+            if not ok:
+                return
+            matches = [matches[labels.index(label)]]
+        if matches:
+            p.load_config(matches[0])
+            self.show_step("Processing")
+            self.statusBar().showMessage(f"Processing: {matches[0].name} (videos of {folder.name})", 8000)
+            return
+        pattern = video_pattern(summarize(folder, list_folder(folder)).videos_freq)
+        if pattern is None:
+            self.statusBar().showMessage(f"No frequency videos (<prefix>_<freq>.mp4) in {folder}", 8000)
+            return
+        ans = QMessageBox.question(
+            self, "No configuration for these videos",
+            f"No configuration uses the videos of {folder.name}.\n\nA configuration says which runs to analyse "
+            "(the steady-state window of each video), the water depth, the regions and where the results go.\n\n"
+            "Create one for these videos now?",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
+        if ans != QMessageBox.Yes:
+            return
+        self.show_step("Configuration")
+        self.configuration.new(pattern, name=folder.name)
 
     def _show_in_results(self, path):
         self.results.add_path(path)

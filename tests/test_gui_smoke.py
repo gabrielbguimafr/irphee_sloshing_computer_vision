@@ -97,3 +97,47 @@ def test_invalid_video_preview_does_not_crash(app, window, tmp_path):
     h.table.setCurrentIndex(h.proxy.index(0, 0))
     _wait_preview(app)
     assert h.preview.stack.currentIndex() == 1  # shows the error message, no exception
+
+
+def _videos(folder, codes=("0900", "0950")):
+    folder.mkdir(parents=True, exist_ok=True)
+    for c in codes:
+        (folder / f"064_4000_{c}.mp4").write_bytes(b"0")
+
+
+def test_process_these_videos_uses_the_configuration_of_the_folder(app, window, tmp_path):
+    from pathlib import Path
+    exp = tmp_path / "with_config"
+    _videos(exp)
+    src = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+    text = src.read_text(encoding="utf-8").replace('"../../0_64_por_cento/4000/064_4000_{freq}.mp4"',
+                                                    f'"{(exp / "064_4000_{freq}.mp4").as_posix()}"')
+    (exp / "mine.toml").write_text(text, encoding="utf-8")
+    window.home.open_folder(exp)
+    assert window.home.process_button.isEnabled()
+    window.processing.load_config(src)                           # another configuration is open
+    window.home.process_button.click()
+    app.processEvents()
+    assert Path(window.processing.cfg_path) == exp / "mine.toml"
+    assert window.pages.currentWidget() is window.processing
+
+
+def test_process_these_videos_offers_a_new_configuration(app, window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    exp = tmp_path / "064_1234"
+    _videos(exp, ("0900", "0950", "1000"))
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (k.get("text", ""), True))
+    window.home.open_folder(exp)
+    window.home.process_button.click()
+    app.processEvents()
+    c = window.configuration
+    assert asked and "No configuration uses the videos of 064_1234" in asked[0]
+    assert window.pages.currentWidget() is c
+    assert c.name_edit.text() == "064_1234" and c.video_edit.text() == (exp / "064_4000_{freq}.mp4").as_posix()
+    assert c.runs.rowCount() == 3 and c.runs.item(0, 0).text() == "0900"
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    window.home.open_folder(empty)
+    assert not window.home.process_button.isEnabled()

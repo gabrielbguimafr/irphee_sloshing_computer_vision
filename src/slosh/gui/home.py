@@ -100,6 +100,7 @@ class HomePage(QWidget):
     folder_changed = Signal(object)     # current Path (or None)
     message = Signal(str)               # text for the status bar
     show_in_results = Signal(object)    # Path of a .dat file or folder to plot
+    process_requested = Signal(object)  # Path of the folder whose videos are to be processed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -188,12 +189,17 @@ class HomePage(QWidget):
             lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
         other = QPushButton("Open another folder…")
         other.clicked.connect(self.choose_folder)
+        self.process_button = QPushButton("Process these videos  →")
+        self.process_button.setObjectName("primary")
+        self.process_button.setCursor(Qt.PointingHandCursor)
+        self.process_button.clicked.connect(lambda: self.current and self.process_requested.emit(self.current))
         bar = QHBoxLayout()
         bar.addWidget(self.up_button)
         bar.addWidget(self.refresh_button)
         bar.addWidget(self.path_label, 1)
         bar.addWidget(self.explorer_button)
         bar.addWidget(other)
+        bar.addWidget(self.process_button)
 
         # experiment summary
         self.summary_box = QHBoxLayout()
@@ -402,6 +408,10 @@ class HomePage(QWidget):
                 it.widget().deleteLater()
 
         nv = len(s.videos_freq)
+        self.process_button.setEnabled(bool(nv))
+        self.process_button.setToolTip(
+            f"Open the Processing page with the configuration of the {nv} video{'s' if nv > 1 else ''} of this "
+            "folder (or create one for them)" if nv else "No frequency videos (<prefix>_<freq>.mp4) in this folder")
         if nv:
             om = s.omegas
             self.summary_box.addWidget(self._chip(

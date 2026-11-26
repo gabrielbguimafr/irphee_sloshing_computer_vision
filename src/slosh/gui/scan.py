@@ -185,6 +185,20 @@ def summarize(folder: Path, items: list[Entry] | None = None) -> FolderSummary:
     return s
 
 
+def video_pattern(videos: list[Entry]) -> Path | None:
+    """``<folder>/<prefix>_{freq}<ext>`` shared by most frequency videos (None if none).
+
+    '064_4000_0960.mp4', '064_4000_0965.mp4' -> '…/064_4000_{freq}.mp4'.
+    """
+    from collections import Counter
+    pats = Counter()
+    for v in videos:
+        m = _RE_FREQ.search(v.path.stem)
+        if m and not m.group(2):
+            pats[v.path.parent / (v.path.stem[:m.start(1)] + "{freq}" + v.path.suffix)] += 1
+    return pats.most_common(1)[0][0] if pats else None
+
+
 def human_size(n: int | None) -> str:
     if n is None:
         return ""

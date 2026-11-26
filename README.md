@@ -46,7 +46,11 @@ opens directly in it.
   frequency videos (with Ω), the free-decay video, the calibration and the
   results — with a type filter, search and a preview (first frame and
   metadata of a video, calibration values, content of the `.dat` files,
-  figures).
+  figures). **Process these videos →** goes straight to Processing with the
+  configuration whose videos are in that folder (a list to choose from when
+  several use them); when none does, it offers to create one for these videos
+  on the Configuration page (the videos and the runs are filled in; you give
+  the steady-state window of each run, the depth and the ROIs, then Save).
 - **Configuration** edits the `.toml` of a test series in a form (details below).
 - **Calibration** marks the walls and the dots on a frame, sets the scale and
   the still-water surface, and writes `calibration.json` (details below).
@@ -98,7 +102,7 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
   *Choose folder…* (creates `data/` and `figures/` inside), *slosh results/*
   (the `results/<name>` folder of this repository) or the two folders one by
   one. Paths are written relative to the `.toml`. When Processing redirects
-  this file to another folder (*Change…* there), a note says so here.
+  this file to another folder (*Results folder…* there), a note says so here.
 - **Tank and regions**: tank size and the two ROIs. On the right, a frame of
   one of the videos (choose the video and the frame number):
   - *Frame and ROIs*: the whole frame with both ROIs; *Draw surface ROI* /
@@ -172,10 +176,11 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    `configs/`; the one whose videos are in the folder opened on Home is
    selected automatically. The chips below say whether every video was found,
    whether the calibration is usable and where the results go (click
-   *Output* to open that folder; *Change…* saves the results of this
-   configuration in another folder, with `data/` and `figures/` inside,
-   without editing the `.toml` — remembered per configuration, and *Use the
-   folders of the configuration file* undoes it). *Open in editor* + the reload button let you
+   *Results* to open that folder; *Results folder…* → *Save the results in
+   another folder…* saves the results of this configuration elsewhere, with
+   `data/` and `figures/` inside, without editing the `.toml` or touching the
+   videos — remembered per configuration, and *Save the results in the folders
+   of the configuration file* undoes it). *Open in editor* + the reload button let you
    edit the file and read it again.
 2. **Queue** (left): every run of the config, with Ω and its state. Tick the
    videos to process (*All*, *None* or *Not processed* help). States:
@@ -791,7 +796,7 @@ inside this window.
 Everything goes to `[paths] output_data` (figures to `output_figures`). The
 configs of the repository use `results/<series>/data` and
 `results/<series>/figures` in this folder (see `results/README.md`; ignored by
-git). `slosh run <config> --output <folder>` or *Change…* in the interface
+git). `slosh run <config> --output <folder>` or *Results folder…* (Processing)
 send them elsewhere. The `.dat` files are plain text
 (space-separated columns) and open with `numpy.loadtxt`, Excel, MATLAB etc.
 

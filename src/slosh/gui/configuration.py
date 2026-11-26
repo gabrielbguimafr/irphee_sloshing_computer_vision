@@ -299,7 +299,7 @@ class ConfigurationPage(QWidget):
         self.file_box.activated.connect(lambda i: self.open(self.file_box.itemData(i)))
         self.new_button = QPushButton("New…")
         self.new_button.setToolTip("Start a new configuration from a template")
-        self.new_button.clicked.connect(self.new)
+        self.new_button.clicked.connect(lambda: self.new())
         self.open_button = QPushButton("Open…")
         self.open_button.clicked.connect(self._browse)
         self.reload_button = QPushButton("Revert")
@@ -811,25 +811,36 @@ class ConfigurationPage(QWidget):
         self.config_opened.emit(path)
         return True
 
-    def new(self):
+    def new(self, video_pattern: Path | None = None, name: str = "new_test") -> bool:
+        """New configuration. With ``video_pattern`` (``…/064_4000_{freq}.mp4``, from
+        the Home page) the videos are filled in and every video found becomes a run."""
         if not self._confirm_discard():
-            return
+            return False
         name, ok = QInputDialog.getText(self, "New configuration", "Name of the test series (e.g. 064_4000):",
-                                        text="new_test")
+                                        text=name)
         if not ok or not name.strip():
-            return
+            return False
         name = safe_name(name).replace(" ", "_")
         if not name:
-            return
+            return False
         self.doc = ConfigDoc.new(name)
         v = self.doc.values()
         v["paths"]["output_data"] = (results_dir() / name / "data").as_posix()
         v["paths"]["output_figures"] = (results_dir() / name / "figures").as_posix()
+        if video_pattern is not None:
+            v["paths"]["video"] = Path(video_pattern).as_posix()
         self._fill(v)
         self._fill_file_box()
         self._changed()
-        self._banner("New configuration: fill in the videos, the ROIs and the runs, then Save "
-                     "(choose where the .toml goes).")
+        if video_pattern is None:
+            self._banner("New configuration: fill in the videos, the ROIs and the runs, then Save "
+                         "(choose where the .toml goes).")
+            return True
+        self._find_videos()
+        self._banner(f"New configuration for the videos of {Path(video_pattern).parent.name}: "
+                     f"{self.runs.rowCount()} runs listed. Fill in t start and t end of each run (the steady-state "
+                     "window), the water depth and the ROIs, then Save — Processing then uses it.")
+        return True
 
     def _browse(self):
         from .processing import library_folder
