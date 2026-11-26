@@ -151,6 +151,24 @@ def stylesheet(pal: QPalette) -> str:
     QPushButton#primary:hover {{ background: {accent.lighter(115).name()}; }}
     QPushButton#primary:disabled {{ background: {_rgba(text, 0.10)}; color: {_rgba(text, 0.38)}; }}
 
+    /* set-up guide: the bar above the pages, its steps, the part of the form it points at */
+    #guideBar {{ background: {_rgba(accent, 0.10)}; border-bottom: 1px solid {_rgba(accent, 0.45)}; }}
+    #guideTitle {{ font-weight: 700; }}
+    QPushButton#guideStep {{ border: 1px solid {_rgba(text, 0.25)}; border-radius: 11px; padding: 3px 10px;
+                             background: transparent; }}
+    QPushButton#guideStep[state="done"] {{ color: {ok}; border-color: {ok}; }}
+    QPushButton#guideStep[state="current"] {{ background: {accent.name()};
+        color: {pal.color(QPalette.HighlightedText).name()}; border-color: {accent.name()}; font-weight: 600; }}
+    QPushButton#guideStep[state="todo"] {{ color: {_rgba(text, 0.50)}; }}
+    QPushButton#guideStep:disabled {{ color: {_rgba(text, 0.30)}; border-color: {_rgba(text, 0.12)}; }}
+    #guideProblem {{ color: {warn}; }}
+    #guideDone {{ color: {ok}; }}
+    QGroupBox[guide="true"] {{ border: 2px solid {accent.name()}; border-radius: 6px; margin-top: 1.4em;
+                               padding-top: 6px; }}
+    QGroupBox[guide="true"]::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px;
+                                      color: {accent.name()}; font-weight: 700; }}
+    #notReady {{ color: {warn}; font-weight: 600; }}
+
     /* tick boxes drawn explicitly: the default ones vanish on dark rows */
     QCheckBox::indicator, QTreeView::indicator, QListView::indicator {{
         width: 14px; height: 14px; border: 1px solid {_rgba(text, 0.50)}; border-radius: 3px;

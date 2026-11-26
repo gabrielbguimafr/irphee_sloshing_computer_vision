@@ -1018,7 +1018,9 @@ class CalibrationPage(QWidget):
         ld, rd = self.points["left_dot"], self.points["right_dot"]
         vals = {"fixed": self.fixed_mm.value()}
         lines = []
-        if lw and rw and rw[0] > lw[0]:
+        if lw and rw and rw[0] > lw[0] and not self.cfg.tank_width_mm > 0:
+            lines.append("Walls: the tank width is not set in the configuration ([tank] width_mm)")
+        elif lw and rw and rw[0] > lw[0]:
             d = rw[0] - lw[0]
             vals["walls"] = self.cfg.tank_width_mm / d
             lines.append(f"Walls {d:.1f} px apart → <b>{vals['walls']:.6f}</b> mm/px")
@@ -1222,6 +1224,11 @@ class CalibrationPage(QWidget):
         if self.result is None or self.cfg is None:
             return
         cfg = self.cfg
+        if not (cfg.tank_width_mm > 0 and cfg.water_depth_mm > 0):
+            QMessageBox.warning(self, "Save calibration", "The tank width and the water depth of the configuration "
+                                "are not set: set them on the Configuration page (Tank and regions), save, then "
+                                "calibrate.")
+            return
         out = Path(cfg.calibration) if cfg.calibration else Path(cfg.output_data) / "calibration.json"
         if out.is_file():
             ans = QMessageBox.question(self, "Save calibration",

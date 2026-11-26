@@ -100,7 +100,7 @@ class HomePage(QWidget):
     folder_changed = Signal(object)     # current Path (or None)
     message = Signal(str)               # text for the status bar
     show_in_results = Signal(object)    # Path of a .dat file or folder to plot
-    process_requested = Signal(object)  # Path of the folder whose videos are to be processed
+    process_requested = Signal(object, object)  # folder, codes of the selected videos (empty = whole folder)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -192,7 +192,8 @@ class HomePage(QWidget):
         self.process_button = QPushButton("Process these videos  →")
         self.process_button.setObjectName("primary")
         self.process_button.setCursor(Qt.PointingHandCursor)
-        self.process_button.clicked.connect(lambda: self.current and self.process_requested.emit(self.current))
+        self.process_button.clicked.connect(
+            lambda: self.current and self.process_requested.emit(self.current, self.selected_codes()))
         bar = QHBoxLayout()
         bar.addWidget(self.up_button)
         bar.addWidget(self.refresh_button)
@@ -380,6 +381,34 @@ class HomePage(QWidget):
             self.preview.clear()
         else:
             self.preview.show_entry(e)
+        self._update_process_button()
+
+    def selected_codes(self) -> list[str]:
+        """Frequency codes of the selected frequency videos (empty: none selected)."""
+        if not hasattr(self, "table"):
+            return []
+        out = []
+        for i in self.table.selectionModel().selectedRows(0):
+            e = i.data(ROLE_ENTRY)
+            if e is not None and e.kind == "video_freq" and e.freq:
+                out.append(e.freq)
+        return out
+
+    def _update_process_button(self):
+        if not hasattr(self, "process_button") or not self.process_button.isEnabled():
+            return
+        sel = [i.data(ROLE_ENTRY) for i in self.table.selectionModel().selectedRows(0)]
+        vids = [e for e in sel if e is not None and e.kind == "video_freq"]
+        if len(vids) == 1:
+            self.process_button.setText(f"Process {vids[0].name}  →")
+            self.process_button.setToolTip("Process the selected video (if the configuration does not list it, "
+                                           "the set-up guide adds it and asks for its time window)")
+        elif vids:
+            self.process_button.setText(f"Process {len(vids)} selected videos  →")
+        else:
+            self.process_button.setText("Process these videos  →")
+            self.process_button.setToolTip("Open the Processing page with the configuration of the videos of this "
+                                           "folder (or create one for them)")
 
     def _activate_current(self):
         e = self._current_entry()
@@ -409,6 +438,7 @@ class HomePage(QWidget):
 
         nv = len(s.videos_freq)
         self.process_button.setEnabled(bool(nv))
+        self.process_button.setText("Process these videos  →")
         self.process_button.setToolTip(
             f"Open the Processing page with the configuration of the {nv} video{'s' if nv > 1 else ''} of this "
             "folder (or create one for them)" if nv else "No frequency videos (<prefix>_<freq>.mp4) in this folder")

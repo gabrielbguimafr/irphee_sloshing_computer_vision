@@ -26,6 +26,7 @@ from .damping_page import DampingPage
 from .duffing_page import DuffingPage
 from .home import HomePage
 from .processing import ProcessingPage
+from .setup_guide import SetupGuide
 from .results import ResultsPage
 from .theme import THEMES, apply_theme, save_theme, saved_theme
 
@@ -77,6 +78,8 @@ class MainWindow(QMainWindow):
         self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
         self.home.show_in_results.connect(self._show_in_results)
         self.home.process_requested.connect(self.process_folder)
+        self.processing.create_requested.connect(lambda folder: self.start_new_config(folder))
+        self.processing.fix_requested.connect(self.fix_config)
 
         self.damping = DampingPage()
         self.damping.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
@@ -130,12 +133,29 @@ class MainWindow(QMainWindow):
         panel.setObjectName("sidebarPanel")
         panel.setLayout(col)
 
+        # set-up guide: above the pages while a configuration is being made or completed
+        self._guide_codes: list[str] = []
+        self.guide = SetupGuide(self._guide_checks)
+        self.guide.step_requested.connect(self._guide_step)
+        self.guide.save_requested.connect(self._guide_save)
+        self.guide.process_requested.connect(self._guide_process)
+        self.guide.closed.connect(lambda: self.configuration.focus_section(""))
+        self.configuration.edited.connect(self.guide.schedule)
+        self.configuration.config_saved.connect(lambda *_: self.guide.schedule())
+        self.calibration.calibration_saved.connect(lambda *_: self.guide.schedule())
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.setSpacing(0)
+        rv.addWidget(self.guide)
+        rv.addWidget(self.pages, 1)
+
         center = QWidget()
         h = QHBoxLayout(center)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
         h.addWidget(panel)
-        h.addWidget(self.pages, 1)
+        h.addWidget(right, 1)
         self.setCentralWidget(center)
 
         self._menus()
@@ -291,14 +311,22 @@ class MainWindow(QMainWindow):
             if self.pages.currentWidget() is self.processing:
                 self.processing.save_layout()          # panel sizes, while the page is still visible
             self.pages.setCurrentWidget(page)
+            if hasattr(self, "guide"):
+                self.guide.schedule()
 
-    def process_folder(self, folder):
-        """Home → *Process these videos*: the configuration whose videos are in
-        ``folder`` opens in Processing (one to choose if several); with none, a new
-        configuration for these videos is started on the Configuration page."""
+    def process_folder(self, folder, codes=None):
+        """Home → *Process these videos*. ``codes``: the videos selected on Home
+        (None = the whole folder).
+
+        A video is processed only with a configuration that lists it with its time
+        window. The configuration whose videos are in ``folder`` is offered (with
+        where its results go); selected videos it does not list are added to it and
+        the set-up guide asks for their time windows. With no configuration, the
+        guide makes one. Processing opens with the selected videos ticked."""
         from .processing import config_candidates, config_matches_folder
-        from .scan import list_folder, summarize, video_pattern
+        from .scan import list_folder, summarize
         folder = Path(folder)
+        codes = [str(c) for c in (codes or [])]
         p = self.processing
         if p.is_running():
             self.show_step("Processing")
@@ -306,31 +334,135 @@ class MainWindow(QMainWindow):
                                          "configuration.", 8000)
             return
         matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
-        if matches:
-            from .process_dialog import ProcessDialog
-            dlg = ProcessDialog(folder, matches, p.cfg_path, self)   # also shows where the results go
-            if not self._exec_process_dialog(dlg) or dlg.selected() is None:   # exec(): 1 = accepted
-                return
-            chosen = dlg.selected()
-            p.load_config(chosen)                      # with the results folder chosen in the dialog
-            self.show_step("Processing")
-            self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name}) — results in "
-                                         f"{p.cfg.output_data if p.cfg else '?'}", 10000)
+        if not matches:
+            what = (f"{codes[0]}" if len(codes) == 1 else f"{len(codes)} selected videos" if codes
+                    else f"the videos of {folder.name}")
+            ans = QMessageBox.question(
+                self, "No configuration for these videos",
+                f"No configuration uses the videos of {folder.name}, so {what} cannot be processed yet.\n\n"
+                "A configuration says, for each video, the steady-state window to analyse, and gives the tank, "
+                "the water depth, the regions and the calibration. The set-up guide takes you through it step by "
+                "step, then opens Processing.\n\nCreate one now?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
+            if ans == QMessageBox.Yes:
+                self.start_new_config(folder, codes)
             return
-        pattern = video_pattern(summarize(folder, list_folder(folder)).videos_freq)
-        if pattern is None:
-            self.statusBar().showMessage(f"No frequency videos (<prefix>_<freq>.mp4) in {folder}", 8000)
+        from .process_dialog import ProcessDialog
+        folder_codes = [v.freq for v in summarize(folder, list_folder(folder)).videos_freq if v.freq]
+        dlg = ProcessDialog(folder, matches, p.cfg_path, self, requested=codes, folder_codes=folder_codes)
+        if not self._exec_process_dialog(dlg) or dlg.selected() is None:   # exec(): 1 = accepted
             return
-        ans = QMessageBox.question(
-            self, "No configuration for these videos",
-            f"No configuration uses the videos of {folder.name}.\n\nA configuration says which runs to analyse "
-            "(the steady-state window of each video), the water depth, the regions and where the results go.\n\n"
-            "Create one for these videos now?",
-            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
-        if ans != QMessageBox.Yes:
+        chosen = dlg.selected()
+        if dlg.action == "add":
+            self.complete_config(chosen, dlg.missing, codes or dlg.missing, folder)
             return
+        p.load_config(chosen)                          # with the results folder chosen in the dialog
+        n = p.tick(codes) if codes else 0
+        self.show_step("Processing")
+        self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name})"
+                                     + (f", {n} ticked" if codes else "")
+                                     + f" — results in {p.cfg.output_data if p.cfg else '?'}", 10000)
+
+    # ------------------------------------------------------------------ set-up guide
+    def start_new_config(self, folder: Path | None, codes=None):
+        """A new configuration with the set-up guide (videos of ``folder``, only ``codes`` if given)."""
+        from .scan import list_folder, summarize, video_pattern
+        pattern = None
+        if folder is not None:
+            pattern = video_pattern(summarize(Path(folder), list_folder(Path(folder))).videos_freq)
         self.show_step("Configuration")
-        self.configuration.new(pattern, name=folder.name)
+        made = (self.configuration.new(pattern, name=Path(folder).name, codes=list(codes or []) or None)
+                if pattern is not None else self.configuration.new())
+        if not made:
+            return
+        self._guide_codes = list(codes or [])
+        self.guide.start(f"New configuration{f' for {Path(folder).name}' if folder else ''}",
+                         "tank" if pattern is not None else "videos")
+
+    def complete_config(self, path: Path, missing, tick, folder=None):
+        """Adds the runs ``missing`` to the configuration ``path`` and guides to their time windows."""
+        self.show_step("Configuration")
+        if not self.configuration.open(path):
+            return
+        self.configuration.add_runs(list(missing))
+        self._guide_codes = list(tick)
+        self.guide.start(f"Completing {Path(path).name}", "runs")
+
+    def fix_config(self, path, step: str):
+        """Processing → *Fix*: the guide at the step that fixes what the configuration misses."""
+        if path is None:
+            return
+        if self.configuration.doc is None or self.configuration.doc.path is None or \
+                Path(self.configuration.doc.path).resolve() != Path(path).resolve():
+            self.show_step("Configuration")
+            if not self.configuration.open(path):
+                return
+        self._guide_codes = [j.freq for j in self.processing.queue.jobs if j.checked]
+        self.guide.start(f"Completing {Path(path).name}", step)
+
+    def _guide_checks(self) -> dict:
+        c = self.configuration.guide_checks()
+        doc = self.configuration.doc
+        path = doc.path if doc is not None else None
+        if path is not None and c.get("save") is None:
+            from .. import readiness
+            from ..config import load_config
+            from .processing import output_override
+            try:
+                cfg = load_config(path)
+                ov = output_override(Path(path))
+                if ov is not None:
+                    cfg.set_output_folder(ov)
+                probs = readiness.check(cfg)
+                c["calibration"] = next((q.text for q in probs if q.step == "calibration"), None)
+            except Exception as e:  # noqa: BLE001
+                c["calibration"] = f"The saved file could not be read: {e}"
+        else:
+            c["calibration"] = "Save the configuration first (step 6)"
+        c["process"] = None
+        return c
+
+    def _guide_step(self, step: str):
+        if step in ("videos", "tank", "rois", "runs", "results"):
+            self.show_step("Configuration")
+            self.configuration.focus_section(step)
+        elif step == "save":
+            self.show_step("Configuration")
+            self.configuration.focus_section("")
+            self.configuration.save_button.setFocus()
+        elif step == "calibration":
+            doc = self.configuration.doc
+            if doc is None or doc.path is None:
+                return
+            from .processing import output_override
+            self.configuration.focus_section("")
+            cal = self.calibration
+            same = cal.cfg_path is not None and Path(cal.cfg_path).resolve() == Path(doc.path).resolve()
+            self.show_step("Calibration")
+            if not same and not cal._running():
+                cal.set_configs(self.processing._config_paths(), doc.path)
+                cal.load_config(doc.path, output_override(Path(doc.path)))
+
+    def _guide_save(self):
+        self.show_step("Configuration")
+        self.configuration.save()
+        self.guide.refresh()
+
+    def _guide_process(self):
+        doc = self.configuration.doc
+        if doc is None or doc.path is None:
+            return
+        p = self.processing
+        if p.is_running():
+            self.statusBar().showMessage("A video is being processed: wait or stop it first.", 8000)
+            return
+        p.load_config(doc.path)
+        codes = self._guide_codes or [j.freq for j in p.queue.jobs]
+        n = p.tick(codes)
+        self.guide.close_guide()
+        self.show_step("Processing")
+        self.statusBar().showMessage(f"{Path(doc.path).name}: {n} video{'s' if n != 1 else ''} ticked — press "
+                                     "Start to process them.", 10000)
 
     @staticmethod
     def _exec_process_dialog(dlg) -> int:

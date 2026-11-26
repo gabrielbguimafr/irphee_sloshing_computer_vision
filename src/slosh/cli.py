@@ -208,6 +208,14 @@ def main(argv=None) -> int:
             cfg.display_step = max(1, a.display_step)
         if a.no_figures:
             cfg.save_figures = False
+        from .readiness import check as readiness_check
+        missing = [p for p in readiness_check(cfg, calibration=False) if p.step != "videos"]
+        if missing:                                   # never processed with an incomplete configuration
+            print("The configuration is not complete, nothing was processed:")
+            for p in missing:
+                print(f"  - {p.text}")
+            print("Complete it on the Configuration page of `slosh gui` (set-up guide) or in the .toml.")
+            return 1
         try:
             cal = load_for_config(cfg)
         except (FileNotFoundError, ValueError) as e:

@@ -54,7 +54,7 @@ def describe(path: Path) -> dict:
         else cfg.video_pattern, depth=cfg.water_depth_mm, n_runs=len(codes),
         n_found=sum(r.video.is_file() for r in cfg.runs), data=cfg.output_data,
         figures=cfg.output_figures if cfg.save_figures else None, override=ov,
-        n_done=len(done.intersection(codes)), data_exists=cfg.output_data.is_dir())
+        n_done=len(done.intersection(codes)), data_exists=cfg.output_data.is_dir(), codes=codes)
     return out
 
 
@@ -67,8 +67,15 @@ def _path_label() -> QLabel:
 
 
 class ProcessDialog(QDialog):
-    def __init__(self, folder: Path, configs: list[Path], current: Path | None = None, parent=None):
+    def __init__(self, folder: Path, configs: list[Path], current: Path | None = None, parent=None,
+                 requested=None, folder_codes=None):
+        """``requested``: the videos selected on Home (codes; empty = the whole folder);
+        ``folder_codes``: every frequency video of the folder."""
         super().__init__(parent)
+        self.requested = [str(c) for c in (requested or [])]
+        self.folder_codes = [str(c) for c in (folder_codes or [])]
+        self.action = "open"              # "open" in Processing | "add" the missing videos to the configuration
+        self.missing: list[str] = []      # videos of the request (or of the folder) the configuration does not list
         self.setWindowTitle("Process these videos")
         self.setMinimumWidth(720)
         self.folder = Path(folder)
@@ -110,6 +117,16 @@ class ProcessDialog(QDialog):
         g.addRow("Videos", self.videos_label)
         g.addRow("Runs", self.runs_label)
 
+        vbox = QGroupBox("Videos")
+        vl = QVBoxLayout(vbox)
+        self.videos_info = _path_label()
+        vl.addWidget(self.videos_info)
+        self.add_button = QPushButton("Add to this configuration…")
+        self.add_button.setToolTip("Opens the configuration with a row for each of these videos and the set-up "
+                                   "guide at their time windows; then Processing")
+        self.add_button.clicked.connect(self._add)
+        vl.addWidget(self.add_button, 0, Qt.AlignLeft)
+
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.ok_button = QPushButton("Open in Processing")
         self.ok_button.setDefault(True)
@@ -120,6 +137,7 @@ class ProcessDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(top)
         lay.addWidget(self.list)
+        lay.addWidget(vbox)
         lay.addWidget(box)
         lay.addWidget(info)
         lay.addWidget(self.buttons)
@@ -143,6 +161,8 @@ class ProcessDialog(QDialog):
             self.runs_label.setText(f"Could not read the file: {d['error']}")
             self.ok_button.setEnabled(False)
             self.output_button.setEnabled(False)
+            self.add_button.setVisible(False)
+            self.videos_info.setText("—")
             return
         self.ok_button.setEnabled(True)
         self.output_button.setEnabled(True)
@@ -155,6 +175,50 @@ class ProcessDialog(QDialog):
                                 + (" — processing them again replaces them" if d["n_done"] else ""))
         self.videos_label.setText(d["videos"])
         self.runs_label.setText(f"{d['n_runs']} runs, {d['n_found']} videos found · depth {d['depth']:g} mm")
+        self._show_videos(d["codes"])
+
+    def _show_videos(self, codes: list[str]):
+        listed = set(codes)
+        if self.requested:
+            inside = [c for c in self.requested if c in listed]
+            self.missing = [c for c in self.requested if c not in listed]
+            lines = []
+            if inside:
+                lines.append(f"Ticked in the queue: {', '.join(inside)}")
+            if self.missing:
+                lines.append(f"Not in this configuration: {', '.join(self.missing)} — no time window yet, so "
+                             f"{'it' if len(self.missing) == 1 else 'they'} cannot be processed until added.")
+            self.videos_info.setText("\n".join(lines))
+            self.add_button.setText(f"Add {', '.join(self.missing[:4])}{'…' if len(self.missing) > 4 else ''} "
+                                    "to this configuration…")
+            self.add_button.setVisible(bool(self.missing))
+            self.add_button.setObjectName("primary" if self.missing else "")
+            self.ok_button.setText("Open in Processing" if not self.missing else "Open in Processing without "
+                                   + ("it" if len(self.missing) == 1 else "them"))
+            self.ok_button.setVisible(bool(inside))
+            self.ok_button.setDefault(not self.missing)
+            self.add_button.setDefault(bool(self.missing))
+        else:
+            self.missing = [c for c in self.folder_codes if c not in listed]
+            n_in = sum(1 for c in self.folder_codes if c in listed)
+            txt = f"{len(self.folder_codes)} videos in the folder, {n_in} in this configuration."
+            if self.missing:
+                txt += (f"\nNot in it: {', '.join(self.missing)} — no time window, so they are not in the queue "
+                        "(add them to process them).")
+            self.videos_info.setText(txt)
+            self.add_button.setText("Add them to this configuration…")
+            self.add_button.setVisible(bool(self.missing))
+            self.add_button.setObjectName("")
+            self.ok_button.setText("Open in Processing")
+            self.ok_button.setVisible(True)
+            self.ok_button.setDefault(True)
+        self.add_button.style().unpolish(self.add_button)
+        self.add_button.style().polish(self.add_button)
+
+    def _add(self):
+        if self.selected() is not None and self.missing:
+            self.action = "add"
+            self.accept()
 
     def _choose_output(self):
         c = self.selected()

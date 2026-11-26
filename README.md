@@ -51,9 +51,14 @@ opens directly in it.
   configuration (several to choose from when several use these videos) and
   **where its results go** — the data and figures folders, whether they come
   from the `.toml` or were chosen in the interface, how many runs already have
-  results there — with *Results folder…* to send them elsewhere. When none does, it offers to create one for these videos
-  on the Configuration page (the videos and the runs are filled in; you give
-  the steady-state window of each run, the depth and the ROIs, then Save).
+  results there — with *Results folder…* to send them elsewhere. Select a
+  video in the table first to process only that one (the button then says
+  *Process <video> →*); it is ticked in the queue. **A video is processed only
+  with a configuration that lists it**: a selected video the configuration
+  does not list (no time window yet) is added to it with *Add … to this
+  configuration…*, and the set-up guide asks for its time window before
+  Processing opens. With no configuration at all, the **set-up guide** makes
+  one (below).
 - **Configuration** edits the `.toml` of a test series in a form (details below).
 - **Calibration** marks the walls and the dots on a frame, sets the scale and
   the still-water surface, and writes `calibration.json` (details below).
@@ -87,6 +92,31 @@ used ones are listed too. `configs/` comes with the 0.64 % series:
 `example_064_4000.toml` (400 mm) and `064_0900`, `064_1150`, `064_1250`,
 `064_1350`, `064_1465` (90–146.5 mm), imported from the MATLAB parameter
 files and pointing to their MATLAB calibrations.
+
+### Set-up guide: from a folder of videos to a configuration that can be processed
+
+Nothing is processed without a complete configuration. When one is missing
+(Home → *Process these videos* with no configuration, *Create a
+configuration…* on Processing) or incomplete (*Fix: … →* on Processing, a
+video the configuration does not list), a bar above the pages takes you
+through the steps:
+
+**1 Videos › 2 Tank and depth › 3 Regions (ROIs) › 4 Time windows ›
+5 Results folder › 6 Save › 7 Calibration › 8 Process**
+
+Each step shows its page (Configuration, Calibration, Processing), points at
+the part of the form (highlighted) and says what is still missing; a step is
+done when its check passes (✓). One can go back to any step, and forward up
+to the first one not done. The tank width and the water depth of a new
+configuration are **not set** until you give them (no silent default), and
+its ROIs must be drawn on the frame and fit inside it. For the time windows,
+*Show the motion over the video* (under the runs table) plots how much the
+liquid (surface ROI) and the tank (dots ROI) move along the video of the
+selected run — about one point per second, 10–30 s to compute: the steady
+state is where the liquid curve is flat; **left click = t start, right click =
+t end**, and the frame of that moment is shown. The calibration comes after
+*Save* (it is written into the saved file). *Open in Processing* opens the
+queue with the videos ticked; nothing starts before you press **Start**.
 
 ### Configuration page
 
@@ -177,7 +207,15 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
 1. **Configuration** (top): pick the `.toml` of the series. The list offers
    the configs of the open folder, the recently used ones and those in
    `configs/`; the one whose videos are in the folder opened on Home is
-   selected automatically. The chips below say whether every video was found,
+   selected automatically. **A configuration of other videos is never loaded
+   on its own**: for a folder of videos that no configuration uses, the page
+   stays empty with *Create a configuration…* (the set-up guide); at start-up
+   the configuration used last time is loaded, never an example. **Start is
+   blocked while the configuration is incomplete** (tank width or water depth
+   not set, an ROI not drawn or outside the frame, no calibration or one made
+   for other ROIs): *Not ready: …* says why (all the reasons on hover) and
+   *Fix: … →* opens the set-up guide at that step. `slosh run` refuses an
+   incomplete configuration the same way. The chips below say whether every video was found,
    whether the calibration is usable and where the results go (click
    *Results* to open that folder; *Results folder…* → *Save the results in
    another folder…* saves the results of this configuration elsewhere, with

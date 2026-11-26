@@ -47,6 +47,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import readiness
+from ..config import Roi
 from ..pipeline import omega_nondim
 from ..surface import CHANNELS, describe_mode, parse_mode
 from ..video import DECODERS, READ_MODES, decoder_info
@@ -224,6 +226,35 @@ class _FrameJob(QRunnable):
             pass
 
 
+class _MotionJob(QRunnable):
+    """slosh.motion.profile of one video, in a thread (it takes 10–30 s)."""
+
+    class Signals(QObject):
+        progress = Signal(int, int, int)            # token, done, total
+        done = Signal(int, str, object, str)        # token, video, MotionProfile | None, error
+
+    def __init__(self, token, video, roi, roi_dots):
+        super().__init__()
+        self.token, self.video, self.roi, self.roi_dots = token, video, roi, roi_dots
+        self.cancelled = False
+        self.signals = self.Signals()
+
+    def run(self):
+        from ..motion import profile
+        try:
+            prof, err = profile(self.video, self.roi, self.roi_dots, stop=lambda: self.cancelled,
+                                progress=lambda d, n: self._emit("progress", self.token, d, n)), ""
+        except Exception as e:  # noqa: BLE001 — shown under the table
+            prof, err = None, f"{type(e).__name__}: {e}"
+        self._emit("done", self.token, str(self.video), prof, err)
+
+    def _emit(self, name, *args):
+        try:
+            getattr(self.signals, name).emit(*args)
+        except RuntimeError:          # the page was closed meanwhile
+            self.cancelled = True
+
+
 # =========================================================================
 # the page
 # =========================================================================
@@ -232,6 +263,7 @@ class ConfigurationPage(QWidget):
     config_saved = Signal(object)          # Path of the file written
     config_opened = Signal(object)         # Path (to keep Processing on the same file)
     library_requested = Signal()           # the Library… button
+    edited = Signal()                      # the form changed (the set-up guide checks it again)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -243,6 +275,11 @@ class ConfigurationPage(QWidget):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._jobs: dict[int, _FrameJob] = {}
+        self._motion_pool = QThreadPool(self)          # the motion of a video: long, kept apart
+        self._motion_pool.setMaxThreadCount(1)
+        self._motion_job: _MotionJob | None = None
+        self._motion_token = 0
+        self._motion: dict[str, object] = {}           # video -> MotionProfile (this session)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 8)
@@ -259,9 +296,14 @@ class ConfigurationPage(QWidget):
         self.form_layout = QVBoxLayout(form)
         self.form_layout.setContentsMargins(0, 0, 8, 0)
         self.form_layout.setSpacing(10)
-        for g in (self._build_paths(), self._build_tank_rois(), self._build_detection(),
-                  self._build_reading_output(), self._build_calibration(), self._build_runs()):
+        groups = (self._build_paths(), self._build_tank_rois(), self._build_detection(),
+                  self._build_reading_output(), self._build_calibration(), self._build_runs())
+        for g in groups:
             self.form_layout.addWidget(g)
+        # the parts of the form each step of the set-up guide points at
+        self.sections = {"videos": (groups[0], self.video_edit), "results": (groups[0], self.data_edit),
+                         "tank": (groups[1], self.width_spin), "rois": (groups[1], self.roi_spins["roi"]["y_min"]),
+                         "runs": (groups[5], self.runs)}
         self.form_layout.addStretch(1)
         # the form follows the width of the panel (combos and texts shrink / wrap)
         for box in form.findChildren(QComboBox):
@@ -272,6 +314,7 @@ class ConfigurationPage(QWidget):
                 lab.setWordWrap(True)
         guard_wheel(form)                  # scrolling the form never changes a field
         scroll = QScrollArea()
+        self.form_scroll = scroll
         scroll.setWidget(form)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -431,8 +474,12 @@ class ConfigurationPage(QWidget):
     def _build_tank_rois(self):
         g = QGroupBox("Tank and regions (pixels, 1-based, inclusive)")
         grid = QGridLayout(g)
-        self.width_spin = self._spin(1, 100000, 1, 1, " mm")
+        self.width_spin = self._spin(0, 100000, 1, 1, " mm")
         self.depth_spin = self._spin(0, 100000, 1, 1, " mm")
+        for s, what in ((self.width_spin, "inner width of the tank along the motion"),
+                        (self.depth_spin, "depth of the still water")):
+            s.setSpecialValueText("not set")             # 0 = not given yet (a new configuration)
+            s.setToolTip(f"Required: {what} (mm)")
         grid.addWidget(QLabel("Tank width"), 0, 0, Qt.AlignRight)
         grid.addWidget(self.width_spin, 0, 1)
         grid.addWidget(QLabel("Water depth"), 0, 2, Qt.AlignRight)
@@ -668,7 +715,152 @@ class ConfigurationPage(QWidget):
         h.addStretch(1)
         v.addLayout(h)
         v.addWidget(self.runs)
+        v.addWidget(self._build_motion())
         return g
+
+    def _build_motion(self) -> QWidget:
+        """Motion of the selected run's video over time: click to set t start / t end."""
+        from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+        from matplotlib.figure import Figure
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 4, 0, 0)
+        h = QHBoxLayout()
+        self.motion_button = QPushButton("Show the motion over the video")
+        self.motion_button.setToolTip("How much the liquid (surface ROI) and the tank (dots ROI) move along the "
+                                      "video of the selected run (10–30 s to compute).\nThe steady state is where "
+                                      "the liquid curve is flat, after the start-up and before the motor stops.\n"
+                                      "Then: left click = t start, right click = t end of the selected run.")
+        self.motion_button.clicked.connect(self.compute_motion)
+        self.motion_label = QLabel("")
+        self.motion_label.setObjectName("mutedText")
+        self.motion_label.setWordWrap(True)
+        h.addWidget(self.motion_button)
+        h.addWidget(self.motion_label, 1)
+        v.addLayout(h)
+        self.motion_fig = Figure(figsize=(5, 1.9))
+        self.motion_canvas = FigureCanvasQTAgg(self.motion_fig)
+        self.motion_canvas.setMinimumHeight(150)
+        self.motion_canvas.setVisible(False)
+        self.motion_canvas.mpl_connect("button_press_event", self._motion_clicked)
+        v.addWidget(self.motion_canvas)
+        self.runs.currentCellChanged.connect(lambda *_: self._draw_motion())
+        return w
+
+    # ---- motion of a run's video
+    def _selected_run(self) -> tuple[int, str, Path | None]:
+        r = self.runs.currentRow()
+        if r < 0 and self.runs.rowCount():
+            r = 0
+        it = self.runs.item(r, 0) if r >= 0 else None
+        code = it.text().strip() if it else ""
+        return r, code, (self._video_of(code) if code else None)
+
+    def _form_roi(self, key: str) -> Roi | None:
+        s = self.roi_spins[key]
+        try:
+            roi = Roi.from_matlab(s["y_min"].value(), s["y_max"].value(), s["x_min"].value(), s["x_max"].value())
+        except Exception:  # noqa: BLE001
+            return None
+        return None if roi == readiness.PLACEHOLDER_ROI or roi.h <= 1 or roi.w <= 1 else roi
+
+    def compute_motion(self):
+        _r, code, video = self._selected_run()
+        if video is None or not video.is_file():
+            self.motion_label.setText("Select a run whose video exists." if code else "Add a run first.")
+            return
+        if self._motion_job is not None:
+            self._motion_job.cancelled = True
+        self._motion_token += 1
+        job = _MotionJob(self._motion_token, video, self._form_roi("roi"), self._form_roi("roi_dots"))
+        job.signals.progress.connect(self._motion_progress)
+        job.signals.done.connect(self._motion_done)
+        self._motion_job = job
+        self.motion_button.setEnabled(False)
+        self.motion_label.setText(f"Reading {video.name}…")
+        self._motion_pool.start(job)
+
+    def _motion_progress(self, token, done, total):
+        if token == self._motion_token:
+            self.motion_label.setText(f"Reading the video… {done} / {total} key frames")
+
+    def _motion_done(self, token, video, prof, err):
+        if token != self._motion_token:
+            return
+        self._motion_job = None
+        self.motion_button.setEnabled(True)
+        if prof is None or not len(prof.t):
+            self.motion_label.setText(f"Could not read the motion: {err or 'no frames'}")
+            return
+        self._motion[video] = prof
+        self._draw_motion()
+        QTimer.singleShot(0, lambda: self.form_scroll.ensureWidgetVisible(self.motion_canvas, 0, 10))
+
+    def _draw_motion(self):
+        if not hasattr(self, "motion_canvas"):
+            return
+        r, code, video = self._selected_run()
+        prof = self._motion.get(str(video)) if video is not None else None
+        self.motion_canvas.setVisible(prof is not None)
+        if prof is None:
+            if video is not None and self.motion_button.isEnabled():
+                self.motion_label.setText(f"{code}: click to see how the video moves over time"
+                                          if video.is_file() else "")
+            return
+        pal = self.palette()
+        fg, bg = pal.color(QPalette.WindowText).name(), pal.color(QPalette.Base).name()
+        fig = self.motion_fig
+        fig.clear()
+        fig.set_facecolor(pal.color(QPalette.Window).name())
+        ax = fig.add_subplot(111)
+        ax.set_facecolor(bg)
+        ax.plot(prof.t, prof.liquid, color="#1f6fd1", lw=1.2, label="liquid (surface ROI)")
+        ax.plot(prof.t, prof.tank, color="#e07b1a", lw=1.0, alpha=0.8, label="tank (dots ROI)")
+        t0, t1 = self._row_times(r)
+        if t0 is not None and t1 is not None and t1 > t0:
+            ax.axvspan(t0, t1, color="#2ca02c", alpha=0.2, lw=0, label=f"{code}: {t0:g}–{t1:g} s")
+        for t in (t0, t1):
+            if t is not None:
+                ax.axvline(t, color="#2ca02c", lw=1.2)
+        ax.set_xlim(0, max(prof.duration, float(prof.t.max())))
+        ax.set_ylim(bottom=0)
+        ax.set_xlabel("time (s)", color=fg, fontsize=8)
+        ax.tick_params(colors=fg, labelsize=7)
+        for s in ax.spines.values():
+            s.set_color(fg)
+        leg = ax.legend(fontsize=7, loc="upper right", facecolor=bg, edgecolor=fg, labelcolor=fg)
+        leg.get_frame().set_linewidth(0.4)
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            fig.tight_layout(pad=0.4)
+        self.motion_canvas.draw_idle()
+        self.motion_label.setText(f"{Path(str(video)).name} ({prof.duration:.0f} s) — left click: t start, "
+                                  f"right click: t end of {code}")
+
+    def _row_times(self, r: int) -> tuple[float | None, float | None]:
+        out = []
+        for c in (2, 3):
+            it = self.runs.item(r, c) if r >= 0 else None
+            try:
+                out.append(float(it.text().strip().replace(",", ".")) if it and it.text().strip() else None)
+            except ValueError:
+                out.append(None)
+        return out[0], out[1]
+
+    def _motion_clicked(self, ev):
+        r, code, video = self._selected_run()
+        if ev.xdata is None or r < 0 or ev.button not in (1, 3):
+            return
+        col = 2 if ev.button == 1 else 3
+        t = max(0.0, round(float(ev.xdata), 1))
+        self.runs.item(r, col).setText(f"{t:g}")              # itemChanged: dirty + redraw
+        prof = self._motion.get(str(video))
+        if prof is not None and prof.fps:                       # show that moment on the frame
+            if self.preview_video.findData(str(video)) >= 0:
+                self.preview_video.setCurrentIndex(self.preview_video.findData(str(video)))
+            self.preview_tabs.setCurrentIndex(0)
+            self.preview_frame.setValue(max(1, int(round(t * prof.fps)) + 1))
 
     def _build_preview(self):
         w = QWidget()
@@ -809,11 +1001,13 @@ class ConfigurationPage(QWidget):
         else:
             self._banner("")
         self.config_opened.emit(path)
+        self.edited.emit()
         return True
 
-    def new(self, video_pattern: Path | None = None, name: str = "new_test") -> bool:
+    def new(self, video_pattern: Path | None = None, name: str = "new_test", codes: list[str] | None = None) -> bool:
         """New configuration. With ``video_pattern`` (``…/064_4000_{freq}.mp4``, from
-        the Home page) the videos are filled in and every video found becomes a run."""
+        the Home page) the videos are filled in and every video found becomes a run
+        (only ``codes`` when given: the videos selected on Home)."""
         if not self._confirm_discard():
             return False
         name, ok = QInputDialog.getText(self, "New configuration", "Name of the test series (e.g. 064_4000):",
@@ -836,11 +1030,95 @@ class ConfigurationPage(QWidget):
             self._banner("New configuration: fill in the videos, the ROIs and the runs, then Save "
                          "(choose where the .toml goes).")
             return True
-        self._find_videos()
+        if codes:
+            self.add_runs(codes)
+        else:
+            self._find_videos()
         self._banner(f"New configuration for the videos of {Path(video_pattern).parent.name}: "
-                     f"{self.runs.rowCount()} runs listed. Fill in t start and t end of each run (the steady-state "
-                     "window), the water depth and the ROIs, then Save — Processing then uses it.")
+                     f"{self.runs.rowCount()} runs listed. Follow the steps of the guide above.")
+        self.edited.emit()
         return True
+
+    def add_runs(self, codes: list[str]) -> list[str]:
+        """Adds a row (times to fill in) for each code not listed yet; returns those added."""
+        listed = {self.runs.item(r, 0).text().strip() for r in range(self.runs.rowCount()) if self.runs.item(r, 0)}
+        added = [c for c in codes if c not in listed]
+        for c in added:
+            self._add_run(c, "", "")
+        if added:
+            self.runs.setCurrentCell(self.runs.rowCount() - len(added), 2)
+            self._status(f"{len(added)} run(s) added ({', '.join(added)}): fill in t start and t end "
+                         "(the steady-state window of each video).")
+            self.edited.emit()
+        return added
+
+    # ================================================================ set-up guide
+    def run_codes(self) -> list[str]:
+        return [self.runs.item(r, 0).text().strip() for r in range(self.runs.rowCount())
+                if self.runs.item(r, 0) and self.runs.item(r, 0).text().strip()]
+
+    def guide_checks(self) -> dict[str, str | None]:
+        """What each step of the set-up guide still needs, from the form as it is now
+        (None = done). Steps: videos, tank, rois, runs, results, save."""
+        out: dict[str, str | None] = {}
+        if self.doc is None:
+            return {k: "No configuration open" for k in ("videos", "tank", "rois", "runs", "results", "save")}
+        pat = self.video_edit.text().strip()
+        vids = self._existing_videos() if "{freq}" in pat else []
+        out["videos"] = (None if any(not c.endswith("d") for c, _ in vids) else
+                         "Give the video pattern with {freq} (Pick a video…)" if "{freq}" not in pat else
+                         "No video matches the pattern")
+        missing = [n for n, s in (("tank width", self.width_spin), ("water depth", self.depth_spin)) if s.value() <= 0]
+        out["tank"] = f"Set the {' and the '.join(missing)}" if missing else None
+        size = None
+        if self._preview_img is not None:
+            size = (self._preview_img.shape[1], self._preview_img.shape[0])
+        elif vids:
+            size = readiness.video_size(vids[0][1])
+        why = []
+        for key, name in (("roi", "surface ROI"), ("roi_dots", "dots ROI")):
+            s = self.roi_spins[key]
+            roi = Roi.from_matlab(s["y_min"].value(), s["y_max"].value(), s["x_min"].value(), s["x_max"].value())
+            w = readiness.roi_problem(name, roi, size)
+            if w:
+                why.append(w)
+        msg = "; ".join(why)
+        out["rois"] = (msg[0].upper() + msg[1:] + " — draw it on the frame (Draw … buttons)") if why else None
+        rows = []
+        for r in range(self.runs.rowCount()):
+            code = self.runs.item(r, 0).text().strip() if self.runs.item(r, 0) else ""
+            t0, t1 = self._row_times(r)
+            if code and (t0 is None or t1 is None or t1 <= t0):
+                rows.append(code)
+        out["runs"] = ("Add at least one run" if not self.run_codes() else
+                       f"t start / t end missing or wrong for {', '.join(rows[:6])}" + ("…" if len(rows) > 6 else "")
+                       if rows else None)
+        out["results"] = None if self.data_edit.text().strip() else "Choose the results folder (data)"
+        out["save"] = ("Save the configuration (Save)" if self.doc.path is None or self.dirty else None)
+        return out
+
+    def focus_section(self, step: str):
+        """Scrolls to the part of the form of a guide step and highlights it."""
+        for key, (group, _w) in self.sections.items():
+            group.setProperty("guide", False)
+        if step not in self.sections:
+            for group, _w in self.sections.values():
+                group.style().unpolish(group)
+                group.style().polish(group)
+            return
+        group, widget = self.sections[step]
+        group.setProperty("guide", True)
+        for g, _w in self.sections.values():
+            g.style().unpolish(g)
+            g.style().polish(g)
+        self.form_scroll.ensureWidgetVisible(group, 0, 0)
+        self.form_scroll.ensureWidgetVisible(widget, 0, 60)
+        if step == "rois":
+            self.preview_tabs.setCurrentIndex(0)
+        if step == "runs" and self.runs.rowCount():
+            r = next((r for r in range(self.runs.rowCount()) if None in self._row_times(r)), 0)
+            self.runs.setCurrentCell(r, 2)
+        widget.setFocus()
 
     def _browse(self):
         from .processing import library_folder
@@ -897,6 +1175,7 @@ class ConfigurationPage(QWidget):
         self._status(f"Saved: {path}")
         self.message.emit(f"Configuration saved: {path.name}")
         self.config_saved.emit(path)
+        self.edited.emit()
         return True
 
     # ================================================================ widgets <-> values
@@ -1104,6 +1383,7 @@ class ConfigurationPage(QWidget):
         if not self.dirty:
             self.dirty = True
             self._update_title()
+        self.edited.emit()
 
     def _update_title(self):
         self.save_button.setText("Save •" if self.dirty else "Save")
@@ -1277,6 +1557,8 @@ class ConfigurationPage(QWidget):
             self._update_run_row(it.row())
         if it.column() in (5, 6):
             self._rois_to_preview()
+        if it.column() in (0, 2, 3):
+            self._draw_motion()
         self._changed()
 
     def _remove_runs(self):
@@ -1373,6 +1655,7 @@ class ConfigurationPage(QWidget):
         self.preview.set_image(img, f"{Path(video).name} — frame "
                                     f"{self.preview_frame.value()} — {w} × {h} px")
         self._rois_to_preview()
+        self.edited.emit()                              # the frame size is known: the ROI check can run
 
     # ---- ROI view
     def _schedule_roi_view(self, delay_ms: int = 400):

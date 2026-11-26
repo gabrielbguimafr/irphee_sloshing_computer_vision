@@ -97,8 +97,8 @@ scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dot
 tank_center = "dots"   # origin of the horizontal CM: mid-point of the "dots" (V12) | of the "walls"
 
 [tank]
-width_mm = 500
-water_depth_mm = 400
+width_mm = 0          # REQUIRED: inner width of the tank along the motion (mm)
+water_depth_mm = 0    # REQUIRED: depth of the still water (mm)
 
 [roi]          # window containing the free surface
 y_min = 1
