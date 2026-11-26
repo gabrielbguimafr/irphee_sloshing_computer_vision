@@ -23,7 +23,7 @@ from .physics import (
     semi_amplitude_samples,
 )
 from .stats import error_bar, peaks_per_cycle
-from .surface import SurfaceParams, detect_surface, postprocess_profile
+from .surface import SurfaceParams, TemporalCheck, detect_surface, filter_profile
 from .video import Region, VideoSource
 
 
@@ -159,6 +159,7 @@ def analyze_video(
 
     prev_center = cal.rest_center_x
     prev_profile = np.full(w, np.nan)
+    check = TemporalCheck(cfg.temporal_check)
     first_shift = False
     t_read = t_dots = t_surf = t_post = t_vis = 0.0
     if viewer is not None:
@@ -199,7 +200,7 @@ def analyze_video(
             now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
 
             # --- PART 3: spatial filtering ---
-            profile = postprocess_profile(profile, prev_profile if k > fs else None, col_l, col_r)
+            profile = check(filter_profile(profile, col_l, col_r, cfg.temporal_check, mask=False), col_l, col_r)
             prev_profile = profile
 
             # --- PART 4: CM, amplitudes, η ---
@@ -251,6 +252,9 @@ def analyze_video(
         "frames": n_proc,
     }
 
+    if check.n_held:
+        log(f"  Temporal check ({cfg.temporal_check}): previous profile kept in {check.n_held} frames "
+            f"({100 * check.n_held / max(n_proc, 1):.1f}%)")
     fL, fR = tracker.health()
     log(f"  Dot reconstruction: L={fL:.0f}% R={fR:.0f}% of frames")
     if fL > 30 or fR > 30:

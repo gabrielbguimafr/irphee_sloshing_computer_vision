@@ -520,6 +520,7 @@ Key & Default & Meaning \\
 \code{wall\_margin\_px} & 2 & columns ignored next to each wall (meniscus) \\
 \code{crest\_trough\_exclude\_pct} & 1.0 & \% of the columns left out at each end for the crest/trough of a frame (0 = plain max/min) \\
 \code{y\_ref\_mode} & \code{flat} & still water: one row (\code{flat}, V12) or the inclined line fitted at rest (\code{tilted}, \S\ref{sec:tilted}) \\
+\code{temporal\_check} & \code{robust} & profile filter and 300-px jump test: \code{robust} or exactly V12 (\code{v12}), \S\ref{sec:temporal} \\
 \code{dot\_enhance} & false & dot enhancement for low-contrast scenes (must match the calibration) \\
 \code{dot\_enhance\_method} & \code{tophat} & \code{tophat} or \code{channel} \\
 \midrule
@@ -952,6 +953,7 @@ slosh gui [folder]                                # graphical interface
 \code{--no-figures} & do not write the \code{.png} files \\
 \code{--replace-summary} & delete the response files first (by default the rows of other frequencies are kept) \\
 \code{--y-ref-mode flat|tilted} & override \code{[detection] y\_ref\_mode} \\
+\code{--temporal-check robust|v12} & override \code{[detection] temporal\_check} \\
 \code{--jobs auto|N} & videos at the same time (\S\ref{sec:parallel}); \code{--show-frames} forces 1 \\
 \midrule
 \code{slosh bench} option & \\
@@ -1115,7 +1117,9 @@ and independent of floating-point rounding. The special mode
 
 \subsection{PART 3 --- spatial filtering}
 
-\code{surface.postprocess\_profile} cleans the raw profile:
+\code{surface.filter\_profile} and \code{surface.TemporalCheck} clean the raw
+profile. With \code{[detection] temporal\_check = "v12"} the steps are exactly
+those of V12:
 
 \begin{enumerate}
   \item \code{filloutliers} with a moving median of 25 columns (outliers replaced by linear interpolation);
@@ -1127,6 +1131,30 @@ and independent of floating-point rounding. The special mode
 \end{enumerate}
 
 These functions are exact ports of the MATLAB ones (\code{slosh.matlab\_compat}).
+
+\paragraph{Robust mode (default).}\label{sec:temporal} V12 runs the filters on the
+whole ROI width, and both fills extrapolate at the ends. Next to a wall the
+detection often follows the meniscus or the reflection on the wall; the
+extrapolation then carries that slope beyond the wall, and the moving median
+brings it back into the last columns. On 0955 of 064\_4000 (frame 4728) the last
+column ends at row 1150 of a 1011-row ROI, while the surface is at row 630. The
+next frame differs by more than 300~px in that single column, so the previous
+profile is kept; since every later frame is compared with that kept profile, the
+surface stays frozen for 30 frames (0.5~s) while the wave crosses the tank:
+crest, trough and CM stop. With \code{temporal\_check = "robust"}:
+\begin{enumerate}
+  \item the three filters run on the columns between the walls only, with the
+        end values held (\code{'EndValues','nearest'}): no extrapolation, so the
+        profile stays within the range of the detected rows;
+  \item a frame is a jump only when more than 5\,\% of the columns moved more
+        than 300~px (one bad column no longer rejects the whole surface);
+  \item a rejected profile is still accepted when it agrees with the profile
+        detected at the previous frame (two frames in a row that agree are a
+        real movement), and after 5 frames kept in a row.
+\end{enumerate}
+A one-frame detection error is still rejected. The log of each video gives the
+number of frames where the previous profile was kept. Use \code{"v12"} to
+reproduce MATLAB results exactly.
 
 \subsection{PART 4 --- per-frame metrics}\label{sec:metrics}
 

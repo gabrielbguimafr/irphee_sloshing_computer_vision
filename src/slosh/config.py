@@ -172,6 +172,7 @@ class CalibrationParams:
 
 SCALE_SOURCES = ("auto", "walls", "dots", "fixed")
 Y_REF_MODES = ("flat", "tilted")
+TEMPORAL_CHECKS = ("robust", "v12")
 
 
 @dataclass
@@ -204,6 +205,10 @@ class Config:
     # fitted on the rest profile of the calibration (corrects a still surface that is inclined
     # in the image: camera perspective, lens)
     y_ref_mode: str = "flat"
+    # PART 3 (profile filter + 300-px temporal check): "robust" = filters between the walls
+    # without extrapolation, a jump needs > 5 % of the columns, no lock on a kept profile;
+    # "v12" = exactly V12 (one column can freeze the surface for many frames)
+    temporal_check: str = "robust"
     dot_enhance: bool = False
     dot_enhance_method: str = "tophat"
     read_mode: str = "seek"       # 'seek' (fast) or 'sequential' (strict parity with MATLAB)
@@ -345,6 +350,7 @@ def load_config(path: str | Path) -> Config:
         wall_margin_px=det.get("wall_margin_px", 2),
         crest_exclude_pct=_percent(det.get("crest_trough_exclude_pct", 1.0)),
         y_ref_mode=_choice(det.get("y_ref_mode", "flat"), Y_REF_MODES, "[detection] y_ref_mode"),
+        temporal_check=_choice(det.get("temporal_check", "robust"), TEMPORAL_CHECKS, "[detection] temporal_check"),
         dot_enhance=det.get("dot_enhance", False),
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
         read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),
