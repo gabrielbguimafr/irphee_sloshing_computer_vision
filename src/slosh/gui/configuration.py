@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -52,6 +51,9 @@ from ..pipeline import omega_nondim
 from ..surface import CHANNELS, describe_mode, parse_mode
 from ..video import DECODERS, READ_MODES, decoder_info
 from .config_doc import ConfigDoc, rel_path
+from .validators import FREQ_RX as FREQ_CODE_RX
+from .validators import (DECIMAL_RX, INT_RX, MAX_TEXT, NAME_RX, DecimalSpinBox, NumericDelegate,
+                         esc, parse_number, restrict, safe_name)
 from .info import with_info
 from .live import FrameView
 from .wheel import guard_wheel
@@ -342,7 +344,7 @@ class ConfigurationPage(QWidget):
         if decimals is None:
             s = QSpinBox()
         else:
-            s = QDoubleSpinBox()
+            s = DecimalSpinBox()
             s.setDecimals(decimals)
         s.setRange(lo, hi)
         s.setSingleStep(step)
@@ -365,10 +367,12 @@ class ConfigurationPage(QWidget):
 
     def _build_paths(self):
         g, f = self._group("Videos and results")
-        self.name_edit = QLineEdit()
-        self.name_edit.setToolTip("Name of the test series (used for the results folder and the figure titles)")
+        self.name_edit = restrict(QLineEdit(), NAME_RX)
+        self.name_edit.setToolTip("Name of the test series (used for the results folder and the figure titles). "
+                                  "Letters, digits, spaces and _ - . ( ) + only")
         f.addRow("Name", self.name_edit)
         self.description_edit = QLineEdit()
+        self.description_edit.setMaxLength(MAX_TEXT)
         self.description_edit.setPlaceholderText("e.g. 0.64 % series, depth 115 mm, amber dye, camera at 1.2 m")
         self.description_edit.setToolTip("What this configuration is: shown in the configuration library")
         f.addRow("Description", self.description_edit)
@@ -567,8 +571,9 @@ class ConfigurationPage(QWidget):
         self.save_eta_check.setToolTip("Save the full surface profile η(x, t) (large file)")
         self.save_fig_check = QCheckBox("figures")
         self.save_fig_check.setToolTip("Save the .png figures")
-        self.prefix_edit = QLineEdit()
+        self.prefix_edit = restrict(QLineEdit(), NAME_RX, 40)
         self.prefix_edit.setPlaceholderText("e.g. 064 → cm_x_064_0960.png")
+        self.prefix_edit.setToolTip("Goes into the figure file names: letters, digits, spaces and _ - . ( ) + only")
         f.addRow("Decoder", with_info(self.decoder_box, "decoder", "Video decoders",
                                       lambda: self.decoder_box.currentData()))
         f.addRow("Reading", with_info(self.read_mode_box, "read_mode", "Reading mode"))
@@ -639,6 +644,14 @@ class ConfigurationPage(QWidget):
         hdr.setSectionResizeMode(QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(7, QHeaderView.Stretch)
         self.runs.setMinimumHeight(220)
+        # each cell only takes what its column means: letters are not typed in
+        self._run_delegates = {0: NumericDelegate(FREQ_CODE_RX, self.runs, 4)}
+        for c in (2, 3):
+            self._run_delegates[c] = NumericDelegate(DECIMAL_RX, self.runs)
+        for c in (4, 5, 6):
+            self._run_delegates[c] = NumericDelegate(INT_RX, self.runs, 6)
+        for c, d in self._run_delegates.items():
+            self.runs.setItemDelegateForColumn(c, d)
         self.runs.itemChanged.connect(self._run_item_changed)
         self.runs.currentCellChanged.connect(lambda *_: self._rois_to_preview())
         add = QPushButton("Add")
@@ -806,7 +819,9 @@ class ConfigurationPage(QWidget):
                                         text="new_test")
         if not ok or not name.strip():
             return
-        name = re.sub(r"[^\w.-]+", "_", name.strip())
+        name = safe_name(name).replace(" ", "_")
+        if not name:
+            return
         self.doc = ConfigDoc.new(name)
         v = self.doc.values()
         v["paths"]["output_data"] = (REPO_RESULTS / name / "data").as_posix()
@@ -1022,15 +1037,21 @@ class ConfigurationPage(QWidget):
             if not f and not cell(2) and not cell(3):
                 continue                                       # empty row
             try:
-                if not re.fullmatch(r"\d{4}", f):
-                    raise ValueError(f"frequency code {f!r} must have 4 digits (0900 = 0.900)")
-                a, b = float(cell(2)), float(cell(3))
+                if not re.fullmatch(r"[0-9]{4}", f):
+                    raise ValueError(f"frequency code {f[:10]!r} must have 4 digits (0900 = 0.900)")
+                a = parse_number(cell(2), "float", f"{f}: t start", lo=0)
+                b = parse_number(cell(3), "float", f"{f}: t end", lo=0)
                 if b <= a:
                     raise ValueError(f"{f}: t end ({b:g}) must be after t start ({a:g})")
-                if cell(4):
-                    ymf[f] = int(cell(4))
+                y = parse_number(cell(4), "int", f"{f}: y_max_search", lo=1, required=False)
+                if y is not None:
+                    ymf[f] = y
                 if cell(5) or cell(6):
-                    rxf[f] = [int(cell(5)), int(cell(6))]
+                    x0 = parse_number(cell(5), "int", f"{f}: x_min", lo=1)
+                    x1 = parse_number(cell(6), "int", f"{f}: x_max", lo=1)
+                    if x1 <= x0:
+                        raise ValueError(f"{f}: x_max ({x1}) must be larger than x_min ({x0})")
+                    rxf[f] = [x0, x1]
             except ValueError as e:
                 self._status(f"Runs, row {row + 1}: {e}", error=True)
                 self.runs.selectRow(row)
@@ -1181,7 +1202,7 @@ class ConfigurationPage(QWidget):
         if pat is None or not pat.parent.is_dir():
             return []
         stem = Path(self.video_edit.text().strip()).name
-        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"(\d{4}d?)") + "$", re.IGNORECASE)
+        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"([0-9]{4}d?)") + "$", re.IGNORECASE)
         out = []
         for f in sorted(pat.parent.iterdir()):
             m = rx.match(f.name)
@@ -1282,7 +1303,7 @@ class ConfigurationPage(QWidget):
             self._set_results_folder(Path(p))
 
     def _default_results_folder(self):
-        name = self.name_edit.text().strip() or "results"
+        name = safe_name(self.name_edit.text()) or "results"
         self._set_results_folder(REPO_RESULTS / name)
 
     def _open_results(self):
@@ -1299,7 +1320,7 @@ class ConfigurationPage(QWidget):
             self.override_note.hide()
         else:
             self.override_note.setText(
-                f"⚠ On the Processing page the results of this file are redirected to <b>{ov}</b> "
+                f"⚠ On the Processing page the results of this file are redirected to <b>{esc(ov)}</b> "
                 "(only on this computer). <a href='clear'>Use the folders above</a>")
             self.override_note.show()
 

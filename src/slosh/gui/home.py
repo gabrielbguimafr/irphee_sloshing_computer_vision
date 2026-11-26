@@ -180,6 +180,7 @@ class HomePage(QWidget):
         self.refresh_button.setToolTip("Refresh (F5)")
         self.refresh_button.clicked.connect(self.refresh)
         self.path_label = QLabel()
+        self.path_label.setTextFormat(Qt.PlainText)
         self.path_label.setObjectName("pathLabel")
         self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.explorer_button = QPushButton("Show in file explorer")
@@ -209,6 +210,7 @@ class HomePage(QWidget):
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Search by name…")
         self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setMaxLength(200)
         self.search_edit.textChanged.connect(self._apply_filter)
         self.count_label = QLabel()
         self.count_label.setObjectName("mutedText")
@@ -385,6 +387,7 @@ class HomePage(QWidget):
     # ------------------------------------------------------------------ summary
     def _chip(self, text: str, state: str = "", tip: str = "") -> QLabel:
         c = QLabel(text)
+        c.setTextFormat(Qt.PlainText)
         c.setObjectName("chip")
         c.setProperty("state", state)
         if tip:

@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -35,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import library as L
+from .validators import DecimalSpinBox, esc
 
 COLUMNS = ["Name", "Description", "Depth", "Runs (videos)", "Filter", "Calibration", "Modified", "Where"]
 
@@ -71,6 +71,7 @@ class LibraryDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by name, description, depth, filter…")
         self.search.setClearButtonEnabled(True)
+        self.search.setMaxLength(200)
         self.search.textChanged.connect(self._filter)
 
         self.tree = QTreeWidget()
@@ -261,9 +262,10 @@ class LibraryDialog(QDialog):
             try:
                 path, notes = import_matlab_params(f, out, experiment=f.parent)
                 last = path
-                report.append(f"<b>{f.name}</b> → {path.name}<ul>" + "".join(f"<li>{n}</li>" for n in notes) + "</ul>")
+                report.append(f"<b>{esc(f.name)}</b> → {esc(path.name)}<ul>"
+                              + "".join(f"<li>{esc(n)}</li>" for n in notes) + "</ul>")
             except Exception as e:  # noqa: BLE001
-                report.append(f"<b>{f.name}</b>: FAILED — {e}")
+                report.append(f"<b>{esc(f.name)}</b>: FAILED — {esc(e)}")
         self.refresh(select=last)
         if report:
             box = QMessageBox(QMessageBox.Information, "Import MATLAB parameters", "Imported:", parent=self)
@@ -297,7 +299,7 @@ class DuplicateDialog(QDialog):
         self.name = QLineEdit(f"{info.name}_copy")
         self.description = QLineEdit(info.description)
         self.change_depth = QCheckBox("Another water depth")
-        self.depth = QDoubleSpinBox()
+        self.depth = DecimalSpinBox()
         self.depth.setRange(1, 10000)
         self.depth.setDecimals(1)
         self.depth.setSuffix(" mm")

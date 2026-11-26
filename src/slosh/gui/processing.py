@@ -387,6 +387,7 @@ class ProcessingPage(QWidget):
 
     def _build_animation(self) -> QWidget:
         self.caption = QLabel(" ")
+        self.caption.setTextFormat(Qt.PlainText)
         self.caption.setObjectName("frameCaption")
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.frame_view = FrameView()
@@ -487,6 +488,7 @@ class ProcessingPage(QWidget):
             k = QLabel(name)
             k.setObjectName("mutedText")
             v = QLabel("—")
+            v.setTextFormat(Qt.PlainText)                 # video names, messages: never HTML
             v.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.setMinimumWidth(10)
             g.addWidget(k, r, c - 1, Qt.AlignRight | Qt.AlignTop)
@@ -907,6 +909,7 @@ class ProcessingPage(QWidget):
 
     def _chip(self, text, state="", tip="") -> QLabel:
         c = QLabel(text)
+        c.setTextFormat(Qt.PlainText)                     # names and paths of the configuration
         c.setObjectName("chip")
         c.setProperty("state", state)
         c.setToolTip(tip)
@@ -921,6 +924,7 @@ class ProcessingPage(QWidget):
                 it.widget().deleteLater()
         if error:
             lab = QLabel(error)
+            lab.setTextFormat(Qt.PlainText)
             lab.setObjectName("errorText")
             lab.setWordWrap(True)
             self.config_info.addWidget(lab, 1)

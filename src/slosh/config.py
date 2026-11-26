@@ -258,8 +258,8 @@ class Config:
     def video_for(self, spec: str) -> Path:
         """Video of a frequency code ("0960", "1000d") or a path (relative to the config)."""
         spec = str(spec)
-        if re.fullmatch(r"\d{4}d?", spec):
-            p = Path(self.video_pattern.format(freq=spec))
+        if re.fullmatch(r"[0-9]{4}d?", spec):
+            p = Path(video_path(self.video_pattern, spec))
         else:
             p = Path(spec)
         return p if p.is_absolute() else self.base_dir / p
@@ -277,7 +277,7 @@ class Config:
             return self.video_for(self.calib.decay_video)
         pattern = self.video_for("0000")                      # just to get folder and name parts
         stem = Path(self.video_pattern).name
-        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"\d{4}d") + "$", re.IGNORECASE)
+        rx = re.compile(re.escape(stem).replace(re.escape("{freq}"), r"[0-9]{4}d") + "$", re.IGNORECASE)
         found = sorted(p for p in pattern.parent.glob("*") if rx.match(p.name))
         if len(found) == 1:
             return found[0]
@@ -328,7 +328,9 @@ def load_config(path: str | Path) -> Config:
     if not (len(freqs) == len(ts) == len(te)):
         raise ValueError("runs.freq, runs.t_start and runs.t_end must have the same length")
     pattern = paths["video"]
-    run_list = [Run(f, float(a), float(b), p(pattern.format(freq=f))) for f, a, b in zip(freqs, ts, te)]
+    run_list = [Run(*_run_values(f, a, b), p(video_path(pattern, str(f)))) for f, a, b in zip(freqs, ts, te)]
+    if len({r.freq for r in run_list}) != len(run_list):
+        raise ValueError("runs.freq: a frequency is listed twice")
 
     return Config(
         name=d.get("name", path.stem),
@@ -367,11 +369,45 @@ def load_config(path: str | Path) -> Config:
         save_eta=out.get("save_eta", True),
         error_type=_error_type(out.get("error_type", "std")),
         save_figures=bool(out.get("save_figures", True)),
-        figure_prefix=str(out.get("figure_prefix", "")),
+        figure_prefix=_file_part(out.get("figure_prefix", ""), "[output] figure_prefix"),
         show_frames=bool(disp.get("show_frames", False)),
         display_step=max(1, int(disp.get("step", 1))),
         legacy_keys=legacy,
     )
+
+
+def video_path(pattern: str, freq: str) -> str:
+    """The video of ``freq``: ``{freq}`` of the pattern replaced. Plain text
+    replacement (not ``str.format``), so other braces in a path are kept and
+    nothing else of the pattern is interpreted."""
+    return str(pattern).replace("{freq}", freq)
+
+
+FREQ_CODE = re.compile(r"[0-9]{4}")     # 0900 = 0.900 (ASCII digits only: the code goes into file names)
+
+
+def _run_values(f, a, b) -> tuple[str, float, float]:
+    """(code, t_start, t_end) of one run, checked: a 4-digit code and two
+    finite times, the end after the start."""
+    f = str(f)
+    if not FREQ_CODE.fullmatch(f):
+        raise ValueError(f'runs.freq: {f[:20]!r} is not a 4-digit code in quotes (e.g. "0900" = 0.900)')
+    out = []
+    for v, what in ((a, "t_start"), (b, "t_end")):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+            raise ValueError(f"runs.{what} of {f}: {str(v)[:20]!r} is not a time in seconds (a number ≥ 0)")
+        out.append(float(v))
+    if out[1] <= out[0]:
+        raise ValueError(f"runs: t_end of {f} ({out[1]:g} s) must be after t_start ({out[0]:g} s)")
+    return f, out[0], out[1]
+
+
+def _file_part(v, name: str) -> str:
+    """Text that goes into file names: no path separator, no '..', no control character."""
+    s = str(v)
+    if s and (not re.fullmatch(r"[A-Za-z0-9_\-.()+ À-ÿ]{1,40}", s) or ".." in s):
+        raise ValueError(f"{name}: {s[:40]!r} — use letters, digits, spaces and _ - . ( ) + only (max 40)")
+    return s
 
 
 def _choice(v, allowed, name: str) -> str:
