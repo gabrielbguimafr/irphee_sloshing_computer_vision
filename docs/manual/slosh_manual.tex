@@ -970,7 +970,19 @@ slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB 
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
+slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
+
+\paragraph{Checking an installation.} \code{slosh doctor} (\menu{Help} $\to$
+\menu{Check installation...} in the interface, \code{slosh.doctor}) lists, with
+ok / warning / problem and what to do: Python and the libraries, the video
+backends (FFmpeg in OpenCV, H.264 in PyAV), the workspace folders
+(\S\ref{sec:workspace}), the temporary folder and the free disk space, and for
+each configuration of the library whether the file opens, the videos are found,
+the first frame decodes and the ROIs fit in it, the free-decay video exists,
+the calibration (\slosh{}, MATLAB or none) matches the ROIs, and the result
+folders can be written. Missing folders are created; the exit code is 1 when
+something must be fixed.
 
 \begin{table}[H]
 \centering\small
@@ -1709,6 +1721,7 @@ English names in code, files and interface; comments explain \emph{why}.
 Symptom & Cause / solution \\
 \midrule
 \endhead
+Unclear failure & \code{slosh doctor} / \menu{Help} $\to$ \menu{Check installation...} lists what is missing \\
 \code{Calibration INCOMPATIBLE with the dot ROI} & \code{[roi\_dots]} changed after the calibration: fix it or recalibrate \\
 \code{Dot enhancement INCOMPATIBLE} & \code{dot\_enhance} differs from the calibration \\
 \code{Calibration INCOMPATIBLE with the surface ROI} & \code{[roi] y\_min} changed ($y_\text{ref}$ is a row of the ROI): recalibrate \\

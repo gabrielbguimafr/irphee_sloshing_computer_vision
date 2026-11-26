@@ -390,7 +390,19 @@ slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (d
 slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
 slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
+slosh doctor                                      # is everything there? (installation, folders, every config)
+slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
 ```
+
+`slosh doctor` (in the interface: *Help → Check installation…*) checks, with
+✓ / ⚠ / ✗ and what to do for each item: Python and the libraries, the video
+backends (FFmpeg in OpenCV, H.264 in PyAV), the workspace folders, the
+temporary folder of the replay and the free disk space, and for every
+configuration of the library: the file opens, the videos are found, the first
+frame decodes and the ROIs fit in it, the free-decay video, the calibration
+(slosh, MATLAB or none; compatible with the ROIs) and the result folders.
+Missing folders are created; the rest is only reported. Exit code 1 when
+something must be fixed.
 
 ### Parallel processing
 
@@ -834,6 +846,7 @@ Portuguese names. They are still understood:
 
 | Symptom | Probable cause / solution |
 |---|---|
+| Something does not work and the cause is unclear | run `slosh doctor` (or *Help → Check installation…*): it lists what is missing |
 | `Calibration INCOMPATIBLE with the dot ROI` | `[roi_dots]` differs from the one used during calibration: fix the ROI or recalibrate |
 | `Dot enhancement INCOMPATIBLE` | `dot_enhance` differs from the calibration |
 | `Calibration INCOMPATIBLE with the surface ROI` | `[roi] y_min` changed after the calibration (`y_ref` is a row of the ROI): recalibrate |

@@ -138,6 +138,11 @@ def main(argv=None) -> int:
                                          "calibration in <depth>/dados_brutos); default: the folder of the .txt")
     im.add_argument("--force", action="store_true", help="overwrite an existing .toml")
 
+    dr = sub.add_parser("doctor", help="check the installation, the folders and the configurations "
+                                       "(is everything there to process?)")
+    dr.add_argument("configs", nargs="*", help="configurations to check (default: every .toml of the library)")
+    dr.add_argument("--no-video", action="store_true", help="do not decode the first frame of the videos (faster)")
+
     g = sub.add_parser("gui", help='open the graphical interface (requires: pip install -e ".[gui]")')
     g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
@@ -152,6 +157,17 @@ def main(argv=None) -> int:
         return _cmd_bench(a)
     if a.cmd == "import-matlab":
         return _cmd_import(a)
+    if a.cmd == "doctor":
+        from . import doctor
+        gui = True
+        try:
+            import PySide6  # noqa: F401
+        except ImportError:
+            gui = False                          # command-line only install: the interface is not checked
+        report = doctor.run([Path(c) for c in a.configs] or None, read_video=not a.no_video, gui=gui,
+                            progress=lambda t: print(f"... {t}", file=sys.stderr))
+        print(report.text())
+        return 0 if report.ok else 1
     if a.cmd == "gui":
         try:
             from .gui.app import main as gui_main

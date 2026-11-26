@@ -179,7 +179,14 @@ class MainWindow(QMainWindow):
             hints.colorSchemeChanged.connect(self._system_theme_changed)
 
         hm = self.menuBar().addMenu("&Help")
+        hm.addAction(QAction("&Check installation…", self, triggered=self.check_installation))
+        hm.addSeparator()
         hm.addAction(QAction("&About slosh", self, triggered=self._about))
+
+    def check_installation(self):
+        """Installation, folders and every configuration of the library (slosh.doctor)."""
+        from .doctor_dialog import DoctorDialog
+        DoctorDialog(self.processing.cfg_path, parent=self).exec()
 
     def set_theme(self, theme: str):
         # save BEFORE applying: applying emits colorSchemeChanged, and the
