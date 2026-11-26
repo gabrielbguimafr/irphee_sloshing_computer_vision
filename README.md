@@ -598,6 +598,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[detection] y_max_search` | `808` | row (px, inside the ROI) below which the surface is not searched; avoids the tank bottom |
 | `[detection] wall_margin_px` | `2` | columns ignored next to each wall (meniscus) |
 | `[detection] crest_trough_exclude_pct` | `1.0` | crest/trough of each frame: % of the columns left out at each end (percentiles 100−p and p of ζ instead of max/min, against run-up and single wrong columns; V12: 1; `0` = plain max/min) |
+| `[detection] temporal_check` | `"robust"` | profile filter and 300-px jump test: `"robust"` = filters between the walls without extrapolation, a jump needs > 5 % of the columns, a kept profile cannot freeze the surface (accepted when the next frame agrees, at most 5 frames); `"v12"` = exactly MATLAB (one runaway column at a wall can freeze the surface — 0955 of 064_4000: 30 frames). `--temporal-check` on the command line |
 | `[detection] y_ref_mode` | `"flat"` | still water: `"flat"` = one row `y_ref` for every column (V12); `"tilted"` = each column from its own row, on the straight line fitted to the rest profile of the calibration (corrects a still surface that is inclined in the image — 17 px across the tank on 064_4000). Needs a calibration made by slosh |
 | `[detection] dot_enhance` | `false` | dot enhancement for low-contrast scenes; must match the calibration |
 | `[detection] dot_enhance_method` | `"tophat"` | `"tophat"` or `"channel"` |

@@ -526,6 +526,13 @@ class ConfigurationPage(QWidget):
         self._watch(self.y_ref_mode_box)
         f.addRow("Still water", with_info(self.y_ref_mode_box, "y_ref_mode", "Still water: flat or tilted",
                                           current=lambda: self.y_ref_mode_box.currentData()))
+        self.temporal_box = QComboBox()
+        self.temporal_box.addItem("robust — no extrapolation at the walls, no lock", "robust")
+        self.temporal_box.addItem("v12 — exactly as MATLAB", "v12")
+        self.temporal_box.currentIndexChanged.connect(self._schedule_roi_view)
+        self._watch(self.temporal_box)
+        f.addRow("Temporal check", with_info(self.temporal_box, "temporal_check", "Profile filter and jump test",
+                                             current=lambda: self.temporal_box.currentData()))
         self.enhance_check = QCheckBox("enhance (low contrast)")
         self.enhance_method = QComboBox()
         self.enhance_method.addItems(["tophat", "channel"])
@@ -910,6 +917,8 @@ class ConfigurationPage(QWidget):
             self.margin_spin.setValue(int(d["wall_margin_px"]))
             self.crest_pct_spin.setValue(float(d["crest_trough_exclude_pct"]))
             self.y_ref_mode_box.setCurrentIndex(max(0, self.y_ref_mode_box.findData(str(d.get("y_ref_mode", "flat")))))
+            self.temporal_box.setCurrentIndex(
+                max(0, self.temporal_box.findData(str(d.get("temporal_check", "robust")))))
             self.enhance_check.setChecked(bool(d["dot_enhance"]))
             self.enhance_method.setCurrentText(str(d["dot_enhance_method"]))
             self._select(self.decoder_box, v["reading"]["decoder"])
@@ -986,6 +995,7 @@ class ConfigurationPage(QWidget):
         d["wall_margin_px"] = self.margin_spin.value()
         d["crest_trough_exclude_pct"] = self.crest_pct_spin.value()
         d["y_ref_mode"] = self.y_ref_mode_box.currentData()
+        d["temporal_check"] = self.temporal_box.currentData()
         d["dot_enhance"] = self.enhance_check.isChecked()
         d["dot_enhance_method"] = self.enhance_method.currentText()
         v["reading"]["decoder"] = self.decoder_box.currentData()

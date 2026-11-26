@@ -235,6 +235,23 @@ HELP: dict[str, dict] = {
               "<p>The horizontal CM and the phase hardly change (a constant offset, removed with the mean). The "
               "vertical CM of still water stays 0.</p>"),
     },
+    "temporal_check": {
+        "summary": "How the detected profile is cleaned and when a frame is rejected as a jump",
+        "body": lambda c=None: _choice_table(c, [
+            ("robust", "robust", "The filters run between the walls only and hold the end values (no "
+                                 "extrapolation). A frame is a jump only when more than 5 % of the columns moved "
+                                 "more than 300 px. A rejected profile is still accepted when the next frame "
+                                 "agrees with it, and after 5 frames kept in a row. <b>Recommended.</b>"),
+            ("v12", "v12", "Exactly V12: filters on the whole ROI with extrapolation at the ends; one column that "
+                           "moved more than 300 px keeps the previous profile, and the next frames are compared "
+                           "with that kept profile."),
+        ]) + ("<p>Why: next to a wall the detection often follows the meniscus or the reflection on the wall. "
+              "In V12 the extrapolation then sends the last columns far below the surface (0955 of 064_4000: "
+              "1150 px in a 1011-px ROI). The next frame differs by more than 300 px in that one column, the "
+              "previous profile is kept, and since every later frame is compared with it, the surface stays "
+              "frozen while the wave moves (30 frames, 0.5 s there): crest, trough and CM stop.</p>"
+              "<p>Choose v12 only to reproduce MATLAB results exactly.</p>"),
+    },
     "snap": {
         "summary": "Moves a click onto the dark centre of the dot or onto the strongest vertical edge of the wall",
         "body": lambda _c=None: (

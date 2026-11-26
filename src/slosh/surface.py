@@ -305,24 +305,131 @@ def _zero_cross_column(c_smooth: np.ndarray, ref_local: float, min_len: int):
     return float(i)
 
 
+TEMPORAL_CHECKS = ("robust", "v12")
+JUMP_THRESHOLD_PX = 300.0    # V12: a column that moves more than this between two frames is a jump
+JUMP_FRACTION = 0.05         # robust: the frame is a jump only when > 5 % of the columns jump
+MAX_HOLD_FRAMES = 5          # robust: at most this many frames in a row keep the previous profile
+
+
+def filter_profile(
+    profile: np.ndarray,
+    col_l: int,
+    col_r: int,
+    mode: str = "v12",
+    outlier_window: int = 25,
+    median_window: int = 21,
+    mask: bool = True,
+) -> np.ndarray:
+    """Spatial part of PART 3 of V12: filloutliers -> fillmissing(pchip) -> movmedian
+    (-> NaN outside ``[col_l, col_r]`` when ``mask``).
+
+    ``"v12"``: on the whole ROI width, with MATLAB's linear / pchip extrapolation
+    at the ends. Near a wall the detection often follows the meniscus or the
+    reflection on the wall; the extrapolation then carries that slope beyond
+    the wall and the moving median brings it back into the last columns, which
+    can end hundreds of pixels below the surface (0955 of 064_4000: 1150 px in a
+    1011-px ROI).
+
+    ``"robust"``: the same filters on the columns between the walls only, with
+    the end values held (``'EndValues', 'nearest'``). No extrapolation, so the
+    profile stays within the range of the detected rows.
+    """
+    if mode == "v12":
+        p = filloutliers_linear_movmedian(profile, outlier_window)
+        p = fillmissing_pchip(p)
+        p = movmedian(p, median_window)
+    else:
+        p = np.full(np.shape(profile), np.nan)
+        seg = np.asarray(profile, dtype=float)[col_l : col_r + 1]
+        seg = filloutliers_linear_movmedian(seg, outlier_window, end_values="nearest")
+        seg = fillmissing_pchip(seg, end_values="nearest")
+        p[col_l : col_r + 1] = movmedian(seg, median_window)
+    return _mask(p, col_l, col_r) if mask else p
+
+
+def _mask(p: np.ndarray, col_l: int, col_r: int) -> np.ndarray:
+    p = p.copy()
+    p[:col_l] = np.nan
+    p[col_r + 1 :] = np.nan
+    return p
+
+
+def is_jump(p: np.ndarray, ref: np.ndarray | None, mode: str = "v12",
+            jump_threshold: float = JUMP_THRESHOLD_PX) -> bool:
+    """True when ``p`` jumped from ``ref`` (temporal check of V12).
+
+    ``"v12"``: one column that moved more than ``jump_threshold`` is enough.
+    ``"robust"``: more than ``JUMP_FRACTION`` of the columns compared must
+    have moved — one bad column near a wall no longer rejects the whole surface.
+    """
+    if ref is None:
+        return False
+    d = np.abs(p - ref)
+    ok = ~np.isnan(d)
+    if not ok.any():
+        return False
+    if mode == "v12":
+        return bool(np.nanmax(d) > jump_threshold)
+    return bool(np.count_nonzero(d[ok] > jump_threshold) > JUMP_FRACTION * np.count_nonzero(ok))
+
+
+class TemporalCheck:
+    """Temporal check of PART 3, frame after frame: keeps the previous profile
+    when the new one jumped.
+
+    ``"v12"``: compared with the profile kept at the previous frame. Once a bad
+    profile is kept, every later frame is compared with it, and the surface can
+    stay frozen for many frames (0955 of 064_4000: 30 frames, 0.5 s).
+
+    ``"robust"``: a new profile is also accepted when it agrees with the
+    profile detected at the previous frame (two frames in a row that agree are
+    a real movement, not a detection error), and after ``MAX_HOLD_FRAMES``
+    frames kept in a row.
+    """
+
+    def __init__(self, mode: str = "v12", jump_threshold: float = JUMP_THRESHOLD_PX):
+        self.mode = mode
+        self.jump_threshold = jump_threshold
+        self.kept: np.ndarray | None = None        # profile used at the previous frame
+        self.candidate: np.ndarray | None = None   # profile detected at the previous frame
+        self.held = 0                              # frames kept in a row
+        self.n_held = 0                            # frames kept in total
+
+    def __call__(self, p: np.ndarray, col_l: int, col_r: int) -> np.ndarray:
+        """``p`` = profile of this frame from :func:`filter_profile` with
+        ``mask=False`` (V12 compares it before the mask). Returns the profile to
+        use, NaN outside ``[col_l, col_r]``."""
+        out = p
+        if is_jump(p, self.kept, self.mode, self.jump_threshold):
+            accept = self.mode != "v12" and (
+                self.held >= MAX_HOLD_FRAMES
+                or not is_jump(p, self.candidate, self.mode, self.jump_threshold))
+            if not accept:
+                out = self.kept.copy()
+        if out is p:
+            self.held = 0
+        else:
+            self.held += 1
+            self.n_held += 1
+        out = _mask(out, col_l, col_r)
+        self.candidate, self.kept = _mask(p, col_l, col_r), out
+        return out
+
+
 def postprocess_profile(
     profile: np.ndarray,
     prev_profile: np.ndarray | None,
     col_l: int,
     col_r: int,
-    jump_threshold: float = 300.0,
+    jump_threshold: float = JUMP_THRESHOLD_PX,
     outlier_window: int = 25,
     median_window: int = 21,
+    mode: str = "v12",
 ) -> np.ndarray:
-    """PART 3 of V12: filloutliers -> fillmissing(pchip) -> movmedian -> temporal check -> mask."""
-    p = filloutliers_linear_movmedian(profile, outlier_window)
-    p = fillmissing_pchip(p)
-    p = movmedian(p, median_window)
-    if prev_profile is not None:
-        d = np.abs(p - prev_profile)
-        if np.any(~np.isnan(d)) and np.nanmax(d) > jump_threshold:
-            p = prev_profile.copy()
-    p = p.copy()
-    p[:col_l] = np.nan
-    p[col_r + 1 :] = np.nan
-    return p
+    """PART 3 of V12 for one frame: filloutliers -> fillmissing(pchip) ->
+    movmedian -> temporal check -> mask. Stateless: the frame-by-frame rules of
+    ``"robust"`` live in :class:`TemporalCheck`."""
+    p = filter_profile(profile, col_l, col_r, mode, outlier_window, median_window, mask=False)
+    if is_jump(p, prev_profile, mode, jump_threshold):
+        p = prev_profile
+    return _mask(p, col_l, col_r)

@@ -107,10 +107,10 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     # search around that profile.
     sp = SurfaceParams.from_config(cfg)
     first = detect_surface(roi_rgb[:ymb], col_l, col_r, np.full(w, np.nan), np.nan, ymb, sp)
-    prev = postprocess_profile(first, None, col_l, col_r) if np.isfinite(first).any() else np.full(w, np.nan)
+    prev = postprocess_profile(first, None, col_l, col_r, mode=cfg.temporal_check) if np.isfinite(first).any() else np.full(w, np.nan)
     raw = detect_surface(roi_rgb[:ymb], col_l, col_r, prev, y_ref, ymb, sp)
     coverage = float(np.isfinite(raw[col_l:col_r + 1]).mean()) if col_r >= col_l else 0.0
-    profile = postprocess_profile(raw, None, col_l, col_r)
+    profile = postprocess_profile(raw, None, col_l, col_r, mode=cfg.temporal_check)
 
     # ---- PART 4: CM (only with a calibration: y_ref and the scale are needed)
     cm_xy, cm_mm = (np.nan, np.nan), (np.nan, np.nan)

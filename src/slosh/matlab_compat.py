@@ -95,8 +95,13 @@ def _interp_linear_extrap(xk, yk, xq):
     return yq
 
 
-def filloutliers_linear_movmedian(x: np.ndarray, k: int, threshold: float = 3.0) -> np.ndarray:
-    """``filloutliers(x, 'linear', 'movmedian', k[, 'ThresholdFactor', t])``."""
+def filloutliers_linear_movmedian(x: np.ndarray, k: int, threshold: float = 3.0,
+                                  end_values: str = "extrap") -> np.ndarray:
+    """``filloutliers(x, 'linear', 'movmedian', k[, 'ThresholdFactor', t])``.
+
+    ``end_values="nearest"``: outliers before the first / after the last
+    inlier take that inlier's value instead of the linear extrapolation.
+    """
     x = np.asarray(x, dtype=float).copy()
     tf = isoutlier_movmedian(x, k, threshold)
     if not tf.any():
@@ -105,12 +110,15 @@ def filloutliers_linear_movmedian(x: np.ndarray, k: int, threshold: float = 3.0)
     known = ~tf & ~np.isnan(x)
     if known.sum() < 2:
         return x
-    x[tf] = _interp_linear_extrap(idx[known], x[known], idx[tf].astype(float))
+    q = idx[tf].astype(float)
+    x[tf] = (np.interp(q, idx[known], x[known]) if end_values == "nearest"
+             else _interp_linear_extrap(idx[known], x[known], q))
     return x
 
 
-def fillmissing_pchip(x: np.ndarray) -> np.ndarray:
-    """``fillmissing(x, 'pchip')`` with extrapolation at the ends (MATLAB default)."""
+def fillmissing_pchip(x: np.ndarray, end_values: str = "extrap") -> np.ndarray:
+    """``fillmissing(x, 'pchip')`` with extrapolation at the ends (MATLAB default);
+    ``end_values="nearest"``: ``fillmissing(x, 'pchip', 'EndValues', 'nearest')``."""
     x = np.asarray(x, dtype=float)
     nan = np.isnan(x)
     if not nan.any() or (~nan).sum() < 2:
@@ -119,6 +127,10 @@ def fillmissing_pchip(x: np.ndarray) -> np.ndarray:
     out = x.copy()
     p = PchipInterpolator(idx[~nan], x[~nan], extrapolate=True)
     out[nan] = p(idx[nan])
+    if end_values == "nearest":
+        good = np.flatnonzero(~nan)
+        out[: good[0]] = x[good[0]]
+        out[good[-1] + 1 :] = x[good[-1]]
     return out
 
 

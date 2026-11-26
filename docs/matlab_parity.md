@@ -32,7 +32,7 @@ Legend: ✅ ported · ⚠️ ported but outdated or different · ❌ missing · 
 | BLOCK 4.1 | px_to_mm from `dist_dots_mm` | — | 🗑️ dead code in V12: overwritten by 4.2 |
 | BLOCK 4.35 + PART 1 | two-stage acquisition, adaptive anchor, gates, reconstruction | `dots.DotTracker` | ✅ |
 | PART 2 | `detectar_superficie` (5 modes) | `surface.detect_surface` | ✅ (`M_zero_cross` with a parity TODO at the window ends) |
-| PART 3 | filloutliers → pchip → movmedian → global jump → mask | `surface.postprocess_profile` | ✅ |
+| PART 3 | filloutliers → pchip → movmedian → global jump → mask | `surface.filter_profile` + `TemporalCheck` | ✅ with `temporal_check = "v12"`; the default `"robust"` differs on purpose (no extrapolation at the walls, no lock on a kept profile) |
 | PART 4 | CM x/y, L/R amplitudes, crest/trough P99/P1, η(x,t) | `physics.frame_metrics` + `pipeline` | ✅ |
 | PART 5 | frame-by-frame display (`MOSTRAR_FRAMES`) | `viewer.FrameViewer` (`--show-frames`) | ✅ (2026-11-18) |
 | BLOCK 4.5 | DC removal | `pipeline` | ✅ |
