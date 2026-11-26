@@ -29,11 +29,20 @@ if [ ! -x "$VENV_PY" ]; then
         fi
     done
     if [ -z "$PY" ]; then
-        echo "Python 3.10 or newer was not found. Install it and run this file again."
+        echo "Python 3.10 or newer was not found. Install it and run this file again:"
+        echo "  macOS:          https://www.python.org/downloads/  (or: brew install python)"
+        echo "  Debian/Ubuntu:  sudo apt install python3 python3-venv"
+        echo "  Fedora:         sudo dnf install python3"
         exit 1
     fi
     echo "[1/2] Creating the Python environment in .venv ..."
-    "$PY" -m venv .venv
+    if ! "$PY" -m venv .venv; then
+        rm -rf .venv
+        echo
+        echo "The Python environment could not be created."
+        echo "On Debian/Ubuntu the venv module is a separate package:  sudo apt install python3-venv"
+        exit 1
+    fi
 fi
 
 if ! "$VENV_PY" -c "import slosh.gui.app, PySide6, cv2, scipy, matplotlib, tomlkit, av" >/dev/null 2>&1; then
