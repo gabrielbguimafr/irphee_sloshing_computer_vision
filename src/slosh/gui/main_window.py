@@ -78,6 +78,7 @@ class MainWindow(QMainWindow):
         self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
         self.home.show_in_results.connect(self._show_in_results)
         self.home.process_requested.connect(self.process_folder)
+        self.home.decay_requested.connect(self.process_decay)
         self.processing.create_requested.connect(lambda folder: self.start_new_config(folder))
         self.processing.fix_requested.connect(self.fix_config)
 
@@ -349,7 +350,8 @@ class MainWindow(QMainWindow):
             return
         from .process_dialog import ProcessDialog
         folder_codes = [v.freq for v in summarize(folder, list_folder(folder)).videos_freq if v.freq]
-        dlg = ProcessDialog(folder, matches, p.cfg_path, self, requested=codes, folder_codes=folder_codes)
+        dlg = ProcessDialog(folder, matches, p.cfg_path, self, requested=codes, folder_codes=folder_codes,
+                            decays=self.home.selected_decays())
         if not self._exec_process_dialog(dlg) or dlg.selected() is None:   # exec(): 1 = accepted
             return
         chosen = dlg.selected()
@@ -362,6 +364,41 @@ class MainWindow(QMainWindow):
         self.show_step("Processing")
         self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name}), {n} ticked — press "
                                      f"Start. Results in {p.cfg.output_data if p.cfg else '?'}", 10000)
+
+    def process_decay(self, folder, videos):
+        """Home → free-decay videos (…d): they give the damping, not a point of the response
+        curve, so they go to the Damping page (with the configuration of the series: its
+        calibration and ROIs), the video chosen there; *Process* starts it."""
+        from .processing import config_candidates, config_matches_folder
+        folder = Path(folder)
+        videos = [Path(v) for v in (videos or [])]
+        p = self.processing
+        if not videos:
+            return
+        matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
+        if not matches:
+            ans = QMessageBox.question(
+                self, "Free-decay video",
+                f"{videos[0].name} is a free-decay video: it is processed on the Damping page, with the "
+                f"configuration of the series (its calibration and regions).\n\nNo configuration uses the videos of "
+                f"{folder.name} yet. Create one now (set-up guide)?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
+            if ans == QMessageBox.Yes:
+                self.start_new_config(folder)
+            return
+        if p.cfg_path is None or not any(Path(p.cfg_path).resolve() == m.resolve() for m in matches):
+            if p.is_running():
+                self.statusBar().showMessage("A video is being processed: wait or stop it first.", 8000)
+                return
+            p.load_config(matches[0])                  # the Damping page follows the configuration of Processing
+        self.show_step("Damping")
+        d = self.damping
+        found = d.select_video(videos[0])
+        rest = f" ({len(videos) - 1} more: choose them there one after the other)" if len(videos) > 1 else ""
+        self.statusBar().showMessage(
+            (f"Damping: {videos[0].name} chosen — press Process (the whole video, a few minutes){rest}" if found else
+             f"Damping: {videos[0].name} is not next to the runs of {Path(p.cfg_path).name}: use Other video…"),
+            12000)
 
     # ------------------------------------------------------------------ set-up guide
     def start_new_config(self, folder: Path | None, codes=None):

@@ -293,3 +293,51 @@ def test_whole_folder_ticks_every_video_and_says_which_have_results(app, window,
     p = window.processing
     assert sorted(j.freq for j in p.queue.jobs if j.checked) == ["0900", "0950"]   # also the processed one
     assert p.start_button.isEnabled() and p.start_button.text() == "Start (2)"
+
+
+def test_free_decay_videos_go_to_the_damping_page(app, window, tmp_path, monkeypatch):
+    from PySide6.QtCore import QItemSelectionModel
+    exp = tmp_path / "decay"
+    _videos(exp, ["0900", "0950", "1000d"])
+    (exp / "mine.toml").write_text(CONFIG.replace("Y0", "1"), encoding="utf-8")
+    monkeypatch.setattr("slosh.readiness.check", lambda *a, **k: [])
+    h = window.home
+    h.open_folder(exp)
+    h._select_name("exp_1000d.mp4")
+    assert h.selected_codes() == [] and h.process_button.text() == "Process exp_1000d.mp4 in Damping  →"
+    h.process_button.click()
+    app.processEvents()
+    d = window.damping
+    assert window.pages.currentWidget() is d and window.processing.cfg_path == exp / "mine.toml"
+    assert d.video_box.currentData()[0] == "1000d"                   # chosen, not started
+    assert d.run_thread is None and "press Process" in window.statusBar().currentMessage()
+
+    window.show_step("Home")                                          # with frequency videos: a note, not queued
+    h._select_name("exp_0900.mp4")
+    rows = {h.proxy.index(r, 0).data(): r for r in range(h.proxy.rowCount())}
+    h.table.selectionModel().select(h.proxy.index(rows["exp_1000d.mp4"], 0),
+                                    QItemSelectionModel.Select | QItemSelectionModel.Rows)
+    assert h.process_button.text().startswith("Process exp_0900.mp4") and "Damping" in h.process_button.toolTip()
+    seen = {}
+
+    def run_dialog(dlg):
+        seen["info"], seen["queued"] = dlg.videos_info.text(), list(dlg.queued)
+        return 1
+
+    monkeypatch.setattr(type(window), "_exec_process_dialog", staticmethod(run_dialog))
+    h.process_button.click()
+    app.processEvents()
+    assert seen["queued"] == ["0900"] and "exp_1000d.mp4: not in this queue" in seen["info"]
+
+
+def test_a_folder_with_only_a_decay_video(app, window, tmp_path, monkeypatch):
+    exp = tmp_path / "only_decay"
+    _videos(exp, ["1000d"])
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Cancel)
+    window.home.open_folder(exp)
+    b = window.home.process_button
+    assert b.isEnabled() and b.text() == "Process exp_1000d.mp4 in Damping  →"
+    b.click()
+    app.processEvents()
+    assert asked and "free-decay video" in asked[0] and "No configuration uses the videos" in asked[0]
