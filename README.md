@@ -46,14 +46,18 @@ opens directly in it.
   frequency videos (with Ω), the free-decay video, the calibration and the
   results — with a type filter, search and a preview (first frame and
   metadata of a video, calibration values, content of the `.dat` files,
-  figures). **Process these videos →** goes straight to Processing with the
-  configuration whose videos are in that folder. A dialog first shows the
+  figures). **Process all videos of the folder →** goes straight to Processing
+  with the configuration whose videos are in that folder, every video ticked
+  in the queue (also those already processed; nothing starts before *Start*).
+  Select videos in the table first — Ctrl+click, Shift+click, Ctrl+A; the
+  preview shows the one clicked last — and the button becomes *Process
+  <video> →* / *Process N selected videos →*: only those are ticked. A dialog first shows the
   configuration (several to choose from when several use these videos) and
   **where its results go** — the data and figures folders, whether they come
   from the `.toml` or were chosen in the interface, how many runs already have
-  results there — with *Results folder…* to send them elsewhere. Select a
-  video in the table first to process only that one (the button then says
-  *Process <video> →*); it is ticked in the queue. **A video is processed only
+  results there — with *Results folder…* to send them elsewhere — and **what
+  enters the queue**: how many videos are ticked and which of them already
+  have results there (processing them again replaces them). **A video is processed only
   with a configuration that lists it**: a selected video the configuration
   does not list (no time window yet) is added to it with *Add … to this
   configuration…*, and the set-up guide asks for its time window before

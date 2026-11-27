@@ -189,7 +189,7 @@ class HomePage(QWidget):
             lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
         other = QPushButton("Open another folder…")
         other.clicked.connect(self.choose_folder)
-        self.process_button = QPushButton("Process these videos  →")
+        self.process_button = QPushButton("Process all videos of the folder  →")
         self.process_button.setObjectName("primary")
         self.process_button.setCursor(Qt.PointingHandCursor)
         self.process_button.clicked.connect(
@@ -237,7 +237,8 @@ class HomePage(QWidget):
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(0, Qt.AscendingOrder)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        # several rows: Ctrl+click, Shift+click, Ctrl+A (the preview shows the row clicked last)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
@@ -252,6 +253,7 @@ class HomePage(QWidget):
             hdr.setSectionResizeMode(i, QHeaderView.ResizeToContents)
         hdr.setMinimumSectionSize(48)
         self.table.selectionModel().currentRowChanged.connect(self._selected)
+        self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_process_button())
         # activated = double click or Enter: open the folder / the file
         self.table.activated.connect(lambda _i: self._activate_current())
 
@@ -401,14 +403,18 @@ class HomePage(QWidget):
         vids = [e for e in sel if e is not None and e.kind == "video_freq"]
         if len(vids) == 1:
             self.process_button.setText(f"Process {vids[0].name}  →")
-            self.process_button.setToolTip("Process the selected video (if the configuration does not list it, "
-                                           "the set-up guide adds it and asks for its time window)")
+            self.process_button.setToolTip("Process the selected video, ticked in the queue (if the configuration "
+                                           "does not list it, the set-up guide adds it and asks for its time window)")
         elif vids:
             self.process_button.setText(f"Process {len(vids)} selected videos  →")
+            self.process_button.setToolTip("Process the selected videos, ticked in the queue:\n"
+                                           + ", ".join(e.name for e in vids[:12]) + (" …" if len(vids) > 12 else "")
+                                           + "\n(Ctrl+click / Shift+click to change the selection)")
         else:
-            self.process_button.setText("Process these videos  →")
-            self.process_button.setToolTip("Open the Processing page with the configuration of the videos of this "
-                                           "folder (or create one for them)")
+            self.process_button.setText("Process all videos of the folder  →")
+            self.process_button.setToolTip("Every frequency video of this folder, ticked in the queue (also those "
+                                           "already processed). Select videos in the table (Ctrl+click, "
+                                           "Shift+click, Ctrl+A) to process only those.")
 
     def _activate_current(self):
         e = self._current_entry()
@@ -438,7 +444,7 @@ class HomePage(QWidget):
 
         nv = len(s.videos_freq)
         self.process_button.setEnabled(bool(nv))
-        self.process_button.setText("Process these videos  →")
+        self.process_button.setText("Process all videos of the folder  →")
         self.process_button.setToolTip(
             f"Open the Processing page with the configuration of the {nv} video{'s' if nv > 1 else ''} of this "
             "folder (or create one for them)" if nv else "No frequency videos (<prefix>_<freq>.mp4) in this folder")

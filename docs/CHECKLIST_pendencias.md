@@ -27,10 +27,10 @@ Marque com `[x]` ao concluir.
 - [x] **14. Botão "Process these videos →" na Home** — abre o Processing com a configuração dos vídeos da pasta; sem configuração, oferece criar uma (vídeos e runs preenchidos).
 - [x] **15. Janela "onde vão os resultados"** — antes de abrir o Processing: a configuração (lista quando várias usam os vídeos), as pastas de dados e figuras, se vêm do `.toml` ou da interface, quantos runs já têm resultado, botão *Results folder…*.
 - [x] **16. "Change…" do Processing renomeado** — *Results folder…*, com dica e opções do menu que dizem o que fazem (só muda onde os resultados são salvos).
-- [ ] **17. Seleção múltipla na Home** — Ctrl+clique, Shift+clique, Ctrl+A na tabela; a pré-visualização mostra o último arquivo clicado.
-- [ ] **18. Botão conforme a seleção** — "Process N selected videos →" com vídeos selecionados; "Process all videos of the folder →" sem seleção.
-- [ ] **19. Fila já marcada no Processing** — os vídeos selecionados, ou todos os da pasta (**incluindo os já processados**, decidido em 26/11/2026). Sem iniciar sozinho: o usuário clica em Start.
-- [ ] **20. A janela lista o que entra na fila** — vídeos a processar e quantos já têm resultado (serão substituídos).
+- [x] **17. Seleção múltipla na Home** — Ctrl+clique, Shift+clique, Ctrl+A na tabela; a pré-visualização mostra o último arquivo clicado.
+- [x] **18. Botão conforme a seleção** — "Process N selected videos →" com vídeos selecionados; "Process all videos of the folder →" sem seleção.
+- [x] **19. Fila já marcada no Processing** — os vídeos selecionados, ou todos os da pasta (**incluindo os já processados**, decidido em 26/11/2026). Sem iniciar sozinho: o usuário clica em Start.
+- [x] **20. A janela lista o que entra na fila** — vídeos a processar e quantos já têm resultado (serão substituídos).
 - [x] **21. Vídeo selecionado na Home que não está na config (ex.: 1020)** — hoje ele some sem aviso. Deve guiar o usuário: ao tentar processá-lo, levar à Configuration com a linha do vídeo já criada (ou à criação guiada do item 31, se não houver config), pedir a janela de tempo (t start / t end) e o que mais faltar, e só então passar ao Processing com ele marcado na fila. Nenhum vídeo selecionado é ignorado em silêncio.
 - [ ] **22. Vídeos de decaimento (…d) selecionados** — avisar que são processados na aba Damping (ou mandar para lá).
 

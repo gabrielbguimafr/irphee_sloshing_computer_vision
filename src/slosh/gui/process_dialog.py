@@ -54,7 +54,9 @@ def describe(path: Path) -> dict:
         else cfg.video_pattern, depth=cfg.water_depth_mm, n_runs=len(codes),
         n_found=sum(r.video.is_file() for r in cfg.runs), data=cfg.output_data,
         figures=cfg.output_figures if cfg.save_figures else None, override=ov,
-        n_done=len(done.intersection(codes)), data_exists=cfg.output_data.is_dir(), codes=codes)
+        n_done=len(done.intersection(codes)), data_exists=cfg.output_data.is_dir(), codes=codes,
+        done=sorted(done.intersection(codes)),
+        found=[r.freq for r in cfg.runs if r.video.is_file()])
     return out
 
 
@@ -74,6 +76,8 @@ class ProcessDialog(QDialog):
         super().__init__(parent)
         self.requested = [str(c) for c in (requested or [])]
         self.folder_codes = [str(c) for c in (folder_codes or [])]
+        self.queued: list[str] = []      # videos ticked in the queue
+        self.redo: list[str] = []        # … of which already processed (their results are replaced)
         self.action = "open"              # "open" in Processing | "add" the missing videos to the configuration
         self.missing: list[str] = []      # videos of the request (or of the folder) the configuration does not list
         self.setWindowTitle("Process these videos")
@@ -175,16 +179,17 @@ class ProcessDialog(QDialog):
                                 + (" — processing them again replaces them" if d["n_done"] else ""))
         self.videos_label.setText(d["videos"])
         self.runs_label.setText(f"{d['n_runs']} runs, {d['n_found']} videos found · depth {d['depth']:g} mm")
-        self._show_videos(d["codes"])
+        self._show_videos(d["codes"], d["found"], d["done"])
 
-    def _show_videos(self, codes: list[str]):
+    def _show_videos(self, codes: list[str], found=None, done=()):
         listed = set(codes)
+        found = set(codes if found is None else found)
+        self.queued = [c for c in (self.requested or self.folder_codes) if c in listed and c in found]
+        self.redo = [c for c in self.queued if c in set(done)]
         if self.requested:
             inside = [c for c in self.requested if c in listed]
             self.missing = [c for c in self.requested if c not in listed]
-            lines = []
-            if inside:
-                lines.append(f"Ticked in the queue: {', '.join(inside)}")
+            lines = [self._queue_text()] if self.queued else []
             if self.missing:
                 lines.append(f"Not in this configuration: {', '.join(self.missing)} — no time window yet, so "
                              f"{'it' if len(self.missing) == 1 else 'they'} cannot be processed until added.")
@@ -202,6 +207,8 @@ class ProcessDialog(QDialog):
             self.missing = [c for c in self.folder_codes if c not in listed]
             n_in = sum(1 for c in self.folder_codes if c in listed)
             txt = f"{len(self.folder_codes)} videos in the folder, {n_in} in this configuration."
+            if self.queued:
+                txt += "\n" + self._queue_text()
             if self.missing:
                 txt += (f"\nNot in it: {', '.join(self.missing)} — no time window, so they are not in the queue "
                         "(add them to process them).")
@@ -214,6 +221,19 @@ class ProcessDialog(QDialog):
             self.ok_button.setDefault(True)
         self.add_button.style().unpolish(self.add_button)
         self.add_button.style().polish(self.add_button)
+
+    def _queue_text(self) -> str:
+        """'Ticked in the queue: 18 videos (0900, 0905, …) — 12 already have results: …'."""
+        q, r = self.queued, self.redo
+        txt = f"Ticked in the queue: {len(q)} video{'s' if len(q) != 1 else ''} ({_codes(q)})"
+        if r and len(r) == len(q) and len(q) > 1:
+            txt += f" — all {len(q)} already have results there: processing them again replaces them"
+        elif r:
+            txt += (f" — {len(r)} already ha{'ve' if len(r) != 1 else 's'} results there ({_codes(r)}): processing "
+                    f"{'them' if len(r) != 1 else 'it'} again replaces them")
+        else:
+            txt += " — none has results there yet"
+        return txt
 
     def _add(self):
         if self.selected() is not None and self.missing:
@@ -237,6 +257,12 @@ class ProcessDialog(QDialog):
             return
         set_output_override(c, folder)
         self._show(self.list.currentRow())
+
+
+def _codes(codes, n: int = 8) -> str:
+    """'0900, 0905, 0910 … 1010' for long lists."""
+    codes = list(codes)
+    return ", ".join(codes) if len(codes) <= n else ", ".join(codes[:n - 2]) + " … " + codes[-1]
 
 
 def _same(a: Path, b: Path) -> bool:

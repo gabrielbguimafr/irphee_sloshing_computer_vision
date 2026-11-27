@@ -644,15 +644,19 @@ preview shows the first frame and the metadata of the selected video.}
         content of a \code{.dat}; a figure.
   \item \menu{Show in Results} sends a \code{.dat} file or a results folder to
         the Results page.
-  \item \menu{Process these videos} opens Processing with the configuration
-        whose videos are in the folder. A dialog first shows the configuration
-        (to choose from when several use them) and where its results go: the
-        data and figures folders, whether they come from the file or were
-        chosen in the interface, and how many runs already have results there;
-        \menu{Results folder\ldots} sends them elsewhere. With a video
-        selected in the table, only that video is ticked; a selected video the
-        configuration does not list is added to it and the set-up guide asks
-        for its time window.
+  \item \menu{Process all videos of the folder} opens Processing with the
+        configuration whose videos are in the folder and every video ticked
+        (also those already processed). With videos selected in the table
+        (\key{Ctrl}+click, \key{Shift}+click, \key{Ctrl+A}; the preview shows
+        the one clicked last) the button becomes \menu{Process N selected
+        videos} and only those are ticked. A dialog first shows the
+        configuration (to choose from when several use them), what enters the
+        queue and which of those videos already have results (processing them
+        again replaces them), and where the results go: the data and figures
+        folders, whether they come from the file or were chosen in the
+        interface; \menu{Results folder\ldots} sends them elsewhere. A selected
+        video the configuration does not list is added to it and the set-up
+        guide asks for its time window. Nothing starts before \menu{Start}.
         When none does, it offers to create one on the Configuration page, with
         the video pattern and one run per video filled in; the steady-state
         window of each run, the depth and the ROIs are then given and the file

@@ -353,15 +353,15 @@ class MainWindow(QMainWindow):
         if not self._exec_process_dialog(dlg) or dlg.selected() is None:   # exec(): 1 = accepted
             return
         chosen = dlg.selected()
+        wanted = codes or folder_codes                 # the selection, or every video of the folder
         if dlg.action == "add":
-            self.complete_config(chosen, dlg.missing, codes or dlg.missing, folder)
+            self.complete_config(chosen, dlg.missing, wanted, folder)
             return
         p.load_config(chosen)                          # with the results folder chosen in the dialog
-        n = p.tick(codes) if codes else 0
+        n = p.tick(wanted)                             # also the videos already processed
         self.show_step("Processing")
-        self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name})"
-                                     + (f", {n} ticked" if codes else "")
-                                     + f" — results in {p.cfg.output_data if p.cfg else '?'}", 10000)
+        self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name}), {n} ticked — press "
+                                     f"Start. Results in {p.cfg.output_data if p.cfg else '?'}", 10000)
 
     # ------------------------------------------------------------------ set-up guide
     def start_new_config(self, folder: Path | None, codes=None):
