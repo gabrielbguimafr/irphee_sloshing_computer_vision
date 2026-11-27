@@ -70,12 +70,13 @@ def _path_label() -> QLabel:
 
 class ProcessDialog(QDialog):
     def __init__(self, folder: Path, configs: list[Path], current: Path | None = None, parent=None,
-                 requested=None, folder_codes=None):
+                 requested=None, folder_codes=None, decays=None):
         """``requested``: the videos selected on Home (codes; empty = the whole folder);
         ``folder_codes``: every frequency video of the folder."""
         super().__init__(parent)
         self.requested = [str(c) for c in (requested or [])]
         self.folder_codes = [str(c) for c in (folder_codes or [])]
+        self.decays = [Path(p).name for p in (decays or [])]     # selected free-decay videos: Damping page
         self.queued: list[str] = []      # videos ticked in the queue
         self.redo: list[str] = []        # … of which already processed (their results are replaced)
         self.action = "open"              # "open" in Processing | "add" the missing videos to the configuration
@@ -219,6 +220,9 @@ class ProcessDialog(QDialog):
             self.ok_button.setText("Open in Processing")
             self.ok_button.setVisible(True)
             self.ok_button.setDefault(True)
+        if self.decays:
+            self.videos_info.setText(self.videos_info.text() + f"\nFree-decay {'video' if len(self.decays) == 1 else 'videos'} "
+                                     f"{', '.join(self.decays)}: not in this queue — processed on the Damping page.")
         self.add_button.style().unpolish(self.add_button)
         self.add_button.style().polish(self.add_button)
 

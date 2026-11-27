@@ -305,6 +305,17 @@ class DampingPage(QWidget):
         self.process_button.setEnabled(self.video_box.count() > 0)
         self.set_folder(cfg.output_data)
 
+    def select_video(self, video) -> bool:
+        """Chooses ``video`` in the list of decay videos (Home → a …d video); True if listed."""
+        target = Path(video).resolve()
+        for i in range(self.video_box.count()):
+            data = self.video_box.itemData(i)
+            if data and Path(data[1]).resolve() == target:
+                self.video_box.setCurrentIndex(i)
+                self.process_button.setFocus()
+                return True
+        return False
+
     def set_folder(self, folder: Path | None):
         self.folder = Path(folder) if folder else None
         self.folder_label.setText(str(self.folder) if self.folder else "—")

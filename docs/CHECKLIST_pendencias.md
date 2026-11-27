@@ -32,7 +32,7 @@ Marque com `[x]` ao concluir.
 - [x] **19. Fila já marcada no Processing** — os vídeos selecionados, ou todos os da pasta (**incluindo os já processados**, decidido em 26/11/2026). Sem iniciar sozinho: o usuário clica em Start.
 - [x] **20. A janela lista o que entra na fila** — vídeos a processar e quantos já têm resultado (serão substituídos).
 - [x] **21. Vídeo selecionado na Home que não está na config (ex.: 1020)** — hoje ele some sem aviso. Deve guiar o usuário: ao tentar processá-lo, levar à Configuration com a linha do vídeo já criada (ou à criação guiada do item 31, se não houver config), pedir a janela de tempo (t start / t end) e o que mais faltar, e só então passar ao Processing com ele marcado na fila. Nenhum vídeo selecionado é ignorado em silêncio.
-- [ ] **22. Vídeos de decaimento (…d) selecionados** — avisar que são processados na aba Damping (ou mandar para lá).
+- [x] **22. Vídeos de decaimento (…d) selecionados** — avisar que são processados na aba Damping (ou mandar para lá).
 
 ## Damping / Duffing
 - [x] **23. Aba Duffing** — ε ± IC95 % (com γ₁), ou "No valid Duffing fit" com o motivo; igual ao `FIT_EPS_ALTURAS.m` com A = 0,64 %; `slosh duffing`.

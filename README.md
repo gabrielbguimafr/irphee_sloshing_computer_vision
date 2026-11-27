@@ -51,7 +51,12 @@ opens directly in it.
   in the queue (also those already processed; nothing starts before *Start*).
   Select videos in the table first — Ctrl+click, Shift+click, Ctrl+A; the
   preview shows the one clicked last — and the button becomes *Process
-  <video> →* / *Process N selected videos →*: only those are ticked. A dialog first shows the
+  <video> →* / *Process N selected videos →*: only those are ticked. A
+  free-decay video (`…d`) gives the damping, not a point of the response
+  curve: selected alone (or the only video of the folder) the button becomes
+  *Process <video> in Damping →* and opens the Damping page with it chosen
+  (*Process* there starts it); selected with frequency videos it is left out
+  of the queue and the dialog says so. A dialog first shows the
   configuration (several to choose from when several use these videos) and
   **where its results go** — the data and figures folders, whether they come
   from the `.toml` or were chosen in the interface, how many runs already have

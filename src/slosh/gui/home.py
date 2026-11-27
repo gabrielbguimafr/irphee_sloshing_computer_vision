@@ -101,6 +101,7 @@ class HomePage(QWidget):
     message = Signal(str)               # text for the status bar
     show_in_results = Signal(object)    # Path of a .dat file or folder to plot
     process_requested = Signal(object, object)  # folder, codes of the selected videos (empty = whole folder)
+    decay_requested = Signal(object, object)    # folder, Paths of the free-decay videos (Damping page)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -192,8 +193,7 @@ class HomePage(QWidget):
         self.process_button = QPushButton("Process all videos of the folder  →")
         self.process_button.setObjectName("primary")
         self.process_button.setCursor(Qt.PointingHandCursor)
-        self.process_button.clicked.connect(
-            lambda: self.current and self.process_requested.emit(self.current, self.selected_codes()))
+        self.process_button.clicked.connect(self._process_clicked)
         bar = QHBoxLayout()
         bar.addWidget(self.up_button)
         bar.addWidget(self.refresh_button)
@@ -396,20 +396,55 @@ class HomePage(QWidget):
                 out.append(e.freq)
         return out
 
+    def selected_decays(self) -> list[Path]:
+        """Free-decay videos (…d) among the selected rows."""
+        if not hasattr(self, "table"):
+            return []
+        return [i.data(ROLE_ENTRY).path for i in self.table.selectionModel().selectedRows(0)
+                if i.data(ROLE_ENTRY) is not None and i.data(ROLE_ENTRY).kind == "video_decay"]
+
+    def _folder_decays(self) -> list[Path]:
+        return [e.path for e in self._items if e.kind == "video_decay"]
+
+    def _process_clicked(self):
+        """Frequency videos go to Processing; free-decay videos only (selected, or the only
+        videos of the folder) go to the Damping page, where they are processed."""
+        if self.current is None:
+            return
+        codes, decays = self.selected_codes(), self.selected_decays()
+        has_freq = any(e.kind == "video_freq" for e in self._items)
+        if not codes and (decays or not has_freq):
+            self.decay_requested.emit(self.current, decays or self._folder_decays())
+        else:
+            self.process_requested.emit(self.current, codes)
+
     def _update_process_button(self):
         if not hasattr(self, "process_button") or not self.process_button.isEnabled():
             return
         sel = [i.data(ROLE_ENTRY) for i in self.table.selectionModel().selectedRows(0)]
         vids = [e for e in sel if e is not None and e.kind == "video_freq"]
+        decays = [e for e in sel if e is not None and e.kind == "video_decay"]
+        has_freq = any(e.kind == "video_freq" for e in self._items)
+        note = ("\n\nFree-decay videos (…d) are not processed here but on the Damping page: "
+                + ", ".join(e.name for e in decays) if decays and vids else "")
+        if not vids and (decays or not has_freq):
+            names = decays or [e for e in self._items if e.kind == "video_decay"]
+            self.process_button.setText(f"Process {names[0].name} in Damping  →" if len(names) == 1 else
+                                        f"Process {len(names)} free-decay videos in Damping  →")
+            self.process_button.setToolTip("A free-decay video (…d: the motor stops) gives the damping, not a "
+                                           "point of the response curve: it is processed on the Damping page, "
+                                           "with the configuration of the series.")
+            return
         if len(vids) == 1:
             self.process_button.setText(f"Process {vids[0].name}  →")
             self.process_button.setToolTip("Process the selected video, ticked in the queue (if the configuration "
-                                           "does not list it, the set-up guide adds it and asks for its time window)")
+                                           "does not list it, the set-up guide adds it and asks for its time window)"
+                                           + note)
         elif vids:
             self.process_button.setText(f"Process {len(vids)} selected videos  →")
             self.process_button.setToolTip("Process the selected videos, ticked in the queue:\n"
                                            + ", ".join(e.name for e in vids[:12]) + (" …" if len(vids) > 12 else "")
-                                           + "\n(Ctrl+click / Shift+click to change the selection)")
+                                           + "\n(Ctrl+click / Shift+click to change the selection)" + note)
         else:
             self.process_button.setText("Process all videos of the folder  →")
             self.process_button.setToolTip("Every frequency video of this folder, ticked in the queue (also those "
@@ -443,11 +478,12 @@ class HomePage(QWidget):
                 it.widget().deleteLater()
 
         nv = len(s.videos_freq)
-        self.process_button.setEnabled(bool(nv))
+        self.process_button.setEnabled(bool(nv or s.videos_decay))
         self.process_button.setText("Process all videos of the folder  →")
         self.process_button.setToolTip(
             f"Open the Processing page with the configuration of the {nv} video{'s' if nv > 1 else ''} of this "
             "folder (or create one for them)" if nv else "No frequency videos (<prefix>_<freq>.mp4) in this folder")
+        self._update_process_button()
         if nv:
             om = s.omegas
             self.summary_box.addWidget(self._chip(
