@@ -229,3 +229,67 @@ def test_whole_folder_lists_the_videos_not_in_the_configuration(app, window, tmp
     app.processEvents()
     assert seen["missing"] == ["1020"] and seen["add"] and "Not in it: 1020" in seen["info"]
     assert window.processing.cfg_path == exp / "mine.toml" and not window.guide.isVisible()
+
+
+def test_several_videos_selected_on_home(app, window, tmp_path, monkeypatch):
+    from PySide6.QtCore import QItemSelectionModel
+    exp = tmp_path / "multi"
+    _videos(exp, ["0900", "0950", "1000"])
+    (exp / "notes.txt").write_text("x", encoding="utf-8")
+    cfg = CONFIG.replace("Y0", "1").replace('freq    = ["0900", "0950"]', 'freq    = ["0900", "0950", "1000"]')
+    (exp / "mine.toml").write_text(cfg.replace("t_start = [1, 1]", "t_start = [1, 1, 1]")
+                                   .replace("t_end   = [2, 2]", "t_end   = [2, 2, 2]"), encoding="utf-8")
+    monkeypatch.setattr("slosh.readiness.check", lambda *a, **k: [])
+    h = window.home
+    h.open_folder(exp)
+    assert h.process_button.text().startswith("Process all videos of the folder")
+    sm = h.table.selectionModel()
+    rows = {h.proxy.index(r, 0).data(): r for r in range(h.proxy.rowCount())}
+    h._select_name("exp_0900.mp4")
+    sm.select(h.proxy.index(rows["exp_1000.mp4"], 0),
+              QItemSelectionModel.Select | QItemSelectionModel.Rows)       # Ctrl+click
+    assert sorted(h.selected_codes()) == ["0900", "1000"]
+    assert h.process_button.text().startswith("Process 2 selected videos")
+    seen = {}
+
+    def run_dialog(dlg):
+        seen["queued"], seen["info"] = list(dlg.queued), dlg.videos_info.text()
+        return 1
+
+    monkeypatch.setattr(type(window), "_exec_process_dialog", staticmethod(run_dialog))
+    h.process_button.click()
+    app.processEvents()
+    assert sorted(seen["queued"]) == ["0900", "1000"] and "Ticked in the queue: 2 videos" in seen["info"]
+    p = window.processing
+    assert sorted(j.freq for j in p.queue.jobs if j.checked) == ["0900", "1000"]
+    window.show_step("Home")
+    h.table.selectAll()                                               # Ctrl+A: folders and other files ignored
+    assert sorted(h.selected_codes()) == ["0900", "0950", "1000"]
+    assert h.process_button.text().startswith("Process 3 selected videos")
+    h.table.clearSelection()
+    assert h.selected_codes() == [] and h.process_button.text().startswith("Process all videos of the folder")
+
+
+def test_whole_folder_ticks_every_video_and_says_which_have_results(app, window, tmp_path, monkeypatch):
+    import numpy as np
+    exp = tmp_path / "whole"
+    _videos(exp, ["0900", "0950"])
+    (exp / "mine.toml").write_text(CONFIG.replace("Y0", "1"), encoding="utf-8")
+    (exp / "out" / "data").mkdir(parents=True)
+    np.savetxt(exp / "out" / "data" / "cm_x_0900.dat", np.zeros((3, 2)))      # 0900 already processed
+    monkeypatch.setattr("slosh.readiness.check", lambda *a, **k: [])
+    seen = {}
+
+    def run_dialog(dlg):
+        seen["queued"], seen["redo"], seen["info"] = list(dlg.queued), list(dlg.redo), dlg.videos_info.text()
+        return 1
+
+    monkeypatch.setattr(type(window), "_exec_process_dialog", staticmethod(run_dialog))
+    window.home.open_folder(exp)
+    window.home.process_button.click()
+    app.processEvents()
+    assert seen["queued"] == ["0900", "0950"] and seen["redo"] == ["0900"]
+    assert "Ticked in the queue: 2 videos" in seen["info"] and "1 already has results there (0900)" in seen["info"]
+    p = window.processing
+    assert sorted(j.freq for j in p.queue.jobs if j.checked) == ["0900", "0950"]   # also the processed one
+    assert p.start_button.isEnabled() and p.start_button.text() == "Start (2)"
