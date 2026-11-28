@@ -1284,7 +1284,11 @@ For every column $j$ between the walls (\code{surface.detect\_surface}):
         $[\max(4, r_j - W),\ \min(y_\text{max}-1, r_j + W)]$, where
         $W$ = \code{search\_window} and $r_j$ is the previous frame's surface in
         that column (or $y_\text{ref}$ where there is none). Five rows at each
-        end of the window (at most a quarter of it) are ignored.
+        end of the window (at most a quarter of it) are ignored. On the
+        \emph{first frame} of a video there is no previous surface, so the
+        whole ROI height is searched instead (a window centred on
+        $y_\text{ref}$ missed a crest standing more than $W$ above still
+        water: 064\_4000/0960, frame 3000; V12 has that defect).
   \item The surface is the row of the minimum of $G$ (\code{\_drop}) or the
         maximum (\code{\_rise}), accepted only if it passes the threshold
         ($G < \text{thr} < 0$ or $G > \text{thr} > 0$). Ties take the first

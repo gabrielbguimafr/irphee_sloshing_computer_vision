@@ -219,3 +219,23 @@ def test_cli_keeps_the_other_frequencies(experiment, tmp_path, jobs):
     np.testing.assert_array_equal(again, full)                                 # 0950 replaced by the same values
     assert main(["run", *base, "--freq", "0950", "--replace-summary"]) == 0
     np.testing.assert_allclose(rows()[:, 0], [0.95])
+
+
+def test_first_frame_searches_the_whole_roi(experiment, monkeypatch):
+    """No previous profile on the first frame: the band is the whole ROI height, not
+    ±search_window around the still-water row (a high crest at the start was missed:
+    064_4000/0960, frame 3000). From the second frame on, the usual band."""
+    from slosh import pipeline as P
+    from slosh.calibration import load_for_config
+    cfg = load_config(experiment / "c.toml")
+    cal = load_for_config(cfg, log=lambda *_: None)
+    seen, orig = [], P.detect_surface
+
+    def spy(roi_rgb, col_l, col_r, prev, y_ref, ymb, sp):
+        seen.append((bool(np.isnan(prev).all()), sp.search_window, ymb))
+        return orig(roi_rgb, col_l, col_r, prev, y_ref, ymb, sp)
+
+    monkeypatch.setattr(P, "detect_surface", spy)
+    P.analyze_video(cfg, cal, cfg.runs[0], max_frames=5, log=lambda *_: None)
+    assert seen[0][0] and seen[0][1] >= seen[0][2]                       # first frame: whole height
+    assert all(not first and w == cfg.search_window for first, w, _ in seen[1:])
