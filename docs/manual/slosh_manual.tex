@@ -1099,6 +1099,7 @@ slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto
 slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, test1/figures
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
 slosh bench configs/my_test.toml                  # best number of parallel videos here
+slosh filters configs/my_test.toml                # rank the filters and decoders
 slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
@@ -1140,6 +1141,13 @@ something must be fixed.
 \code{slosh bench} option & \\
 \midrule
 \code{--frames N}, \code{--max-jobs N} & frames per video in each measurement (300), most videos at once to try \\
+\midrule
+\code{slosh filters} option & (\S\ref{sec:filter-rank}) \\
+\midrule
+\code{--freq F [F ...]}, \code{--all-videos} & videos ranked (default: three spread over the series) \\
+\code{--filters}, \code{--decoders} & only these (default: every gradient filter, every available decoder) \\
+\code{--pairs N}, \code{--top N} & frame pairs per video (8), rows shown (10) \\
+\code{--csv FILE} & every score, one row per video $\times$ decoder $\times$ filter \\
 \midrule
 \code{slosh plot} option & \\
 \midrule
@@ -1485,6 +1493,45 @@ surface. The colour filters depend less on the lighting level than \code{V},
 which helps against reflections and shadows. Recalibrate after changing the
 filter, because $y_\text{ref}$ is measured with it.
 
+\subsection{Choosing a filter: \code{slosh filters}}\label{sec:filter-rank}
+
+\code{slosh filters <config>} (\code{filter\_rank.py}) runs every gradient
+filter with every decoder on $N$ pairs of consecutive frames (default 8)
+spread over \code{t\_start}--\code{t\_end} of three videos of the series. The
+first frame of a pair searches the whole ROI height, the second the usual
+window around it. The columns are those between the walls of the calibration
+minus 8\,\% of the width on each side (the tank moves; the dots are not
+tracked here), or the central 80\,\% of the ROI without a calibration. Each
+pair gets
+\begin{equation}
+\text{score} = c \cdot s \cdot \bigl(1 - e^{-\text{snr}/8}\bigr) \cdot e^{-j/3} \cdot e^{-d/15},
+\end{equation}
+with $c$ the fraction of columns where the gradient passed the threshold,
+$s$ the fraction within 3~px of the 21-column moving median of the profile,
+snr the median over the columns of the gradient at the chosen row divided by
+$1.4826\,\mathrm{MAD}$ of the gradient of that column (floor: one 8-bit
+step), $j$ the mean of $|\Delta y - \Delta y_\text{consensus}|$ between the
+two frames (the motion of the wave itself is not noise) and $d$ the distance
+to the \emph{consensus} surface. The consensus is the per-column median over
+the filters with $c \ge 0.5$, one vote per filter (its profile is the median
+over its decoders, so the same channel read four times does not outvote the
+others). For $d$ the constant offset $o$ of each profile (median over the
+columns) is removed and only $\max(|o| - 5, 0)$ is added back:
+$d = \overline{|y - y_\text{cons} - o|} + \max(|o| - 5\,\text{px}, 0)$, capped
+at 100~px per column. A few pixels of constant offset are only the side of the
+same edge a filter marks --- on 064\_4000/0945 a dark meniscus line about
+5~px thick lies along the surface; \code{V\_drop} marks its top,
+\code{S\_rise} and \code{B\_drop} its middle, with 4--5~px spikes into it ---
+and cancel in the results, because $y_\text{ref}$ is measured with the same
+filter. No labelled frame is needed. The output is a table per video, an
+overall ranking (mean and worst score), the place of the configured pair and
+the command to try the best one; \code{--csv} keeps every component, the
+basis for a choice by machine learning later. On the 064\_4000 videos the
+brightness and colour filters tie within a few hundredths (0.49--0.84
+depending on the video) and the wrong-direction filters fall to 0--0.2. When
+several tie, keep the one the calibration was made with and look at the frames
+before changing; recalibrate after a change.
+
 \subsection{Decoders}\label{sec:decoders}
 
 Cameras store YUV; turning it into RGB needs a colour matrix, and the matrix
@@ -1692,6 +1739,7 @@ Module & Responsibility \\
 \code{video.py} & \code{VideoSource}: OpenCV or PyAV reading, own YUV$\to$RGB conversion, seek/sequential \\
 \code{dots.py} & enhancement, templates, template matching, blobs, \code{DotTracker} \\
 \code{surface.py} & filters, \code{detect\_surface}, \code{postprocess\_profile} \\
+\code{filter\_rank.py} & \code{slosh filters}: ranking of the filters and decoders on a video \\
 \code{physics.py} & $f_1$, per-frame metrics, phase fit, semi-amplitude \\
 \code{stats.py} & error bars, one peak per cycle \\
 \code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, saving, response files, merge \\

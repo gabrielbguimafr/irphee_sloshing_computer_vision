@@ -138,7 +138,18 @@ def main(argv=None) -> int:
                                          "calibration in <depth>/dados_brutos); default: the folder of the .txt")
     im.add_argument("--force", action="store_true", help="overwrite an existing .toml")
 
-    dm = sub.add_parser("damping", help="damping of the first mode, from the free-decay videos (…d)")
+    fl = sub.add_parser("filters", help="rank the surface filters and video decoders on the videos of a "
+                                        "configuration (no labelled frames needed)")
+    fl.add_argument("config")
+    fl.add_argument("--freq", nargs="*", help="rank on these videos (default: three spread over the series)")
+    fl.add_argument("--all-videos", action="store_true", help="rank on every video of the configuration")
+    fl.add_argument("--filters", nargs="*", help="only these filters (default: every gradient filter)")
+    fl.add_argument("--decoders", nargs="*", choices=DECODERS, help="only these decoders (default: all available)")
+    fl.add_argument("--pairs", type=int, default=8, help="pairs of consecutive frames per video (default 8)")
+    fl.add_argument("--top", type=int, default=10, help="rows shown per video (default 10)")
+    fl.add_argument("--csv", help="also write every score to this .csv (one row per video × decoder × filter)")
+
+    dm = sub.add_parser("damping",help="damping of the first mode, from the free-decay videos (…d)")
     dm.add_argument("config")
     dm.add_argument("--folder", help="result folder to read (default: [paths] output_data of the config)")
     dm.add_argument("--process-decay", metavar="CODE", help="first process the free-decay video CODE (e.g. 1000d) "
@@ -176,6 +187,8 @@ def main(argv=None) -> int:
         return _cmd_import(a)
     if a.cmd == "damping":
         return _cmd_damping(a)
+    if a.cmd == "filters":
+        return _cmd_filters(a)
     if a.cmd == "duffing":
         return _cmd_duffing(a)
     if a.cmd == "doctor":
@@ -377,6 +390,58 @@ def _cmd_import(a) -> int:
         for n in notes:
             print(f"   - {n}")
     return status
+
+
+def _cmd_filters(a) -> int:
+    """``slosh filters``: ranking of the (decoder, filter) pairs per video and overall."""
+    from . import filter_rank as R
+    from .config import _filter_mode
+    cfg = _load(a.config)
+    try:
+        cal = load_for_config(cfg, log=lambda m: None)
+    except (FileNotFoundError, ValueError):
+        cal = None
+        print("No calibration: the central 80 % of the ROI is searched (the walls are not known).")
+    try:
+        filters = [_filter_mode(f) for f in a.filters] if a.filters else R.default_filters(cfg)
+    except ValueError as e:
+        print(e)
+        return 1
+    decoders = a.decoders or R.available_decoders()
+    runs = R.pick_runs(cfg, a.freq, a.all_videos)
+    missing = [r.freq for r in runs if not r.video.is_file()]
+    runs = [r for r in runs if r.video.is_file()]
+    if missing:
+        print(f"Video not found, skipped: {', '.join(missing)}")
+    if not runs:
+        print("No video of the configuration was found.")
+        return 1
+    print(f"Ranking {len(filters)} filters × {len(decoders)} decoders on {len(runs)} video"
+          f"{'s' if len(runs) > 1 else ''} ({', '.join(r.freq for r in runs)}), {a.pairs} frame pairs each.")
+    current = (cfg.decoder, cfg.filter_mode)
+    per_video = {}
+    for r in runs:
+        print(f"\nVideo {r.freq}:")
+        per_video[r.freq] = R.rank_video(cfg, cal, r, decoders, filters, max(1, a.pairs))
+        print(R.table(per_video[r.freq], a.top, current))
+    if len(per_video) > 1:
+        print("\nOverall (mean score over the videos; worst video in brackets):")
+        for i, (d, f, mean, worst) in enumerate(R.combine(per_video), 1):
+            mine = (d, f) == current
+            if i <= a.top or mine:
+                print(f"  {i:>3}  {d:<7} {f:<14} {mean:5.2f}  ({worst:.2f})" + ("   ← configuration" if mine else ""))
+    best = R.combine(per_video)[0] if per_video else None
+    if best:
+        print(f"\nBest: decoder = \"{best[0]}\", filter_mode = \"{best[1]}\""
+              + ("  (the configuration already uses it)" if best[:2] == current else
+                 f"  — try it with: slosh run {a.config} --decoder {best[0]} --filter {best[1]} --max-frames 600"))
+        print("Scores within a few hundredths are a tie, and 1–3 px in 'agree' is often only which side of the "
+              "same edge a filter marks (a constant offset that the calibration cancels): keep the configured "
+              "filter unless it is clearly lower, and look at the frames before changing.")
+        print("Recalibrate after changing the filter (y_ref is measured with it).")
+    if a.csv:
+        print(f"Scores written to {R.write_csv(Path(a.csv), per_video)}")
+    return 0
 
 
 def _cmd_bench(a) -> int:
