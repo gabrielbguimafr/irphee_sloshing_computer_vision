@@ -23,7 +23,7 @@ Marque com `[x]` ao concluir.
 - [ ] **29. Compilar o manual LaTeX** — não há TeX nesta máquina.
 
 ## Usuário sem configuração
-- [ ] **33. Salvar mostra todos os erros de uma vez** — lista dos campos que faltam, não só o primeiro.
+- [x] **33. Salvar mostra todos os erros de uma vez** — todas as células erradas de todas as linhas de Runs + tudo o que o `load_config` encontra (chave faltando, valor fora do intervalo), numa lista sob o formulário e numa única mensagem. `load_config` reúne todos os problemas (`ConfigError.errors`), então `slosh run`/`doctor` também.
 
 ## Manual
 - [ ] **34. Manual acessível da Home** — link *Manual* no cartão de boas-vindas e na barra da pasta, e *Help → Manual* (F1). Abre o PDF compilado (precisa do item 29 ou de um PDF incluído no pacote).

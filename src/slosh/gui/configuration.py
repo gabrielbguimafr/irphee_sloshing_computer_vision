@@ -12,6 +12,7 @@ configuration loads without errors.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -48,7 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import readiness
-from ..config import Roi
+from ..config import ConfigError, Roi
 from ..pipeline import omega_nondim
 from ..surface import CHANNELS, describe_mode, parse_mode
 from ..video import DECODERS, READ_MODES, decoder_info
@@ -1152,10 +1153,22 @@ class ConfigurationPage(QWidget):
         return self._save_to(p)
 
     def _save_to(self, path: Path) -> bool:
-        values = self._collect()
-        if values is None:
+        """Saves only a valid configuration. Every problem is listed at once: the
+        bad cells of every run row, then everything the loader finds in the rest
+        of the form (a missing value, a value out of range…)."""
+        errors: list[str] = []
+        values = self._relative(self._collect(errors), path.parent)
+        try:                                   # the rest of the form, checked as `slosh run` reads it
+            trial = ConfigDoc(__import__("tomlkit").parse(self.doc.dumps()), self.doc.path)
+            trial.update(copy.deepcopy(values))
+            trial.validate(path)
+        except ConfigError as e:
+            errors += e.errors
+        except Exception as e:  # noqa: BLE001 — e.g. unreadable text
+            errors.append(f"{type(e).__name__}: {e}")
+        if errors:
+            self._show_errors(errors)
             return False
-        values = self._relative(values, path.parent)
         self.doc.update(values)
         try:
             self.doc.save(path)
@@ -1177,6 +1190,20 @@ class ConfigurationPage(QWidget):
         self.config_saved.emit(path)
         self.edited.emit()
         return True
+
+    MAX_ERRORS_SHOWN = 20
+
+    def _show_errors(self, errors: list[str]):
+        """All the problems that keep the configuration from being saved, in the
+        status line under the form and in one message (not one at a time)."""
+        n = len(errors)
+        shown = errors[:self.MAX_ERRORS_SHOWN]
+        more = f"\n… and {n - len(shown)} more" if n > len(shown) else ""
+        head = "Not saved: " + ("1 problem" if n == 1 else f"{n} problems")
+        self._status(head + "\n" + "\n".join(f"• {e}" for e in shown) + more, error=True)
+        QMessageBox.warning(self, "Configuration not saved",
+                            f"The configuration was NOT saved. Fix {'this' if n == 1 else 'these'} first:\n\n"
+                            + "\n".join(f"• {e}" for e in shown) + more)
 
     # ================================================================ widgets <-> values
     def _set_enabled(self, on: bool):
@@ -1273,8 +1300,14 @@ class ConfigurationPage(QWidget):
         ch = self.channel_box.currentData()
         return "M_zero_cross" if ch == "M_zero_cross" else f"{ch}_{self.direction_box.currentData()}"
 
-    def _collect(self) -> dict | None:
-        """Widgets -> values (same shape as ConfigDoc.values); None (with a message) on an error."""
+    def _collect(self, errors: list | None = None) -> dict | None:
+        """Widgets -> values (same shape as ConfigDoc.values).
+
+        ``errors`` given: every problem of the run table is appended to it (all
+        rows, all cells) and the values hold the good rows only. Without it: on
+        a problem, the status line lists them all and None is returned."""
+        own = errors is None
+        errors = [] if own else errors
         v = self.doc.values()
         v[""]["name"] = self.name_edit.text().strip()
         v[""]["description"] = self.description_edit.text().strip()
@@ -1320,40 +1353,58 @@ class ConfigurationPage(QWidget):
         c["scale_from"] = self.scale_from_box.currentData()
 
         freqs, t0s, t1s, ymf, rxf = [], [], [], {}, {}
+        first_bad = None
         for row in range(self.runs.rowCount()):
             cell = lambda c: (self.runs.item(row, c).text().strip() if self.runs.item(row, c) else "")  # noqa: E731
             f = cell(0)
             if not f and not cell(2) and not cell(3):
                 continue                                       # empty row
-            try:
-                if not re.fullmatch(r"[0-9]{4}", f):
-                    raise ValueError(f"frequency code {f[:10]!r} must have 4 digits (0900 = 0.900)")
-                a = parse_number(cell(2), "float", f"{f}: t start", lo=0)
-                b = parse_number(cell(3), "float", f"{f}: t end", lo=0)
-                if b <= a:
-                    raise ValueError(f"{f}: t end ({b:g}) must be after t start ({a:g})")
-                y = parse_number(cell(4), "int", f"{f}: y_max_search", lo=1, required=False)
-                if y is not None:
-                    ymf[f] = y
-                if cell(5) or cell(6):
-                    x0 = parse_number(cell(5), "int", f"{f}: x_min", lo=1)
-                    x1 = parse_number(cell(6), "int", f"{f}: x_max", lo=1)
-                    if x1 <= x0:
-                        raise ValueError(f"{f}: x_max ({x1}) must be larger than x_min ({x0})")
-                    rxf[f] = [x0, x1]
-            except ValueError as e:
-                self._status(f"Runs, row {row + 1}: {e}", error=True)
-                self.runs.selectRow(row)
-                return None
-            if f in freqs:
-                self._status(f"Runs: the frequency {f} is listed twice", error=True)
-                return None
+            bad: list[str] = []
+
+            def num(text, kind, name, required=True):
+                try:
+                    return parse_number(text, kind, name, lo=1 if kind == "int" else 0, required=required)
+                except ValueError as e:
+                    bad.append(str(e))
+                    return None
+
+            label = f or "?"
+            if not re.fullmatch(r"[0-9]{4}", f):
+                bad.append(f"frequency code {f[:10]!r} must have 4 digits (0900 = 0.900)")
+            a = num(cell(2), "float", f"{label}: t start")
+            b = num(cell(3), "float", f"{label}: t end")
+            if a is not None and b is not None and b <= a:
+                bad.append(f"{label}: t end ({b:g}) must be after t start ({a:g})")
+            y = num(cell(4), "int", f"{label}: y_max_search", required=False)
+            x0 = x1 = None
+            if cell(5) or cell(6):
+                x0 = num(cell(5), "int", f"{label}: x_min")
+                x1 = num(cell(6), "int", f"{label}: x_max")
+                if x0 is not None and x1 is not None and x1 <= x0:
+                    bad.append(f"{label}: x_max ({x1}) must be larger than x_min ({x0})")
+            if not bad and f in freqs:
+                bad.append(f"the frequency {f} is listed twice")
+            if bad:
+                errors += [f"Runs, row {row + 1}: {e}" for e in bad]
+                first_bad = row if first_bad is None else first_bad
+                continue
+            if y is not None:
+                ymf[f] = y
+            if x0 is not None:
+                rxf[f] = [x0, x1]
             freqs.append(f)
             t0s.append(a)
             t1s.append(b)
+        if first_bad is not None:
+            self.runs.selectRow(first_bad)
         v["runs"] = {"freq": freqs, "t_start": t0s, "t_end": t1s}
         d["y_max_search_freq"] = ymf
         v["roi_x_freq"] = rxf
+        if own and errors:
+            n = len(errors)
+            self._status(("1 problem" if n == 1 else f"{n} problems") + " in the runs:\n"
+                         + "\n".join(f"• {e}" for e in errors[:self.MAX_ERRORS_SHOWN]), error=True)
+            return None
         return v
 
     def _relative(self, v: dict, base: Path) -> dict:
