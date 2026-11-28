@@ -719,7 +719,11 @@ as on Processing) and offers \menu{New\ldots} (template with comments),
 \menu{Save} first checks the configuration exactly as \code{slosh run} would
 read it (it writes a temporary copy and loads it with
 \code{slosh.config.load\_config}). If something is wrong nothing is written
-and the error is shown. The comments, the order and the alignment of the file
+and \emph{every} problem is listed at once, under the form and in one
+message: each bad cell of each run row, a missing key, a value out of range.
+\code{load\_config} itself collects all the problems of a file
+(\code{ConfigError.errors}), so \code{slosh run} and \code{slosh doctor} report
+them together too. The comments, the order and the alignment of the file
 are kept: only the values that changed are rewritten (\code{tomlkit}). A
 default value is not added to a file that does not have the key.
 \end{note}

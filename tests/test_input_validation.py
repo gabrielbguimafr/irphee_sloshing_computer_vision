@@ -230,3 +230,30 @@ def test_comma_decimal_in_runs_is_saved_as_a_number(page, tmp_path):
     assert page.save()
     assert load_config(cfg).runs[0].t_start == 40.5
     assert math.isfinite(load_config(cfg).runs[0].t_end)
+
+
+def test_save_lists_every_problem_at_once(page, tmp_path, monkeypatch):
+    """Before: "Runs, row 1: 0900: t start is empty" and nothing more; fixing it
+    revealed the next problem. Now one Save lists all of them (each bad row and
+    cell, and what the loader finds in the rest of the form)."""
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text, *a, **k: shown.append(text) or QMessageBox.Ok)
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    before = cfg.read_text(encoding="utf-8")
+    page.runs.item(0, 2).setText("")                       # row 1: no t start
+    page.runs.item(1, 3).setText("")                       # row 2: no t end ...
+    page.runs.item(1, 4).setText("12.5")                   # ... and a bad y_max_search
+    page.runs.item(2, 0).setText(page.runs.item(0, 0).text())   # row 3: frequency of row 1 again
+    page.runs.item(0, 2).setText("")
+    page.figures_edit.setText("")                          # (empty figures folder = the data folder: fine)
+    page.name_edit.setText("ok")
+    page.scale_from_box.setCurrentIndex(page.scale_from_box.findData("dots"))   # found by the loader:
+    page.dots_check.setChecked(False)                                           # no dot distance
+    assert not page.save()
+    st = page.status.text()
+    assert "problems" in st
+    for part in ("row 1", "t start is empty", "row 2", "t end is empty", "whole number", "dots_distance_mm"):
+        assert part in st, (part, st)
+    assert len(shown) == 1 and all(p in shown[0] for p in ("row 1", "row 2", "whole number", "dots_distance_mm"))
+    assert cfg.read_text(encoding="utf-8") == before

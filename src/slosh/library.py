@@ -63,7 +63,11 @@ def read_info(path: Path) -> ConfigInfo:
         info.modified = path.stat().st_mtime
         cfg = load_config(path)
     except Exception as e:  # noqa: BLE001 — shown in the list
-        info.error = str(e).splitlines()[0][:200]
+        errs = getattr(e, "errors", None)              # ConfigError: every problem of the file
+        if errs and len(errs) > 1:
+            info.error = f"{len(errs)} problems: {errs[0]} …"[:200]
+        else:
+            info.error = str(e).splitlines()[0][:200]
         return info
     info.name = cfg.name or path.stem
     info.description = cfg.description

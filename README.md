@@ -135,8 +135,11 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
 - **File** (top): choose a configuration (the same list as on Processing),
   *New…* (from a template with comments), *Open…*, *Revert*, *Save as…* and
   *Save* (Ctrl+S). *Save* first checks the configuration exactly as
-  `slosh run` reads it: if something is wrong, nothing is written and the
-  error is shown. The comments and the layout of the file are kept: only the
+  `slosh run` reads it: if something is wrong, nothing is written and
+  **every** problem is listed at once (each bad cell of each run row, a
+  missing or out-of-range value…), so the form is fixed in one go.
+  `slosh run` and `slosh doctor` also report every problem of a file
+  together. The comments and the layout of the file are kept: only the
   values that changed are rewritten. A saved configuration is used by
   Processing right away. *Edit…* on the Processing page opens the same file
   here.

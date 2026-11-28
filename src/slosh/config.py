@@ -290,98 +290,156 @@ class Config:
         raise ValueError(f"Set [calibration] decay_video: free-decay videos found next to the runs: {what}")
 
 
+class ConfigError(ValueError):
+    """Every problem of a configuration file at once (``errors``), not only the
+    first one. A ValueError, so callers that catch ValueError still work; with
+    one problem the message is that problem alone."""
+
+    def __init__(self, errors: list[str]):
+        self.errors = list(errors)
+        if len(self.errors) == 1:
+            super().__init__(self.errors[0])
+        else:
+            super().__init__(f"{len(self.errors)} problems:\n" + "\n".join(f"- {e}" for e in self.errors))
+
+
 def load_config(path: str | Path) -> Config:
+    """Reads and checks a configuration. Every problem found is reported at
+    once (:class:`ConfigError`): a missing key, a value out of range, each bad
+    run…, so a file can be fixed in one go."""
     path = Path(path)
     with open(path, "rb") as fh:
         raw = tomllib.load(fh)
     d, legacy = normalize_legacy(raw)
 
     base = path.parent
+    errors: list[str] = []
 
     def p(x):  # paths are relative to the config file ("configs/../results" -> "results")
         q = Path(portable_path(x))          # ~, and on macOS / Linux the \\ of a Windows-made file
         return Path(os.path.abspath(q if q.is_absolute() else (base / q)))
 
-    paths = d["paths"]
-    roi = d["roi"]
-    dots = d["roi_dots"]
-    det = d.get("detection", {})
-    tank = d.get("tank", {})
-    runs = d["runs"]
-    out = d.get("output", {})
-    disp = d.get("display", {})
-    cal = d.get("calibration", {})
+    def get(fn, default=None):
+        """fn(), or ``default`` with its problem noted (checking goes on)."""
+        try:
+            return fn()
+        except (ValueError, TypeError, AttributeError) as e:
+            errors.append(str(e))
+            return default
+
+    def table(name: str) -> dict:
+        t = d.get(name, {})
+        if not isinstance(t, dict):
+            errors.append(f"[{name}] must be a table (a [{name}] section)")
+            return {}
+        return t
+
+    def need(t: dict, sec: str, key: str, default=None):
+        if key not in t:
+            errors.append(f"missing: [{sec}] {key}")
+            return default
+        return t[key]
+
+    paths, roi, dots = table("paths"), table("roi"), table("roi_dots")
+    det, tank, runs = table("detection"), table("tank"), table("runs")
+    out, disp, cal = table("output"), table("display"), table("calibration")
+    rd, proc = table("reading"), table("processing")
+
     dd = cal.get("dots_distance_mm")
     calib = CalibrationParams(
         wall_video=str(cal.get("wall_video", "")),
-        wall_frame=max(1, int(cal.get("wall_frame", 5))),
+        wall_frame=get(lambda: max(1, int(cal.get("wall_frame", 5))), 5),
         decay_video=str(cal.get("decay_video", "")),
-        rest_start_s=float(cal.get("rest_start_s", 9999.0)),
-        rest_frames=max(1, int(cal.get("rest_frames", 180))),
-        px_to_mm=float(cal.get("px_to_mm", CalibrationParams.px_to_mm)),
-        dots_distance_mm=None if dd is None or (isinstance(dd, float) and math.isnan(dd)) else float(dd),
-        scale_from=_choice(cal.get("scale_from", "walls"), SCALE_SOURCES, "[calibration] scale_from"),
-        tank_center=_choice(cal.get("tank_center", "dots"), TANK_CENTERS, "[calibration] tank_center"),
+        rest_start_s=get(lambda: float(cal.get("rest_start_s", 9999.0)), 9999.0),
+        rest_frames=get(lambda: max(1, int(cal.get("rest_frames", 180))), 180),
+        px_to_mm=get(lambda: float(cal.get("px_to_mm", CalibrationParams.px_to_mm)), CalibrationParams.px_to_mm),
+        dots_distance_mm=get(lambda: None if dd is None or (isinstance(dd, float) and math.isnan(dd)) else float(dd)),
+        scale_from=get(lambda: _choice(cal.get("scale_from", "walls"), SCALE_SOURCES, "[calibration] scale_from"),
+                       "walls"),
+        tank_center=get(lambda: _choice(cal.get("tank_center", "dots"), TANK_CENTERS, "[calibration] tank_center"),
+                        "dots"),
     )
     if calib.scale_from == "dots" and not calib.dots_distance_mm:
-        raise ValueError('[calibration] scale_from = "dots" needs dots_distance_mm (the real distance between the dots)')
-    output_data = p(paths["output_data"])
-    opt = lambda k: p(paths[k]) if paths.get(k) else None  # noqa: E731
+        errors.append('[calibration] scale_from = "dots" needs dots_distance_mm (the real distance between the dots)')
 
-    freqs = runs["freq"]
-    ts, te = runs["t_start"], runs["t_end"]
-    if not (len(freqs) == len(ts) == len(te)):
-        raise ValueError("runs.freq, runs.t_start and runs.t_end must have the same length")
-    pattern = portable_path(paths["video"])
-    run_list = [Run(*_run_values(f, a, b), p(video_path(pattern, str(f)))) for f, a, b in zip(freqs, ts, te)]
-    if len({r.freq for r in run_list}) != len(run_list):
-        raise ValueError("runs.freq: a frequency is listed twice")
+    video = need(paths, "paths", "video", "")
+    data = need(paths, "paths", "output_data", "")
+    output_data = get(lambda: p(data), Path(os.path.abspath(base)))
+    opt = lambda k: get(lambda: p(paths[k])) if paths.get(k) else None  # noqa: E731
 
-    return Config(
+    def window(t: dict, sec: str):
+        v = [need(t, sec, k, 1) for k in ("y_min", "y_max", "x_min", "x_max")]
+        return get(lambda: Roi.from_matlab(*v), Roi.from_matlab(1, 1, 1, 1))
+
+    freqs = need(runs, "runs", "freq", [])
+    ts, te = need(runs, "runs", "t_start", []), need(runs, "runs", "t_end", [])
+    run_list: list[Run] = []
+    pattern = get(lambda: portable_path(video), "")
+    if not all(isinstance(x, list) for x in (freqs, ts, te)):
+        errors.append("runs.freq, runs.t_start and runs.t_end must be lists")
+    elif not (len(freqs) == len(ts) == len(te)):
+        errors.append("runs.freq, runs.t_start and runs.t_end must have the same length")
+    else:
+        for f, a, b in zip(freqs, ts, te):           # every bad run is reported, not only the first
+            r = get(lambda f=f, a=a, b=b: Run(*_run_values(f, a, b), p(video_path(pattern, str(f)))))
+            if r is not None:
+                run_list.append(r)
+        seen: set = set()
+        for r in run_list:
+            if r.freq in seen:
+                errors.append(f"runs.freq: the frequency {r.freq} is listed twice")
+            seen.add(r.freq)
+
+    det_freq = det.get("y_max_search_freq", {})
+    x_freq = d.get("roi_x_freq", {})
+    cfg = Config(
         name=d.get("name", path.stem),
         description=str(d.get("description", "")),
         video_pattern=pattern,
         output_data=output_data,
-        output_figures=p(paths.get("output_figures", paths["output_data"])),
+        output_figures=get(lambda: p(paths.get("output_figures", data)), output_data),
         decay_calibration=opt("decay_calibration"),
         wall_offsets=opt("wall_offsets"),
         calibration=opt("calibration") or output_data / "calibration.json",
         calib=calib,
         base_dir=base,
-        roi=Roi.from_matlab(roi["y_min"], roi["y_max"], roi["x_min"], roi["x_max"]),
-        roi_dots=Roi.from_matlab(dots["y_min"], dots["y_max"], dots["x_min"], dots["x_max"]),
+        roi=window(roi, "roi"),
+        roi_dots=window(dots, "roi_dots"),
         runs=run_list,
         tank_width_mm=tank.get("width_mm", 500.0),
         water_depth_mm=tank.get("water_depth_mm", 400.0),
-        tank_breadth_mm=float(tank["breadth_mm"]) if tank.get("breadth_mm") else None,
-        forcing_pct=float(tank["forcing_pct"]) if tank.get("forcing_pct") else None,
-        filter_mode=_filter_mode(det.get("filter_mode", "V_drop")),
-        threshold=None if det.get("threshold") is None else float(det["threshold"]),
-        liquid_rgb=_rgb(det.get("liquid_rgb"), "[detection] liquid_rgb"),
-        air_rgb=_rgb(det.get("air_rgb"), "[detection] air_rgb"),
+        tank_breadth_mm=get(lambda: float(tank["breadth_mm"]) if tank.get("breadth_mm") else None),
+        forcing_pct=get(lambda: float(tank["forcing_pct"]) if tank.get("forcing_pct") else None),
+        filter_mode=get(lambda: _filter_mode(det.get("filter_mode", "V_drop")), "V_drop"),
+        threshold=get(lambda: None if det.get("threshold") is None else float(det["threshold"])),
+        liquid_rgb=get(lambda: _rgb(det.get("liquid_rgb"), "[detection] liquid_rgb")),
+        air_rgb=get(lambda: _rgb(det.get("air_rgb"), "[detection] air_rgb")),
         search_window=det.get("search_window", 200),
         y_max_search=det.get("y_max_search", 808),
-        y_max_search_freq={str(k): int(v) for k, v in det.get("y_max_search_freq", {}).items()},
-        roi_x_freq={str(k): tuple(v) for k, v in d.get("roi_x_freq", {}).items()},
+        y_max_search_freq=get(lambda: {str(k): int(v) for k, v in det_freq.items()}, {}),
+        roi_x_freq=get(lambda: {str(k): tuple(v) for k, v in x_freq.items()}, {}),
         wall_margin_px=det.get("wall_margin_px", 2),
-        crest_exclude_pct=_percent(det.get("crest_trough_exclude_pct", 1.0)),
-        y_ref_mode=_choice(det.get("y_ref_mode", "flat"), Y_REF_MODES, "[detection] y_ref_mode"),
-        temporal_check=_choice(det.get("temporal_check", "robust"), TEMPORAL_CHECKS, "[detection] temporal_check"),
+        crest_exclude_pct=get(lambda: _percent(det.get("crest_trough_exclude_pct", 1.0)), 1.0),
+        y_ref_mode=get(lambda: _choice(det.get("y_ref_mode", "flat"), Y_REF_MODES, "[detection] y_ref_mode"), "flat"),
+        temporal_check=get(lambda: _choice(det.get("temporal_check", "robust"), TEMPORAL_CHECKS,
+                                           "[detection] temporal_check"), "robust"),
         dot_enhance=det.get("dot_enhance", False),
         dot_enhance_method=det.get("dot_enhance_method", "tophat"),
-        read_mode=_choice(d.get("reading", {}).get("mode", "seek"), READ_MODES, "[reading] mode"),
-        decoder=_choice(d.get("reading", {}).get("decoder", "opencv"), DECODERS, "[reading] decoder"),
-        prefetch=_count(d.get("reading", {}).get("prefetch", 4), 0, 64, "[reading] prefetch"),
-        jobs=_jobs(d.get("processing", {}).get("jobs", "auto")),
+        read_mode=get(lambda: _choice(rd.get("mode", "seek"), READ_MODES, "[reading] mode"), "seek"),
+        decoder=get(lambda: _choice(rd.get("decoder", "opencv"), DECODERS, "[reading] decoder"), "opencv"),
+        prefetch=get(lambda: _count(rd.get("prefetch", 4), 0, 64, "[reading] prefetch"), 4),
+        jobs=get(lambda: _jobs(proc.get("jobs", "auto")), "auto"),
         save_eta=out.get("save_eta", True),
-        error_type=_error_type(out.get("error_type", "std")),
+        error_type=get(lambda: _error_type(out.get("error_type", "std")), "std"),
         save_figures=bool(out.get("save_figures", True)),
-        figure_prefix=_file_part(out.get("figure_prefix", ""), "[output] figure_prefix"),
+        figure_prefix=get(lambda: _file_part(out.get("figure_prefix", ""), "[output] figure_prefix"), ""),
         show_frames=bool(disp.get("show_frames", False)),
-        display_step=max(1, int(disp.get("step", 1))),
+        display_step=get(lambda: max(1, int(disp.get("step", 1))), 1),
         legacy_keys=legacy,
     )
-
+    if errors:
+        raise ConfigError(errors)
+    return cfg
 
 def video_path(pattern: str, freq: str) -> str:
     """The video of ``freq``: ``{freq}`` of the pattern replaced. Plain text

@@ -201,3 +201,30 @@ def test_crest_trough_exclusion(tmp_path):
     (tmp_path / "c.toml").write_text(base + "[detection]\ncrest_trough_exclude_pct = 60\n", encoding="utf-8")
     with pytest.raises(ValueError, match="crest_trough_exclude_pct"):
         load_config(tmp_path / "c.toml")
+
+
+def test_every_problem_is_reported_at_once(tmp_path):
+    """Before: only the first problem was reported, so a file was fixed one error
+    per attempt. Now all of them come in one ConfigError (still a ValueError)."""
+    from slosh.config import ConfigError
+    text = (CURRENT.replace('video = "videos/064_4000_{freq}.mp4"\n', "")          # missing key
+                   .replace('error_type = "sem"', 'error_type = "max"')           # bad choice
+                   .replace('figure_prefix = "064"', 'figure_prefix = "../x"')    # unsafe file name
+                   .replace("t_start = [40, 50]", 't_start = [95, "a"]')           # two bad runs
+            + '\n[calibration]\nscale_from = "ruler"\n')
+    (tmp_path / "c.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError) as e:
+        load_config(tmp_path / "c.toml")
+    errs = e.value.errors
+    assert isinstance(e.value, ValueError) and len(errs) == 6, errs
+    for part in ("missing: [paths] video", "error_type", "figure_prefix", "t_end of 0900", "t_start of 0950",
+                 "scale_from"):
+        assert any(part in x for x in errs), (part, errs)
+    assert str(e.value).startswith("6 problems:") and all(x in str(e.value) for x in errs)
+
+
+def test_one_problem_keeps_its_own_message(tmp_path):
+    from slosh.config import ConfigError
+    (tmp_path / "c.toml").write_text(CURRENT.replace('error_type = "sem"', 'error_type = "max"'), encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"^\[output\] error_type must be one of"):
+        load_config(tmp_path / "c.toml")
