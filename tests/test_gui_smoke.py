@@ -156,3 +156,53 @@ def test_process_these_videos_offers_a_new_configuration(app, window, tmp_path, 
     empty.mkdir()
     window.home.open_folder(empty)
     assert not window.home.process_button.isEnabled()
+
+
+def test_closing_asks_first_then_waits_for_the_processing(window, app, monkeypatch):
+    """The questions come before anything is stopped (a "No" or "Cancel" leaves the
+    processing running), and the window closes only once the work really ended,
+    without blocking the interface meanwhile."""
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    import slosh.gui.main_window as MW
+
+    w = window
+    busy, stopped, asked = {"on": True}, [], []
+    answer = {"v": QMessageBox.No}
+
+    class Box:
+        Yes, No = QMessageBox.Yes, QMessageBox.No
+
+        @staticmethod
+        def question(parent, title, *a, **k):
+            asked.append(title)
+            return answer["v"]
+
+    monkeypatch.setattr(MW, "QMessageBox", Box)
+    monkeypatch.setattr(w.processing, "is_running", lambda: busy["on"])
+    monkeypatch.setattr(w.processing, "request_stop", lambda: stopped.append("processing"))
+    w.show()
+
+    w.close()                                                     # "No": keep processing
+    assert w.isVisible() and asked == ["Processing is running"] and not stopped
+
+    answer["v"] = QMessageBox.Yes                                 # "Yes", but the configuration
+    monkeypatch.setattr(w.configuration, "_confirm_discard", lambda: False)   # has unsaved changes: Cancel
+    w.close()
+    assert w.isVisible() and not stopped
+
+    monkeypatch.setattr(w.configuration, "_confirm_discard", lambda: True)
+    w.close()
+    assert stopped == ["processing"] and w.isVisible() and not w.pages.isEnabled()   # waiting
+    n = len(asked)
+    w.close()                                                     # closing again while waiting: no new question
+    assert len(asked) == n and w.isVisible()
+
+    busy["on"] = False                                            # the worker ended
+    t0 = time.time()
+    while w.isVisible() and time.time() - t0 < 3:
+        app.processEvents()
+        time.sleep(0.02)
+    assert not w.isVisible()

@@ -31,6 +31,14 @@ from .jobs import JobQueue
 
 PROGRESS_INTERVAL_S = 0.1     # progress updates sent to the UI: 10 per second at most
 FRAME_INTERVAL_S = 1 / 30     # animation frames sent to the UI: 30 per second at most
+STOPPED_MSG = "interrupted — Start processes it again from the beginning (nothing of this run was saved)"
+
+
+def mark_partial(rec, why: str) -> None:
+    """Replay: the recording of a video that did not finish says so in its name."""
+    if rec is not None and not getattr(rec, "partial", False):
+        rec.partial = True
+        rec.label = f"{rec.label} · {why}"
 
 
 class Stopped(Exception):
@@ -145,6 +153,43 @@ class ProcessingWorker(QThread):
 
     # ----------------------------------------------------------------- thread
     def run(self):
+        """Whatever happens (end of the queue, Stop, an error outside a video,
+        a process pool that breaks), no video is left "running": the ones not
+        finished are put back as stopped, or as failed with the error, which is
+        also written in the log."""
+        error = None
+        try:
+            self._run_queue()
+        except Exception as e:  # noqa: BLE001 — reported in the log and on the videos
+            error = e
+            self.log.emit(f"ERROR: the processing ended unexpectedly:\n{traceback.format_exc()}")
+        finally:
+            for rec in self._recs.values():          # parallel videos that never ended
+                if rec is not None:
+                    mark_partial(rec, "stopped (partial)" if error is None else "failed (partial)")
+                    rec.finished = True
+            self._recs.clear()
+            if self.sink.recorder is not None:
+                self.sink.recorder.finished = True
+                self.sink.recorder = None
+            if error is None:
+                state, msg = "stopped", STOPPED_MSG
+            else:
+                state, msg = "failed", f"not finished: {type(error).__name__}: {error}"
+            for i in self.queue.release_running(state, msg):
+                self.log.emit(f"Video {self.queue.jobs[i].freq}: {msg}")
+                self.job_finished.emit(i, state, msg)
+            if self.stop_requested:
+                self.stop_reason = "stopped"
+            elif error is not None:
+                self.stop_reason = "error"
+
+    def _checkpoint(self):
+        """Called by analyze_video before and after opening the video."""
+        if self.stop_requested:
+            raise Stopped
+
+    def _run_queue(self):
         cfg = self.cfg
         try:
             cal = load_for_config(cfg, log=self.log.emit)
@@ -160,8 +205,6 @@ class ProcessingWorker(QThread):
         if self.plan.jobs > 1:
             self.log.emit(f"Parallel: {self.plan.describe()}  —  {self.plan.resources.describe()}")
             self._run_parallel(cal, f1_hz)
-            if self.stop_requested:
-                self.stop_reason = "stopped"
             return
         if self.cache is not None and not self.keep_recordings:
             self.cache = None            # one video at a time: the animation needs no recording
@@ -178,13 +221,16 @@ class ProcessingWorker(QThread):
             self._start_recording(job)
             try:
                 r = analyze_video(cfg, cal, job.run, anchor, max_frames=self.max_frames,
-                                  log=self.log.emit, viewer=self.sink, progress=self._on_frame)
+                                  log=self.log.emit, viewer=self.sink, progress=self._on_frame,
+                                  checkpoint=self._checkpoint)
             except Stopped:
-                self.queue.finish(i, "stopped", "interrupted — Start resumes from the beginning of this video")
+                mark_partial(self.sink.recorder, "stopped (partial)")
+                self.queue.finish(i, "stopped", STOPPED_MSG)
                 self.job_finished.emit(i, "stopped", self.queue.jobs[i].message)
                 self.log.emit(f"Video {job.freq}: stopped by the user (nothing saved for it).")
                 break
             except Exception as e:  # noqa: BLE001 — one bad video does not stop the queue
+                mark_partial(self.sink.recorder, "failed (partial)")
                 self.log.emit(f"ERROR in {job.name}:\n{traceback.format_exc()}")
                 self.queue.finish(i, "failed", f"{type(e).__name__}: {e}")
                 self.job_finished.emit(i, "failed", self.queue.jobs[i].message)
@@ -193,11 +239,6 @@ class ProcessingWorker(QThread):
             self._flush_progress(final=True)
             anchor = r.prev_anchor   # as in run_batch: the dot anchor goes on to the next video
             self._video_done(i, r, f1_hz, save_series=True)
-        if self.sink.recorder is not None:
-            self.sink.recorder.finished = True
-            self.sink.recorder = None
-        if self.stop_requested:
-            self.stop_reason = "stopped"
 
     def _video_done(self, i: int, r, f1_hz: float, save_series: bool):
         """Files, response curves (merged), figures and the queue state of a finished video."""
@@ -304,6 +345,8 @@ class ProcessingWorker(QThread):
             i = task.index
             rec = self._recs.pop(i, None)
             if rec is not None:
+                if status != "done":
+                    mark_partial(rec, f"{status} (partial)")
                 rec.finished = True
                 if not self.keep_recordings and self.cache is not None:
                     self.cache.remove(rec)               # it only fed the animation
@@ -312,12 +355,16 @@ class ProcessingWorker(QThread):
             if status == "done":
                 self._video_done(i, r, f1_hz, save_series=False)
             elif status == "stopped":
-                self.queue.finish(i, "stopped", "interrupted — Start resumes from the beginning of this video")
+                self.queue.finish(i, "stopped", STOPPED_MSG)
                 self.job_finished.emit(i, "stopped", self.queue.jobs[i].message)
                 self.log.emit(f"Video {task.run.freq}: stopped by the user (nothing saved for it).")
-            else:
-                self.log.emit(f"ERROR in {self.queue.jobs[i].name}: {type(err).__name__}: {err}")
-                self.queue.finish(i, "failed", f"{type(err).__name__}: {err}")
+            else:                       # the traceback of the child process comes with the error
+                tb = "".join(traceback.format_exception(err)).rstrip()
+                self.log.emit(f"ERROR in {self.queue.jobs[i].name}:\n{tb}")
+                msg = f"{type(err).__name__}: {err}"
+                if type(err).__name__ == "BrokenProcessPool":
+                    msg += " — a process ended abruptly (often too little free memory: try fewer videos at the same time)"
+                self.queue.finish(i, "failed", msg)
                 self.job_finished.emit(i, "failed", self.queue.jobs[i].message)
 
         def on_tick():

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -49,6 +49,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.resize(1360, 820)
         self.setMinimumSize(980, 600)
+        self._closing = False            # quitting: waiting for the running work to stop
+        self._close_timer = QTimer(self)
+        self._close_timer.setInterval(200)
+        self._close_timer.timeout.connect(self._close_when_idle)
 
         self.home = HomePage()
         self.home.folder_changed.connect(self._folder_changed)
@@ -513,24 +517,50 @@ class MainWindow(QMainWindow):
         row = next(r for r, s in enumerate(STEPS) if s[0] == "Processing")
         self.sidebar.item(row).setText("Processing   ●" if running else "Processing")
 
+    def _busy(self) -> bool:
+        """Work running in a thread (processing, decay video, calibration)."""
+        return self.processing.is_running() or self.damping.is_running() or self.calibration.is_running()
+
     def closeEvent(self, ev):  # noqa: N802 (Qt API)
-        if self.processing.is_running():
-            ans = QMessageBox.question(
-                self, "Processing is running",
-                "A video is being processed. Stop the processing and quit?\n\n"
-                "Videos already finished keep their results; the current one is not saved.",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if ans != QMessageBox.Yes:
+        """Every question first (stop the processing? unsaved configuration or
+        calibration?), so a "No" or "Cancel" leaves the processing untouched.
+        Then the running work is stopped and the window waits for it to really
+        end, without freezing (a 4K video can take a while to stop), and
+        closes itself afterwards."""
+        if not self._closing:
+            if self.processing.is_running():
+                ans = QMessageBox.question(
+                    self, "Processing is running",
+                    "A video is being processed. Stop the processing and quit?\n\n"
+                    "Videos already finished keep their results; the ones being processed are not saved. "
+                    "The window closes as soon as the processing has stopped.",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if ans != QMessageBox.Yes:
+                    ev.ignore()
+                    return
+            if not self.configuration._confirm_discard() or not self.calibration.confirm_close():
                 ev.ignore()
                 return
-            self.processing.stop_and_wait()
-        if not self.configuration._confirm_discard() or not self.calibration.confirm_close():
+            self._closing = True
+        if self._busy():
+            self.processing.request_stop()
+            self.damping.request_stop()
+            self.calibration.request_stop()
+            self.pages.setEnabled(False)              # nothing new can start meanwhile
+            self.sidebar.setEnabled(False)
+            self.statusBar().showMessage("Stopping… the window closes as soon as the processing has stopped.")
+            self._close_timer.start()
             ev.ignore()
             return
-        self.damping.stop_and_wait()                  # a decay video being processed
+        self._close_timer.stop()
         self.processing.save_layout()
         self.processing.shutdown()                    # deletes the temporary replay cache
         super().closeEvent(ev)
+
+    def _close_when_idle(self):
+        if not self._busy():
+            self._close_timer.stop()
+            self.close()
 
     def _about(self):
         QMessageBox.about(

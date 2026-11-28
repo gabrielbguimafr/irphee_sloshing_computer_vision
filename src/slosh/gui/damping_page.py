@@ -488,6 +488,13 @@ class DampingPage(QWidget):
             self.run_thread.stop = True
             self.run_thread.wait(30000)
 
+    def is_running(self) -> bool:
+        return self._running()
+
+    def request_stop(self):
+        """Stops a decay video being processed, without waiting (the window waits)."""
+        self._stop()
+
     # ================================================================ files
     def _choose_folder(self):
         d = QFileDialog.getExistingDirectory(self, "Result folder (data/)", str(self.folder or Path.home()))

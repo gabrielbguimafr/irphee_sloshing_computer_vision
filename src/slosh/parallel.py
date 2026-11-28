@@ -157,11 +157,13 @@ def _run_video(task: VideoTask):
 
 
 def _run_video_body(task: VideoTask):
+    ev, stop, pause = _child["events"], _child["stop"], _child["pause"]
+    i = task.index
+    if stop.is_set():                    # Stop pressed while this process was starting
+        return ("stopped", i, None)
     import numpy as np
 
     from .pipeline import analyze_video, save_video_result
-    ev, stop, pause = _child["events"], _child["stop"], _child["pause"]
-    i = task.index
     buf = {"t": [], "x": [], "y": [], "tank": [], "last": 0.0, "t0": time.perf_counter(), "paused": 0.0}
 
     def log(text):
@@ -189,13 +191,18 @@ def _run_video_body(task: VideoTask):
                                     "t": buf["t"], "cm_x": buf["x"], "cm_y": buf["y"], "tank": buf["tank"]}))
             buf["t"], buf["x"], buf["y"], buf["tank"] = [], [], [], []
 
+    def checkpoint():                    # before and after opening the video (seconds for a 4K file)
+        if stop.is_set():
+            raise Stopped()
+
     viewer = None
     if task.recording:
         from .gui.frames import RecordingWriter        # Qt-free
         viewer = RecordingWriter(task.recording, i, task.cfg, ev)
     try:
         r = analyze_video(task.cfg, task.cal, task.run, None, max_frames=task.max_frames, log=log,
-                          viewer=viewer, progress=progress, decoder_threads=_child["threads"])
+                          viewer=viewer, progress=progress, decoder_threads=_child["threads"],
+                          checkpoint=checkpoint)
     except Stopped:
         return ("stopped", i, None)
     save_video_result(task.cfg, r)
@@ -264,13 +271,18 @@ class ParallelRun:
                 max_workers=self.plan.jobs, mp_context=self.ctx, initializer=_init_child,
                 initargs=(self.events, self.stop_ev, self.pause_ev, self.plan.threads)) as pool:
             pending: dict = {}
+            broken = []                                 # the pool cannot take more videos
 
             def fill():
-                while len(pending) < self.plan.jobs and not self.stop_ev.is_set():
+                while len(pending) < self.plan.jobs and not self.stop_ev.is_set() and not broken:
                     t = self.next_task()
                     if t is None:
                         return
-                    pending[pool.submit(_run_video, t)] = t
+                    try:
+                        pending[pool.submit(_run_video, t)] = t
+                    except Exception as e:  # noqa: BLE001 — e.g. BrokenProcessPool: a child died
+                        broken.append(e)
+                        self.on_done(t, "failed", None, e)   # this video was already taken
 
             fill()
             while pending:

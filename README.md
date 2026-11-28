@@ -234,7 +234,8 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    edit the file and read it again.
 2. **Queue** (left): every run of the config, with Ω and its state. Tick the
    videos to process (*All*, *None* or *Not processed* help). States:
-   *Waiting #n*, *Running x %*, *Done*, *Failed*, *Stopped — will resume*,
+   *Waiting #n*, *Running x %*, *Done*, *Failed*, *Stopped — restarts from
+   the beginning* (it stays ticked; nothing of the interrupted run is kept),
    *Video not found*. Videos can be ticked or unticked while the queue runs.
    A finished video leaves the queue (tick it again to redo it). The *Log*
    panel shows the same messages as `slosh run`.
@@ -260,7 +261,8 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    - Drag the slider, or use ◀ / ▶ (or ← / → after clicking the animation;
      Shift = 10 frames). ▶ plays the recording at 0.1×–4× the real speed.
    - The list on the left chooses the video (stopped and failed videos are
-     kept too: useful to see where the detection went wrong).
+     kept too, named *· stopped (partial)* / *· failed (partial)*: useful to
+     see where the detection went wrong).
    - The *CM X*, *Tank* and *CM Y* panels follow the slider: they show the 10 s
      around the replayed frame, with a cursor on it (the part after the
      cursor is fainter). Clicking or dragging on a CM plot jumps the video to
@@ -298,7 +300,18 @@ processed frequencies are replaced, the rows of the others are kept, the
 rows stay in Ω order, and the response figures are redrawn from the merged
 files. *Stop* interrupts the
 current video without saving it; videos already finished keep their results.
-Closing the window while processing asks for confirmation first.
+It is also checked before and after a video is opened (a 4K file takes a few
+seconds), so a Stop pressed meanwhile does not wait for the first frame.
+Whatever ends the processing (end of the queue, Stop, an error outside a
+video, a child process that dies), no video is left *Running*: an
+unfinished one goes back to *Stopped*, or to *Failed* with the error, which
+is also written in the *Log*.
+
+Closing the window while processing asks first — and every other question
+(unsaved configuration or calibration) comes before anything is stopped, so
+answering *No* or *Cancel* leaves the processing running. After that the
+window stops the processing, waits for it to really end without freezing,
+and closes itself.
 
 ### Results page
 

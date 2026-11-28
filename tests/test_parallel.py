@@ -239,3 +239,62 @@ def test_first_frame_searches_the_whole_roi(experiment, monkeypatch):
     P.analyze_video(cfg, cal, cfg.runs[0], max_frames=5, log=lambda *_: None)
     assert seen[0][0] and seen[0][1] >= seen[0][2]                       # first frame: whole height
     assert all(not first and w == cfg.search_window for first, w, _ in seen[1:])
+
+
+def test_checkpoint_stops_before_the_first_frame(experiment, monkeypatch):
+    """Stop pressed while a (4K) video is being opened: the analysis ends before
+    the first frame instead of after it, and the file is closed."""
+    from slosh import pipeline as P
+    from slosh.calibration import load_for_config
+    cfg = load_config(experiment / "c.toml")
+    cal = load_for_config(cfg, log=lambda *_: None)
+    calls, frames, closed = [], [], []
+
+    class Halt(Exception):
+        pass
+
+    def checkpoint():
+        calls.append(1)
+        if len(calls) == 2:              # 1st: before opening; 2nd: once the video is open
+            raise Halt
+
+    orig = P.VideoSource.close
+    monkeypatch.setattr(P.VideoSource, "close", lambda self: (closed.append(1), orig(self))[1])
+    with pytest.raises(Halt):
+        P.analyze_video(cfg, cal, cfg.runs[0], max_frames=5, log=lambda *_: None,
+                        progress=lambda *a: frames.append(a), checkpoint=checkpoint)
+    assert len(calls) == 2 and not frames and closed
+
+
+def test_a_child_started_after_stop_does_nothing():
+    import queue
+    import threading
+
+    from slosh import parallel as PP
+    ev, stop = queue.Queue(), threading.Event()
+    stop.set()
+    PP._init_child(ev, stop, threading.Event(), 0)
+    assert PP._run_video(PP.VideoTask(7, None, None, None)) == ("stopped", 7, None)
+    assert ev.get_nowait() == ("end", 7)
+
+
+def test_a_broken_pool_reports_the_video_it_already_took(monkeypatch):
+    """A child process that dies breaks the pool: the next submit fails. The video
+    taken for it is reported as failed (it was left "running" before) and no other
+    video is taken."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    from slosh import parallel as PP
+
+    def broken(self, *a, **k):
+        raise BrokenProcessPool("a child process died")
+
+    monkeypatch.setattr(PP.ProcessPoolExecutor, "submit", broken)
+    taken, done = [], []
+
+    def next_task():
+        taken.append(len(taken))
+        return PP.VideoTask(taken[-1], None, None, None)
+
+    PP.ParallelRun(next_task, JobPlan(2, 1), on_done=lambda t, s, r, e: done.append((t.index, s, type(e).__name__))).run()
+    assert taken == [0] and done == [(0, "failed", "BrokenProcessPool")]

@@ -69,7 +69,7 @@ STATE_TEXT = {
     "running": "Running",
     "done": "Done",
     "failed": "Failed",
-    "stopped": "Stopped — will resume",
+    "stopped": "Stopped — restarts from the beginning",
     "missing": "Video not found",
 }
 TRACE_X = QColor(60, 140, 230)
@@ -1257,6 +1257,12 @@ class ProcessingPage(QWidget):
             self.info["state"].setText("Stopping…")
             self.stop_button.setEnabled(False)
 
+    def request_stop(self):
+        """Stop without waiting (the window waits for the end before closing)."""
+        if self.is_running():
+            self.worker.set_paused(False)
+            self.stop()
+
     def stop_and_wait(self, timeout_ms: int = 30000) -> bool:
         """Stops the worker and waits for it (used when the window closes)."""
         if not self.is_running():
@@ -1440,6 +1446,9 @@ class ProcessingPage(QWidget):
             self._set_slider(self.replay_slider.value(), n - 1)
         for w in (self.replay_slider, self.prev_button, self.play_button, self.next_button, self.speed_box):
             w.setEnabled(n > 0)
+        for i, r in enumerate(self._recs):             # "· stopped (partial)" once a video is interrupted
+            if self.rec_box.itemText(i) != r.label:
+                self.rec_box.setItemText(i, r.label)
         self.rec_box.setEnabled(bool(self._recs))
         self.live_button.setEnabled(self.worker is not None and self._current_rec() is not None)
         if self.worker is None and self._live:
@@ -1615,7 +1624,10 @@ class ProcessingPage(QWidget):
         q = self.queue
         done, failed = q.count("done"), q.count("failed")
         if w is not None and w.stop_reason == "stopped":
-            text = "Stopped. Start resumes the videos still ticked."
+            text = "Stopped. Start processes the ticked videos again (an interrupted one restarts from its beginning)."
+        elif w is not None and w.stop_reason == "error":
+            text = (f"Processing ended with an error (see the log): {done} done"
+                    + (f", {failed} failed" if failed else ""))
         else:
             text = f"Queue finished: {done} done" + (f", {failed} failed (see the log)" if failed else "")
         self.log(f"=== {text}")

@@ -61,3 +61,15 @@ def test_jobs_added_while_running_are_taken(tmp_path):
     q.finish(0, "done")
     assert q.take_next() == 2
     assert Path(q.jobs[2].run.video).name == "exp_1000.mp4"
+
+
+def test_release_running_leaves_nothing_running(tmp_path):
+    """An error outside a video (or a broken process pool) must not leave a job
+    "running" for ever: it could then neither be unticked nor started again."""
+    q = _queue(tmp_path, missing=())
+    q.check_where(lambda j: True)
+    a, b = q.take_next(), q.take_next()
+    assert q.release_running("failed", "not finished: boom") == [a, b]
+    assert q.count("running") == 0 and q.jobs[a].state == "failed" and q.jobs[a].message == "not finished: boom"
+    assert q.set_checked(a, True) and q.jobs[a].state == "waiting"     # can be ticked again
+    assert q.release_running("stopped") == []
