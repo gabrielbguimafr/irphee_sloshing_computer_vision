@@ -27,7 +27,7 @@ Marque com `[x]` ao concluir.
 
 ## Manual
 - [x] **34. Manual acessível da Home** — *Manual (PDF)* no cartão de boas-vindas, *Manual* na barra da pasta, *Help → Manual* (F1). Procura `$SLOSH_MANUAL` → `docs/manual/slosh_manual.pdf` → `src/slosh/docs/` (pacote); sem PDF, explica onde colocar/como compilar. **Falta só colocar o PDF compilado em `docs/manual/`.**
-- [ ] **35. Ajuda por página** — botão "?" em cada aba que abre a seção correspondente do manual (as seções já têm rótulos: `sec:gui-damping`, `sec:gui-duffing`…).
+- [x] **35. Ajuda por página** — "?" no canto da barra de menus (segue a página mostrada), *Help → This page in the manual* (Shift+F1) e "?" na biblioteca. hyperref `destlabel=true`: cada `\label{sec:gui-…}` é um destino nomeado do PDF; o leitor padrão é aberto na seção quando sabe (Edge/Chrome/Firefox, Acrobat, SumatraPDF, Evince, Okular), senão abre no início e a barra de status diz a seção. **Conferir com o PDF compilado.**
 
 ## Mais sugestões para a Home
 - [ ] **36. Progresso do experimento** — faixa com os passos da pasta: Configuração ✓ → Calibração ✓ → Processados 12/18 → Damping → Duffing; cada passo clicável leva à aba.

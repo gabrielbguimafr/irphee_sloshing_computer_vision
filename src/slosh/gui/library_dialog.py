@@ -109,10 +109,15 @@ class LibraryDialog(QDialog):
         self.trash_button.clicked.connect(self._trash)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
+        self.help_button = QPushButton("?")
+        self.help_button.setFixedWidth(32)
+        self.help_button.setToolTip("Help on the configuration library: opens the manual at its section")
+        self.help_button.clicked.connect(self._help)
         buttons = QHBoxLayout()
         for b in (self.open_button, self.use_button, self.dup_button, imp, self.trash_button):
             buttons.addWidget(b)
         buttons.addStretch(1)
+        buttons.addWidget(self.help_button)
         buttons.addWidget(close)
 
         lay = QVBoxLayout(self)
@@ -124,6 +129,10 @@ class LibraryDialog(QDialog):
         self.refresh()
 
     # ------------------------------------------------------------ list
+    def _help(self):
+        from .manual import open_manual
+        open_manual(self, "library")
+
     def refresh(self, select: Path | None = None):
         self.folder_label.setText(str(self._library))
         infos = L.scan([self._library], extra=self.extra)

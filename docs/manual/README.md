@@ -20,6 +20,12 @@ install (wheel), copy it to `src/slosh/docs/slosh_manual.pdf` before
 building; `$SLOSH_MANUAL` can also point to a copy elsewhere (see
 `src/slosh/manual.py`).
 
+The **?** of each page opens the PDF at that page's section. hyperref is
+loaded with `destlabel=true`, so each `\label{sec:gui-…}` is a named
+destination of the PDF; `SECTIONS` in `src/slosh/manual.py` maps the pages
+to those labels (a test checks that every label exists in the `.tex`).
+**Do not rename the `sec:gui-*` labels** without updating `SECTIONS`.
+
 `figures/` holds screenshots of the interface (light theme). They were taken
 from the running program with the 064_4000 videos; retake them after visible
 changes to the interface.

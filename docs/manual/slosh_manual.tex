@@ -25,7 +25,10 @@
 \usepackage{caption}
 \usepackage{float}
 \usepackage{fancyhdr}
-\usepackage[hidelinks]{hyperref}
+% destlabel: every \label is also a named destination of the PDF with the same
+% name, so the "?" of each page of the interface opens the manual at its
+% section (slosh/manual.py, SECTIONS). Keep the sec:gui-* labels unchanged.
+\usepackage[hidelinks,destlabel=true]{hyperref}
 
 \graphicspath{{figures/}}
 \setlist{itemsep=2pt,topsep=4pt}
@@ -630,7 +633,7 @@ click sets $t_\text{start}$, a right click $t_\text{end}$. The calibration
 follows the save, since it is written into the file. The last step opens
 Processing with the videos ticked; it starts only with \menu{Start}.
 
-\subsection{Home}
+\subsection{Home}\label{sec:gui-home}
 
 \begin{figure}[H]
 \centering
@@ -650,6 +653,14 @@ preview shows the first frame and the metadata of the selected video.}
         then inside the installed package (\code{src/slosh/docs/}, copied there
         before building a wheel); while there is none, the interface says where
         it is expected and how to compile it.
+  \item The \menu{?} at the right end of the menu bar (\menu{Help} $\to$
+        \menu{This page in the manual}, \key{Shift+F1}; also a \menu{?} in the
+        configuration library) opens this manual at the section of the page
+        shown. Each \code{\textbackslash label\{sec:gui-\ldots\}} is a named
+        destination of the PDF (hyperref \code{destlabel}); the default PDF
+        viewer is started at it when it can (Edge, Chrome, Firefox and other
+        browsers, Acrobat, SumatraPDF, Evince, Okular). Another viewer opens
+        the PDF at its start and the status bar names the section.
   \item Chips summarise the folder: number of frequency videos and their
         $\Omega$ range, free-decay video, calibration found, result folders.
   \item The table can be filtered by type and searched by name.
