@@ -27,6 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .manual import TOOLTIP as MANUAL_TOOLTIP
+from .manual import open_manual
 from .preview import PreviewPanel
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
@@ -144,6 +146,14 @@ class HomePage(QWidget):
         bt.setObjectName("primary")
         bt.setCursor(Qt.PointingHandCursor)
         bt.clicked.connect(self.choose_folder)
+        self.welcome_manual_button = QPushButton("Manual (PDF)")
+        self.welcome_manual_button.setToolTip(MANUAL_TOOLTIP)
+        self.welcome_manual_button.setCursor(Qt.PointingHandCursor)
+        self.welcome_manual_button.clicked.connect(lambda: open_manual(self))
+        buttons = QHBoxLayout()
+        buttons.addWidget(bt)
+        buttons.addWidget(self.welcome_manual_button)
+        buttons.addStretch(1)
         self.recent_label = QLabel("Recent folders")
         self.recent_label.setObjectName("section")
         self.recent_list = QListWidget()
@@ -154,7 +164,7 @@ class HomePage(QWidget):
         c.addWidget(t)
         c.addWidget(s)
         c.addSpacing(6)
-        c.addWidget(bt, 0, Qt.AlignLeft)
+        c.addLayout(buttons)
         c.addSpacing(10)
         c.addWidget(self.recent_label)
         c.addWidget(self.recent_list)
@@ -190,6 +200,9 @@ class HomePage(QWidget):
             lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
         other = QPushButton("Open another folder…")
         other.clicked.connect(self.choose_folder)
+        self.manual_button = QPushButton("Manual")
+        self.manual_button.setToolTip(MANUAL_TOOLTIP)
+        self.manual_button.clicked.connect(lambda: open_manual(self))
         self.process_button = QPushButton("Process all videos of the folder  →")
         self.process_button.setObjectName("primary")
         self.process_button.setCursor(Qt.PointingHandCursor)
@@ -200,6 +213,7 @@ class HomePage(QWidget):
         bar.addWidget(self.path_label, 1)
         bar.addWidget(self.explorer_button)
         bar.addWidget(other)
+        bar.addWidget(self.manual_button)
         bar.addWidget(self.process_button)
 
         # experiment summary

@@ -26,7 +26,7 @@ Marque com `[x]` ao concluir.
 - [x] **33. Salvar mostra todos os erros de uma vez** — todas as células erradas de todas as linhas de Runs + tudo o que o `load_config` encontra (chave faltando, valor fora do intervalo), numa lista sob o formulário e numa única mensagem. `load_config` reúne todos os problemas (`ConfigError.errors`), então `slosh run`/`doctor` também.
 
 ## Manual
-- [ ] **34. Manual acessível da Home** — link *Manual* no cartão de boas-vindas e na barra da pasta, e *Help → Manual* (F1). Abre o PDF compilado (precisa do item 29 ou de um PDF incluído no pacote).
+- [x] **34. Manual acessível da Home** — *Manual (PDF)* no cartão de boas-vindas, *Manual* na barra da pasta, *Help → Manual* (F1). Procura `$SLOSH_MANUAL` → `docs/manual/slosh_manual.pdf` → `src/slosh/docs/` (pacote); sem PDF, explica onde colocar/como compilar. **Falta só colocar o PDF compilado em `docs/manual/`.**
 - [ ] **35. Ajuda por página** — botão "?" em cada aba que abre a seção correspondente do manual (as seções já têm rótulos: `sec:gui-damping`, `sec:gui-duffing`…).
 
 ## Mais sugestões para a Home

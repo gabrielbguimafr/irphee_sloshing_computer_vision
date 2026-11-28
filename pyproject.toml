@@ -35,6 +35,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "slosh.gui" = ["icons/*.png"]
+"slosh" = ["docs/*.pdf"]          # the compiled manual, when copied there before building (slosh.manual)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
