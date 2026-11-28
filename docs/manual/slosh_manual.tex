@@ -643,6 +643,13 @@ preview shows the first frame and the metadata of the selected video.}
 \begin{itemize}
   \item \menu{Open another folder\ldots} (\key{Ctrl+O}), navigation with the
         arrow button, \menu{Refresh} (\key{F5}); recent folders are remembered.
+  \item This manual opens from \menu{Manual (PDF)} on the welcome card,
+        \menu{Manual} in the bar of an open folder, and \menu{Help} $\to$
+        \menu{Manual} (\key{F1}, from any page). The PDF is looked for in
+        \code{\$SLOSH\_MANUAL}, then in \code{docs/manual/} of the slosh folder,
+        then inside the installed package (\code{src/slosh/docs/}, copied there
+        before building a wheel); while there is none, the interface says where
+        it is expected and how to compile it.
   \item Chips summarise the folder: number of frequency videos and their
         $\Omega$ range, free-decay video, calibration found, result folders.
   \item The table can be filtered by type and searched by name.

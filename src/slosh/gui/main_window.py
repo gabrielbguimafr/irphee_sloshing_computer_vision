@@ -221,9 +221,19 @@ class MainWindow(QMainWindow):
             hints.colorSchemeChanged.connect(self._system_theme_changed)
 
         hm = self.menuBar().addMenu("&Help")
+        self.manual_action = QAction("&Manual", self, shortcut=QKeySequence("F1"), triggered=self.show_manual)
+        self.manual_action.setShortcutContext(Qt.ApplicationShortcut)    # F1 from any page
+        self.manual_action.setToolTip("Open the slosh manual (PDF)")
+        hm.addAction(self.manual_action)
+        hm.addSeparator()
         hm.addAction(QAction("&Check installation…", self, triggered=self.check_installation))
         hm.addSeparator()
         hm.addAction(QAction("&About slosh", self, triggered=self._about))
+
+    def show_manual(self):
+        """Help → Manual (F1): the compiled PDF, or where it is expected."""
+        from .manual import open_manual
+        open_manual(self)
 
     def check_installation(self):
         """Installation, folders and every configuration of the library (slosh.doctor)."""

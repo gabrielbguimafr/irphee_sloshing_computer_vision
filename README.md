@@ -40,6 +40,15 @@ window opens right away**, in about one second and without a console window.
 Tip: drop an experiment folder **onto `START_GUI.bat`** and the interface
 opens directly in it.
 
+**The manual** (`docs/manual/slosh_manual.pdf`, compiled from
+`slosh_manual.tex`) opens from the interface: *Manual (PDF)* on the welcome
+card of Home, *Manual* in the bar of an open folder, and *Help → Manual*
+(**F1**, from any page). It is looked for in `$SLOSH_MANUAL`, then in
+`docs/manual/` of the slosh folder, then inside the installed package
+(`src/slosh/docs/slosh_manual.pdf`, copied there before building a wheel).
+While there is no PDF the interface says where it is expected and how to
+compile it.
+
 **What the interface does today:**
 
 - **Home** opens an experiment folder and shows what is inside — the
@@ -1051,6 +1060,7 @@ src/slosh/
   pipeline.py       processing of each video and writing of the outputs
   parallel.py       several videos at once (processes, thread budget, slosh bench)
   library.py        configuration library: list, summary, duplicate
+  manual.py         where the compiled manual (PDF) is (gui/manual.py opens it: Home, F1)
   matlab_params.py  MATLAB parameter files (BLOCK 0 of V12) -> configuration
   resources.py      cores (physical, Apple performance cores) and memory of this computer
   filenames.py      output file names (+ legacy MATLAB names)
