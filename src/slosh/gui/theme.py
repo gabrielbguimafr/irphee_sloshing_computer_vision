@@ -151,6 +151,12 @@ def stylesheet(pal: QPalette) -> str:
     QPushButton#primary:hover {{ background: {accent.lighter(115).name()}; }}
     QPushButton#primary:disabled {{ background: {_rgba(text, 0.10)}; color: {_rgba(text, 0.38)}; }}
 
+    /* "?" of the menu bar: the manual at the section of the page shown */
+    QToolButton#pageHelp {{ min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px;
+        margin: 2px 10px 2px 4px; border: 1.5px solid {accent.name()}; border-radius: 12px;
+        color: {accent.name()}; font-weight: 700; font-size: 10.5pt; }}
+    QToolButton#pageHelp:hover {{ background: {accent.name()}; color: {pal.color(QPalette.HighlightedText).name()}; }}
+
     /* set-up guide: the bar above the pages, its steps, the part of the form it points at */
     #guideBar {{ background: {_rgba(accent, 0.10)}; border-bottom: 1px solid {_rgba(accent, 0.45)}; }}
     #guideTitle {{ font-weight: 700; }}

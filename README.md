@@ -47,7 +47,13 @@ card of Home, *Manual* in the bar of an open folder, and *Help → Manual*
 `docs/manual/` of the slosh folder, then inside the installed package
 (`src/slosh/docs/slosh_manual.pdf`, copied there before building a wheel).
 While there is no PDF the interface says where it is expected and how to
-compile it.
+compile it. The **?** at the right end of the menu bar (also *Help → This
+page in the manual*, **Shift+F1**, and a **?** in the configuration
+library) opens the manual at the section of the page shown: the PDF has a
+named destination per `\label{sec:gui-…}` (hyperref `destlabel`), and the
+default PDF viewer is started at it when it can (Edge, Chrome, Firefox and
+other browsers, Acrobat, SumatraPDF, Evince, Okular). Another viewer opens
+the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 

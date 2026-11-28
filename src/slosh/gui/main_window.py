@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -101,6 +102,7 @@ class MainWindow(QMainWindow):
         pages = {"home": self.home, "configuration": self.configuration, "calibration": self.calibration,
                  "processing": self.processing, "results": self.results, "damping": self.damping,
                  "duffing": self.duffing}
+        self._page_keys = {w: k for k, w in pages.items()}       # page -> its section of the manual
 
         self.sidebar = QListWidget()
         self.sidebar.setObjectName("sidebar")
@@ -225,10 +227,41 @@ class MainWindow(QMainWindow):
         self.manual_action.setShortcutContext(Qt.ApplicationShortcut)    # F1 from any page
         self.manual_action.setToolTip("Open the slosh manual (PDF)")
         hm.addAction(self.manual_action)
+        self.page_help_action = QAction("This &page in the manual", self, shortcut=QKeySequence("Shift+F1"),
+                                        triggered=self.show_page_help)
+        self.page_help_action.setShortcutContext(Qt.ApplicationShortcut)
+        hm.addAction(self.page_help_action)
         hm.addSeparator()
         hm.addAction(QAction("&Check installation…", self, triggered=self.check_installation))
         hm.addSeparator()
         hm.addAction(QAction("&About slosh", self, triggered=self._about))
+
+        # "?" at the right end of the menu bar: the section of the page shown
+        self.help_button = QToolButton()
+        self.help_button.setObjectName("pageHelp")
+        self.help_button.setText("?")
+        self.help_button.setAutoRaise(True)
+        self.help_button.setCursor(Qt.PointingHandCursor)
+        self.help_button.clicked.connect(self.show_page_help)
+        self.menuBar().setCornerWidget(self.help_button, Qt.TopRightCorner)
+        self.pages.currentChanged.connect(lambda *_: self._update_page_help())
+        self._update_page_help()
+
+    def current_page_key(self) -> str | None:
+        return self._page_keys.get(self.pages.currentWidget())
+
+    def _update_page_help(self):
+        from ..manual import SECTIONS
+        sec = SECTIONS.get(self.current_page_key())
+        what = f"the {sec[1]} page" if sec else "this page"
+        tip = f"Help on {what}: opens the manual at its section (Shift+F1)"
+        self.help_button.setToolTip(tip)
+        self.page_help_action.setStatusTip(tip)
+
+    def show_page_help(self):
+        """The "?" / Shift+F1: the manual at the section of the page shown."""
+        from .manual import open_manual
+        open_manual(self, self.current_page_key(), notify=lambda m: self.statusBar().showMessage(m, 12000))
 
     def show_manual(self):
         """Help → Manual (F1): the compiled PDF, or where it is expected."""
