@@ -100,6 +100,7 @@ def analyze_video(
     viewer=None,
     progress=None,
     decoder_threads: int = 0,
+    checkpoint=None,
 ) -> VideoResult:
     """Processes one video. ``viewer`` (optional, ``slosh.viewer.FrameViewer``)
     shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
@@ -113,7 +114,15 @@ def analyze_video(
 
     ``decoder_threads``: decoder threads for this video (0 = every core); set
     by :mod:`slosh.parallel` when several videos are processed at once.
+
+    ``checkpoint`` (optional) is called with no arguments before the video is
+    opened and again once it is open, before the first frame; like
+    ``progress``, an exception raised by it stops the processing. Opening a 4K
+    file can take seconds, so a Stop pressed meanwhile is not left waiting for
+    the first frame.
     """
+    if checkpoint is not None:
+        checkpoint()
     f1_hz, _ = natural_frequency(cfg.tank_width_mm, cfg.water_depth_mm)
     roi = cfg.roi_for(run.freq)
     w = roi.w
@@ -125,6 +134,12 @@ def analyze_video(
     y_ref_draw, y_ref_slope = still_water_drawing(y_ref, w)
 
     vs = VideoSource(run.video, cfg.decoder, Region.union(roi, cfg.roi_dots), threads=decoder_threads)
+    if checkpoint is not None:
+        try:
+            checkpoint()
+        except BaseException:
+            vs.close()
+            raise
     fps, nF = vs.fps, vs.n_frames
     fs = max(1, round_half_away(run.t_start * fps))
     fe = min(nF, round_half_away(run.t_end * fps))

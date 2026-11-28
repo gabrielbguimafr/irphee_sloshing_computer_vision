@@ -1305,7 +1305,15 @@ class CalibrationPage(QWidget):
         return ans == QMessageBox.Yes
 
     def confirm_close(self) -> bool:
+        """Before the window closes: a calibration run but not saved? (asked
+        first; a calibration still running is cancelled afterwards, see
+        :meth:`request_stop`)."""
+        return self._confirm_discard()
+
+    def is_running(self) -> bool:
+        return self._running()
+
+    def request_stop(self):
+        """Cancels a running calibration without waiting (the window waits)."""
         if self._running():
             self.run_thread.cancel = True
-            self.run_thread.wait(10000)
-        return self._confirm_discard()

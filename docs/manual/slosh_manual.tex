@@ -839,7 +839,8 @@ the videos (remembered per configuration; \menu{Save the results in the
 folders of the configuration file} undoes it).
 
 \paragraph{Queue.} Every run with $\Omega$ and its state: \emph{Waiting \#n},
-\emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- will resume},
+\emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- restarts from
+the beginning} (it stays ticked; nothing of the interrupted run is kept),
 \emph{Video not found}. \menu{All}, \menu{None} and \menu{Not processed} help
 ticking. Videos can be ticked or unticked while the queue runs.
 
@@ -941,6 +942,19 @@ number of videos processed at the same time (\emph{auto} = from this computer,
 \S\ref{sec:parallel}; 1 = one after the other). \menu{Start}, \menu{Pause}/\menu{Resume},
 \menu{Next frame} (while paused, one video at a time only) and \menu{Stop}
 (the current videos are not saved; finished videos keep their results).
+Stop is also checked before and after a video is opened, so it does not
+wait for the first frame of a 4K file. Whatever ends the processing (end of
+the queue, Stop, an error outside a video, a child process that dies), no
+video is left \emph{Running}: an unfinished one goes back to
+\emph{Stopped}, or to \emph{Failed} with the error, also written in the
+\menu{Log}. In the replay list an interrupted video is named
+\emph{$\cdot$ stopped (partial)} or \emph{$\cdot$ failed (partial)}.
+
+\paragraph{Closing the window.} While processing, the window asks first, and
+the questions about an unsaved configuration or calibration come
+\emph{before} anything is stopped: \menu{No} or \menu{Cancel} leaves the
+processing running. Then the processing is stopped and the window waits for
+it to really end (without freezing) and closes itself.
 
 \paragraph{Several videos at once.} The queue shows the percentage of every
 running video; the animation, the CM traces, the replay list and the

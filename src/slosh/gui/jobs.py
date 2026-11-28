@@ -11,7 +11,8 @@ States of a job::
     running   being processed now
     done      processed and saved (unticked automatically; tick again to redo)
     failed    stopped by an error (unticked; tick again to retry)
-    stopped   interrupted by the Stop button (stays ticked: Start resumes it)
+    stopped   interrupted by the Stop button (stays ticked: Start processes it
+              again from its beginning; nothing of the interrupted run is kept)
     missing   the video file does not exist (cannot be ticked)
 """
 
@@ -91,6 +92,16 @@ class JobQueue:
             self.jobs[i].state, self.jobs[i].message = state, message
             if state != "stopped":
                 self.finished_this_session += 1
+
+    def release_running(self, state: str, message: str = "") -> list[int]:
+        """Puts every job still ``running`` into ``state`` (when the processing
+        ended without finishing them: an error outside a video, a broken process
+        pool…). Returns their indices, so nothing is left "Running" for ever."""
+        with self._lock:
+            idx = [i for i, j in enumerate(self.jobs) if j.state == "running"]
+        for i in idx:
+            self.finish(i, state, message)
+        return idx
 
     # ------------------------------------------------------------- counts
     def count(self, *states: str) -> int:

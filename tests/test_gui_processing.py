@@ -90,7 +90,10 @@ class _FakeCal:
 SLOW = {"sleep": 0.0}
 
 
-def _fake_analyze(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None):
+def _fake_analyze(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None,
+                  checkpoint=None):
+    if checkpoint is not None:
+        checkpoint()
     n = min(N_FRAMES, max_frames or N_FRAMES)
     if viewer is not None:
         viewer.new_video()
@@ -168,11 +171,39 @@ def test_stop_interrupts_and_start_resumes(app, page):
         assert page.queue.jobs[1].state == "waiting"     # untouched
         assert "Stopped" in page.info["state"].text()
         assert not page.frame_view.has_frame()
+        assert "again from the beginning" in page.queue.jobs[0].message
+        page._replay_refresh()
+        stopped = [page.rec_box.itemText(i) for i in range(page.rec_box.count())]
+        assert stopped and stopped[-1].endswith("stopped (partial)")   # the replay says it is incomplete
     finally:
         SLOW["sleep"] = 0.0
     page.start()
     _wait(app, page)
     assert [j.state for j in page.queue.jobs[:2]] == ["done", "done"]
+    page._replay_refresh()
+    labels = [page.rec_box.itemText(i) for i in range(page.rec_box.count())]
+    assert sum("partial" in t for t in labels) == 1                    # the complete runs are not marked
+
+
+def test_an_error_outside_a_video_leaves_nothing_running(app, page, monkeypatch):
+    """Before: an exception that escaped the worker left the video "Running 0 %"
+    for ever (it could neither be unticked nor started) and was not in the log."""
+    from slosh.gui.worker import ProcessingWorker
+
+    def boom(self, *a, **k):
+        raise RuntimeError("the disk went away")
+
+    monkeypatch.setattr(ProcessingWorker, "_video_done", boom)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    q = page.queue
+    assert q.count("running") == 0
+    assert q.jobs[0].state == "failed" and "the disk went away" in q.jobs[0].message
+    assert q.jobs[1].state == "waiting"                                 # not started: still ticked
+    assert "ended unexpectedly" in page.log_view.toPlainText()
+    assert "ended with an error" in page.info["state"].text()
+    assert page.start_button.isEnabled()
 
 
 def test_pause_and_step(app, page):

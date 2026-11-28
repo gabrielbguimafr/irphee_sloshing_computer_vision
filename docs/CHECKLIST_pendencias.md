@@ -10,10 +10,14 @@ Marque com `[x]` ao concluir.
 - [ ] **13. Vídeo de exemplo + CI** — vídeo curto no repositório e testes automáticos no GitHub.
 
 ## Damping / Duffing
-- [ ] **25. `forcing_pct = 0.64` nas configs da série 0,64 %** — com a amplitude medida, o 146,5 mm deixa de ter ajuste válido.
+- [x] **25. `forcing_pct = 0.64` nas configs da série 0,64 %** — presente nas 6 configs (0,64 % de 500 mm = 3,2 mm).
+
+## Experimento (não corrigir na análise)
+- [ ] **Refazer a série 146,5 mm** — a frequência medida no tanque é 1,0071 × Ω·f₁(146,5) em todos os vídeos (= f₁ de 150 mm): erro na programação do hexapod. A análise usa os valores nominais, sem correção.
+- [ ] **Conferir o vídeo 1110 do 135 mm** — frequência medida no tanque corresponde a Ω ≈ 1,098 (rótulo trocado ou regulagem diferente?).
 
 ## Sugeridas antes, ainda não decididas
-- [ ] **26. Parar / fechar sem erros** — job preso em "Running" após fim anormal do paralelo; checar parada antes de abrir o vídeo nos processos filhos; rótulos do replay parcial; ordem e tempo de espera do closeEvent.
+- [x] **26. Parar / fechar sem erros** — nenhum vídeo fica em "Running" (erro fora de um vídeo ou pool quebrado → Stopped/Failed + traceback no Log); Stop conferido antes/depois de abrir o vídeo (também nos processos filhos); status "Stopped — restarts from the beginning"; replay marca "· stopped (partial)"; ao fechar, perguntas antes de parar e espera sem travar a janela.
 - [ ] **27. Independência do MATLAB** — `scale_from` padrão `"walls"`; tirar o uso automático dos `.mat`.
 - [ ] **28. Recalibrar as paredes do 064_4000 com o slosh**.
 - [ ] **29. Compilar o manual LaTeX** — não há TeX nesta máquina.
