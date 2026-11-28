@@ -84,7 +84,7 @@ SCALE_FROM_TEXT = {
     "walls": "walls — tank width / distance between the walls",
     "dots": "dots — dot distance / distance between the dots",
     "fixed": "fixed — the value below",
-    "auto": "auto — dots when their distance is given, otherwise fixed (V12)",
+    "auto": "auto — dots when their distance is given, otherwise walls",
 }
 FREQ_RX = re.compile(r"(?<!\d)(\d{4})(d?)(?!\d)")
 
@@ -1674,7 +1674,7 @@ class ConfigurationPage(QWidget):
 
     def _calibration_for(self, cfg, notes: list):
         from ..calibration import load_for_config
-        src = cfg.calibration if cfg.calibration and Path(cfg.calibration).is_file() else cfg.decay_calibration
+        src = cfg.calibration if cfg.calibration and Path(cfg.calibration).is_file() else None
         key = (str(src), Path(src).stat().st_mtime if src and Path(src).is_file() else 0,
                cfg.roi.y0, cfg.roi_dots, cfg.dot_enhance)
         if self._cal_cache is not None and self._cal_cache[0] == key:

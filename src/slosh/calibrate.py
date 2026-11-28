@@ -231,7 +231,7 @@ class RestCalibration:
     roi_image: np.ndarray | None = field(default=None, repr=False)    # ROI of the first rest frame
     liquid_rgb: tuple[int, int, int] | None = None                    # median colours at rest
     air_rgb: tuple[int, int, int] | None = None
-    scale_from: str = "fixed"             # "walls" | "dots" | "fixed"
+    scale_from: str = "walls"             # "walls" | "dots" | "fixed"
     y_ref_detected: int | None = None     # what the detection gave (y_ref may be marked by hand)
     y_ref_source: str = "detected"        # "detected" | "manual"
     still_water_line: tuple[float, float] | None = None   # (row at the centre, slope): see Calibration
@@ -435,11 +435,13 @@ def scale_px_to_mm(cfg: Config, walls: WallCalibration, dot_l, dot_r) -> tuple[f
 
     ``walls``: the tank width (``[tank] width_mm``) over the distance between
     the inner walls marked on the wall frame; ``dots``: ``dots_distance_mm``
-    over the distance between the dots at rest; ``fixed``: ``px_to_mm``.
+    over the distance between the dots at rest; ``fixed``: ``px_to_mm`` (only
+    when asked for); ``auto``: dots when ``dots_distance_mm`` is given,
+    otherwise walls (always a scale measured on this series).
     """
     mode = cfg.calib.scale_from
     if mode == "auto":
-        mode = "dots" if cfg.calib.dots_distance_mm else "fixed"
+        mode = "dots" if cfg.calib.dots_distance_mm else "walls"
     c = scale_candidates(cfg, walls, dot_l, dot_r)
     if mode == "walls":
         if not np.isfinite(c["walls"]):

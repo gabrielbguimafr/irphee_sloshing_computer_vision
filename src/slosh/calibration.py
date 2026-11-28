@@ -257,21 +257,21 @@ def load_calibration(path: Path) -> Calibration:
 def load_for_config(cfg, log=print) -> Calibration:
     """The calibration a configuration uses, already checked against it.
 
-    1. ``[paths] calibration`` (default ``<output_data>/calibration.json``)
-       when the file exists — the slosh calibration;
-    2. otherwise the MATLAB pair ``decay_calibration`` + ``wall_offsets``;
-    3. otherwise an error that says how to calibrate.
+    Only ``[paths] calibration`` (default ``<output_data>/calibration.json``),
+    made by ``slosh calibrate`` or the Calibration page. The MATLAB files
+    ``decay_calibration`` + ``wall_offsets`` are NEVER used to process: they
+    are only for comparison (``slosh calibrate`` prints the differences,
+    ``--walls-from-mat`` takes the walls from them when asked). Without a slosh
+    calibration: an error that says how to calibrate.
     """
     if cfg.calibration is not None and Path(cfg.calibration).is_file():
         cal = load_calibration(cfg.calibration)
-    elif cfg.decay_calibration and cfg.wall_offsets and cfg.decay_calibration.is_file() and cfg.wall_offsets.is_file():
-        cal = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
-        log(f"Note: using the MATLAB calibration ({cfg.decay_calibration.name} + {cfg.wall_offsets.name}); "
-            f"`slosh calibrate` creates {Path(cfg.calibration).name if cfg.calibration else 'calibration.json'}.")
     else:
+        matlab = (" (the MATLAB files of [paths] decay_calibration / wall_offsets are only used for comparison)"
+                  if cfg.decay_calibration or cfg.wall_offsets else "")
         raise FileNotFoundError(
-            f"No calibration found: {cfg.calibration} does not exist and no MATLAB calibration is set. "
-            "Run `slosh calibrate <config.toml>` first.")
+            f"No calibration found: {cfg.calibration} does not exist{matlab}. "
+            "Run `slosh calibrate <config.toml>` or use the Calibration page first.")
     r0 = cfg.roi_dots
     check_compatible(cal, (r0.y0 + 1, r0.y1, r0.x0 + 1, r0.x1), cfg.dot_enhance,
                      (cfg.roi.y0 + 1, cfg.roi.y1, cfg.roi.x0 + 1, cfg.roi.x1))

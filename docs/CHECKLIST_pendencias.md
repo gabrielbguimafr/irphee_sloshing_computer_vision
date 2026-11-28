@@ -18,8 +18,8 @@ Marque com `[x]` ao concluir.
 
 ## Sugeridas antes, ainda não decididas
 - [x] **26. Parar / fechar sem erros** — nenhum vídeo fica em "Running" (erro fora de um vídeo ou pool quebrado → Stopped/Failed + traceback no Log); Stop conferido antes/depois de abrir o vídeo (também nos processos filhos); status "Stopped — restarts from the beginning"; replay marca "· stopped (partial)"; ao fechar, perguntas antes de parar e espera sem travar a janela.
-- [ ] **27. Independência do MATLAB** — `scale_from` padrão `"walls"`; tirar o uso automático dos `.mat`.
-- [ ] **28. Recalibrar as paredes do 064_4000 com o slosh**.
+- [x] **27. Independência do MATLAB** — `scale_from` padrão `"walls"` (`auto` = dots ou walls, nunca o 0,431034 fixo); os `.mat` não são mais usados para processar (só comparação em `slosh calibrate` e `--walls-from-mat`). As 5 profundidades precisam de `slosh calibrate` antes de processar.
+- [ ] **28. Recalibrar as paredes do 064_4000 com o slosh** — o `calibration.json` atual tem paredes do `offsets_paredes.mat` e escala fixa 0,431034.
 - [ ] **29. Compilar o manual LaTeX** — não há TeX nesta máquina.
 
 ## Usuário sem configuração

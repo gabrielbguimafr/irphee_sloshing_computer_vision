@@ -158,11 +158,14 @@ def test_rest_state(cfg, with_templates):
     assert abs(r.y_ref - (SURFACE_ROW - 40)) <= 4
     assert (r.col_l, r.col_r) == (22, 338)
     assert r.tpl_l is not None and r.tpl_r is not None
-    assert r.px_to_mm == pytest.approx(cfg.calib.px_to_mm)
+    from slosh.calibrate import wall_distance_px
+    assert r.scale_from == "walls"                           # default: measured on the series, not V12's 0.431
+    assert r.px_to_mm == pytest.approx(cfg.tank_width_mm / wall_distance_px(w))
     assert r.liquid_rgb == (120, 140, 100) and r.air_rgb == (220, 200, 150)   # colours of scene()
 
 
 def test_scale_from_the_dot_distance(cfg):
+    cfg.calib.scale_from = "auto"                           # auto + dot distance given -> dots
     cfg.calib.dots_distance_mm = 100.0
     w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
     r = calibrate_rest(Frames(), cfg, w, log=lambda *_: None)
@@ -182,7 +185,12 @@ def test_scale_from_the_wall_distance(cfg):
 def test_fixed_scale_and_auto(cfg):
     w = calibrate_walls(scene(), cfg, _picks(), log=lambda *_: None)
     from slosh.calibrate import scale_px_to_mm
-    assert scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)[2] == "fixed"          # auto, no dot distance
+    assert cfg.calib.scale_from == "walls"                                  # the default
+    assert scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)[2] == "walls"
+    cfg.calib.scale_from = "auto"                                           # auto, no dot distance: walls,
+    assert scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)[2] == "walls"          # never V12's fixed value
+    cfg.calib.scale_from = "fixed"                                          # the fixed value only when chosen
+    assert scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)[:3:2] == (cfg.calib.px_to_mm, "fixed")
     cfg.calib.scale_from = "dots"
     with pytest.raises(ValueError):                                         # no dots_distance_mm
         scale_px_to_mm(cfg, w, w.dot_l, w.dot_r)
@@ -274,6 +282,16 @@ def test_matlab_export_reads_back(cfg, monkeypatch, tmp_path):
 
 def test_missing_calibration_says_what_to_do(cfg):
     with pytest.raises(FileNotFoundError, match="slosh calibrate"):
+        load_for_config(cfg, log=lambda *_: None)
+
+
+def test_matlab_files_are_never_used_to_process(cfg, monkeypatch, tmp_path):
+    """Valid MATLAB files in [paths] decay_calibration / wall_offsets: still no
+    calibration for the processing (they are only for comparison)."""
+    a = _result(cfg, monkeypatch).calibration()
+    cfg.decay_calibration, cfg.wall_offsets = export_matlab(a, tmp_path / "mat")
+    assert load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets).y_ref == a.y_ref   # readable
+    with pytest.raises(FileNotFoundError, match="only used for comparison"):
         load_for_config(cfg, log=lambda *_: None)
 
 

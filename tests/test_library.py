@@ -84,7 +84,13 @@ def test_import_takes_the_settings_of_the_calibration(tmp_path):
     # the calibration was made with another dot band and with enhancement: those are used
     assert (cfg.roi_dots.y0 + 1, cfg.dot_enhance) == (1960, True)
     assert any("calibration's is used" in n for n in notes) and any("dot_enhance = True" in n for n in notes)
-    assert load_for_config(cfg, log=lambda *_: None).y_ref == 500.0        # compatible: accepted
+    from slosh.calibration import check_compatible, load_matlab_calibration
+    m = load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)    # the MATLAB one matches the config
+    r = cfg.roi_dots
+    check_compatible(m, (r.y0 + 1, r.y1, r.x0 + 1, r.x1), cfg.dot_enhance)
+    cfg.calibration = tmp_path / "no_calibration.json"                     # (never a real results folder)
+    with pytest.raises(FileNotFoundError, match="only used for comparison"):   # but it is never used to process
+        load_for_config(cfg, log=lambda *_: None)
     assert "# what this series is" in out.read_text(encoding="utf-8")        # template comments kept
 
 

@@ -264,8 +264,9 @@ def check_config(report: Report, path: Path, read_video: bool = True) -> None:
                 report.add(sec, "calibration", OK, f"slosh, {Path(cfg.calibration).name} "
                            f"(scale {cal.px_to_mm:.6f} mm/px)")
         elif cfg.decay_calibration and cfg.wall_offsets and cfg.decay_calibration.is_file() and cfg.wall_offsets.is_file():
-            report.add(sec, "calibration", WARN, "MATLAB files only (calibracao_decaimento.mat + offsets_paredes.mat)",
-                       "calibrate with slosh (Calibration page) so the series does not depend on MATLAB")
+            report.add(sec, "calibration", FAIL, f"none ({Path(cfg.calibration).name} does not exist); the MATLAB "
+                       "files of the config are only used for comparison, never to process",
+                       "Calibration page (or slosh calibrate <config>)")
         else:
             report.add(sec, "calibration", FAIL, f"none ({cfg.calibration} does not exist)",
                        "Calibration page (or slosh calibrate <config>)")

@@ -401,11 +401,14 @@ Command & Use \\
 \caption{Calibration options.}
 \end{table}
 
-\begin{note}[MATLAB calibrations]
-While no \code{calibration.json} exists, \code{[paths] decay\_calibration} and
-\code{wall\_offsets} can point to the two MATLAB files
-(\code{calibracao\_decaimento.mat}, \code{offsets\_paredes.mat}); they are read
-directly.
+\begin{note}[MATLAB calibrations: comparison only]
+slosh processes only with its own \code{calibration.json}; without it the
+processing stops and asks for a calibration. \code{[paths] decay\_calibration}
+and \code{wall\_offsets} may point to the two MATLAB files
+(\code{calibracao\_decaimento.mat}, \code{offsets\_paredes.mat}):
+\code{slosh calibrate} then prints the slosh values next to the MATLAB ones, and
+\code{--walls-from-mat} takes the walls from them when asked for. They are never
+used to process.
 \end{note}
 
 \subsection{Scale}
@@ -413,11 +416,14 @@ directly.
 \code{[calibration] scale\_from} chooses where mm/px comes from:
 \code{walls} (the tank width \code{[tank] width\_mm} divided by the distance
 between the inner walls marked on the frame, with the sub-pixel clicks ---
-recommended), \code{dots} (\code{dots\_distance\_mm} divided by the distance
-between the dots at rest), \code{fixed} (\code{px\_to\_mm}) or \code{auto}
-(dots when their distance is given, otherwise fixed: the V12 behaviour). The
-log prints the other values too. V12's fixed value, $500/1160 = 0.431034$
-mm/px, is itself a wall-based scale.
+recommended and the default), \code{dots} (\code{dots\_distance\_mm} divided
+by the distance between the dots at rest), \code{fixed} (\code{px\_to\_mm},
+only when chosen) or \code{auto} (dots when their distance is given, otherwise
+walls). The log prints the other values too. V12's fixed value, $500/1160 =
+0.431034$ mm/px, is a wall-based scale measured once (on the 90 and
+146.5~mm set-ups) and applied by V12 to every series; on the 0.64\,\% series the
+walls are 1143--1160~px apart, so it is up to 1.5\,\% off. slosh measures the
+scale on each series.
 
 The same calibration can be made in the interface (\S\ref{sec:gui-calibration}).
 
@@ -505,7 +511,7 @@ slosh import-matlab ../0_64_por_cento/*.txt --out configs/
         \code{V\_drop}, and settings taken from the template are listed.
   \item Videos are expected in \code{<experiment>/<depth>/<series>\_<depth>\_\{freq\}.mp4}.
         When \code{<depth>/dados\_brutos} has the MATLAB calibration, the configuration
-        uses it, and the dot ROI and dot enhancement \emph{it was made with} replace
+        points to it (for comparison only), and the dot ROI and dot enhancement \emph{it was made with} replace
         those of the parameter file (on the 0.64\,% series the 1150 file had been
         edited after its calibration, and the 1250/1350 calibrations used dot
         enhancement, which the files do not say).
@@ -529,7 +535,7 @@ Key & Default & Meaning \\
 \code{output\_data} & --- & results folder (\code{.dat}, \code{.npz}, calibration) \\
 \code{output\_figures} & \code{output\_data} & figures folder \\
 \code{calibration} & \code{<data>/calibration.json} & calibration file \\
-\code{decay\_calibration}, \code{wall\_offsets} & --- & MATLAB calibration (only while there is no JSON) \\
+\code{decay\_calibration}, \code{wall\_offsets} & --- & MATLAB calibration, comparison only (never used to process) \\
 \midrule
 \multicolumn{3}{@{}l}{\textbf{[tank]}}\\
 \code{width\_mm} & 500 & inner width $w$ \\
@@ -575,7 +581,8 @@ Key & Default & Meaning \\
 \code{wall\_video}, \code{wall\_frame} & first run, 5 & video and frame of the four clicks \\
 \code{decay\_video} & the only \code{*d} video & free-decay video \\
 \code{rest\_start\_s}, \code{rest\_frames} & 9999, 180 & rest window (beyond the end = last frames) \\
-\code{px\_to\_mm} & 0.431034\ldots & scale when \code{dots\_distance\_mm} is not given \\
+\code{scale\_from} & walls & where mm/px comes from: walls, dots, fixed, auto \\
+\code{px\_to\_mm} & 0.431034\ldots & scale used only with \code{scale\_from = "fixed"} \\
 \code{dots\_distance\_mm} & --- & real distance between the dots: scale measured \\
 \midrule
 \multicolumn{3}{@{}l}{\textbf{[runs]}}\\
