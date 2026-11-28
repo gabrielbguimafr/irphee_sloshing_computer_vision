@@ -100,7 +100,8 @@ example). The configurations of the open experiment folder and the recently
 used ones are listed too. `configs/` comes with the 0.64 % series:
 `example_064_4000.toml` (400 mm) and `064_0900`, `064_1150`, `064_1250`,
 `064_1350`, `064_1465` (90–146.5 mm), imported from the MATLAB parameter
-files and pointing to their MATLAB calibrations.
+files; they point to their MATLAB calibrations for comparison only, so each
+one needs a slosh calibration before it is processed.
 
 ### Set-up guide: from a folder of videos to a configuration that can be processed
 
@@ -636,9 +637,10 @@ numbers. There are two steps:
    - the free surface is detected with **exactly** the algorithm of the
      processing, between the walls, which gives the still-water row `y_ref`;
    - the scale follows `[calibration] scale_from`: the tank width over the
-     distance between the clicked walls (`"walls"`), `dots_distance_mm` over
-     the dot distance (`"dots"`), or `px_to_mm` (`"fixed"`); the log also
-     prints the other values for comparison.
+     distance between the clicked walls (`"walls"`, the default),
+     `dots_distance_mm` over the dot distance (`"dots"`), or `px_to_mm`
+     (`"fixed"`, only when chosen); the log also prints the other values for
+     comparison.
 
 The Calibration page of the interface does the same with the clicks on the
 frame (see *Calibration page* above).
@@ -668,10 +670,14 @@ enhancement it was made with. If the config no longer matches (dot ROI, top
 of the surface ROI, `dot_enhance`), the program stops and asks for a
 recalibration instead of producing wrong results.
 
-**Older MATLAB calibrations** still work: while there is no
-`calibration.json`, the program uses `[paths] decay_calibration` and
-`wall_offsets` if they point to the two MATLAB files. Their fields are listed
-below (1-based pixels, as in MATLAB).
+**MATLAB calibrations are only for comparison.** slosh processes only with
+its own `calibration.json` (made by `slosh calibrate` or the Calibration
+page); without it, `slosh run` and the interface stop and ask for a
+calibration. `[paths] decay_calibration` and `wall_offsets` may still point
+to the two MATLAB files: `slosh calibrate` then prints the slosh values next
+to the MATLAB ones, and `--walls-from-mat` takes the walls from
+`offsets_paredes.mat` when asked for. Their fields are listed below (1-based
+pixels, as in MATLAB).
 
 **`offsets_paredes.mat`** (wall offsets)
 
@@ -720,9 +726,10 @@ It maps `MODO_FILTRO`, `margem_parede_px`, `y_max_busca_roi`,
 `t_inicio` and `t_final`, and lists what it could not fill (e.g. a missing
 depth is taken from the folder name, `1150` → 115 mm). The videos are
 expected in `<experiment>/<depth>/<series>_<depth>_{freq}.mp4`; when
-`<depth>/dados_brutos` has the MATLAB calibration, the configuration uses it,
-and the dot ROI and dot enhancement **it was made with** win over the
-parameter file (otherwise slosh would refuse the calibration). Check each
+`<depth>/dados_brutos` has the MATLAB calibration, the configuration points
+to it for comparison, and the dot ROI and dot enhancement **it was made with**
+win over the parameter file (they are the settings the series was actually
+analysed with). Check each
 imported configuration on the Configuration page (ROI view) before
 processing.
 
@@ -790,16 +797,16 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[display] show_frames` | `false` | opens the frame-by-frame window (same as `--show-frames`) |
 | `[display] step` | `1` | draws 1 out of N frames (same as `--display-step`) |
 | `[paths] calibration` | `<output_data>/calibration.json` | calibration written by `slosh calibrate` and read by `slosh run` |
-| `[paths] decay_calibration`, `wall_offsets` | — | older MATLAB calibration, used only while `calibration.json` does not exist |
+| `[paths] decay_calibration`, `wall_offsets` | — | MATLAB calibration, **comparison only** (printed by `slosh calibrate`, `--walls-from-mat`); never used to process |
 | `[calibration] wall_video` | first run | frequency code (`"0900"`) or path of the video where walls and dots are clicked |
 | `[calibration] wall_frame` | `5` | frame (1-based) used for the clicks; the tank must be at rest |
 | `[calibration] decay_video` | the only `*_<f>d` video | free-decay video (frequency code such as `"1000d"`, or a path) |
 | `[calibration] rest_start_s` | `9999` | first rest frame (s); a value beyond the end uses the last `rest_frames` frames |
 | `[calibration] rest_frames` | `180` | number of rest frames |
-| `[calibration] px_to_mm` | `0.431034482758620` | scale (mm/px) used when `dots_distance_mm` is not given |
+| `[calibration] px_to_mm` | `0.431034482758620` | scale (mm/px) used only with `scale_from = "fixed"` (V12's 500 mm / 1160 px) |
 | `[calibration] dots_distance_mm` | — | real distance between the dots (mm): the scale is then measured |
 | `[calibration] tank_center` | `"dots"` | origin of the horizontal CM and limit between the left/right wall amplitudes: mid-point of the two `"dots"` (V12) or of the two inner `"walls"` (dot mid-point + (offset left + offset right) / 2, constant). The tank is tracked with the dots in both cases. On 064_4000 the two are 4 px (1.7 mm) apart: only the raw CM curves, the CM marker and the left/right split change, not X̂, Ŷ or the phase. Set on the Calibration page (no new calibration needed) or with `--tank-center` |
-| `[calibration] scale_from` | `"auto"` | where mm/px comes from: `"walls"` (tank width ÷ distance between the inner walls), `"dots"` (`dots_distance_mm` ÷ dot distance), `"fixed"` (`px_to_mm`); `"auto"` = dots when `dots_distance_mm` is given, otherwise fixed (V12) |
+| `[calibration] scale_from` | `"walls"` | where mm/px comes from: `"walls"` (tank width ÷ distance between the inner walls, measured on this series), `"dots"` (`dots_distance_mm` ÷ dot distance), `"fixed"` (`px_to_mm`, only when chosen); `"auto"` = dots when `dots_distance_mm` is given, otherwise walls |
 
 **Surface filters**
 
@@ -1004,7 +1011,7 @@ Portuguese names. They are still understood:
 | `Calibration INCOMPATIBLE with the dot ROI` | `[roi_dots]` differs from the one used during calibration: fix the ROI or recalibrate |
 | `Dot enhancement INCOMPATIBLE` | `dot_enhance` differs from the calibration |
 | `Calibration INCOMPATIBLE with the surface ROI` | `[roi] y_min` changed after the calibration (`y_ref` is a row of the ROI): recalibrate |
-| `No calibration found` | run `slosh calibrate <config>` (or point `[paths] decay_calibration`/`wall_offsets` to MATLAB files) |
+| `No calibration found` | run `slosh calibrate <config>` or use the Calibration page (MATLAB `.mat` files are only for comparison) |
 | `Set [calibration] decay_video` | none or several `*_<f>d` videos next to the runs: say which one is the free decay |
 | `The free surface was not found on the rest frames` | check `[roi]`, `filter_mode` and `y_max_search` on the free-decay video |
 | `runs.freq, runs.t_start and runs.t_end must have the same length` | the three lists of `[runs]` have different lengths |

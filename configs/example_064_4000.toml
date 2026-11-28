@@ -9,7 +9,7 @@ video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"   # {freq} is replaced b
 output_data = "../results/064_4000/data"        # results/ of this repository (see results/README.md)
 output_figures = "../results/064_4000/figures"
 # `slosh calibrate` writes <output_data>/calibration.json (or set: calibration = "...").
-# An older MATLAB calibration can be used while there is none:
+# A MATLAB calibration can be given for comparison only (never used to process):
 # decay_calibration = ".../dados_brutos/calibracao_decaimento.mat"
 # wall_offsets = ".../dados_brutos/offsets_paredes.mat"
 
@@ -19,7 +19,8 @@ wall_frame = 5         # frame with the tank at rest
 decay_video = "1000d"  # free-decay video ("" = the only *_<f>d video next to the runs)
 rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
 rest_frames = 180
-px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
+px_to_mm = 0.431034482758620   # used only with scale_from = "fixed" (V12: 500 mm / 1160 px)
+scale_from = "walls"           # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
 # dots_distance_mm = 300.0     # real distance between the dots (mm): the scale is then measured
 
 [tank]

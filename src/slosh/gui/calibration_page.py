@@ -682,7 +682,7 @@ class CalibrationPage(QWidget):
         self.dots_mm.setValue(cp.dots_distance_mm or 300.0)
         self.fixed_mm.setValue(cp.px_to_mm)
         mode = {"walls": self.scale_walls, "dots": self.scale_dots, "fixed": self.scale_fixed}.get(
-            cp.scale_from, self.scale_walls)                  # auto: walls is offered (the user sees the values)
+            cp.scale_from, self.scale_walls)                  # auto: walls (or dots), shown as such
         mode.setChecked(True)
         self.width_label.setText(f"Tank width {cfg.tank_width_mm:g} mm ([tank] width_mm) ÷ distance between the inner walls")
         (self.centre_walls if cp.tank_center == "walls" else self.centre_dots).setChecked(True)
@@ -725,13 +725,7 @@ class CalibrationPage(QWidget):
                 return load_calibration(cfg.calibration)
             except Exception:  # noqa: BLE001
                 return None
-        if cfg.decay_calibration and cfg.wall_offsets and cfg.decay_calibration.is_file() and cfg.wall_offsets.is_file():
-            from ..calibration import load_matlab_calibration
-            try:
-                return load_matlab_calibration(cfg.decay_calibration, cfg.wall_offsets)
-            except Exception:  # noqa: BLE001
-                return None
-        return None
+        return None                       # MATLAB files: comparison only, never the calibration in use
 
     def _update_state(self):
         cfg = self.cfg

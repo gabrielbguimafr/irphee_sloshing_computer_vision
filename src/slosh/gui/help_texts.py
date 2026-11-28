@@ -217,11 +217,13 @@ HELP: dict[str, dict] = {
             ("walls", "walls", "The inner width of the tank (<code>[tank] width_mm</code>) divided by the distance "
                                "between the two inner walls marked on the frame. Uses a length you know well and "
                                "the widest distance in the image, so a 1-px click error is ~0.1 %. "
-                               "<b>Recommended.</b>"),
+                               "<b>Recommended, and the default.</b>"),
             ("dots", "dots", "<code>dots_distance_mm</code> (measured on the tank) divided by the distance between "
                              "the two dots at rest. Needs the real dot distance."),
-            ("fixed", "fixed", "The value typed in <code>px_to_mm</code> (V12 used 500 mm / 1160 px = 0.431034)."),
-            ("auto", "auto", "V12 behaviour: dots when <code>dots_distance_mm</code> is given, otherwise fixed."),
+            ("fixed", "fixed", "The value typed in <code>px_to_mm</code> (V12 used 500 mm / 1160 px = 0.431034, "
+                               "measured once and applied to every series). Only when chosen."),
+            ("auto", "auto", "Dots when <code>dots_distance_mm</code> is given, otherwise walls (V12 fell back "
+                             "to the fixed value instead)."),
         ]) + "<p>The scale turns every length into mm (CM, crests, η). Changing it needs a new calibration.</p>",
     },
     "still_water": {

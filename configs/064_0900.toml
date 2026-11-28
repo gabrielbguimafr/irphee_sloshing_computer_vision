@@ -9,6 +9,8 @@ description = "series 064, water depth 90 mm (imported from 064 090 DADOS.txt)" 
 video = "../../0_64_por_cento/0900/064_0900_{freq}.mp4"            # {freq} is replaced by 0900, 0905...
 output_data = "../results/064_0900/data"      # results (.dat) and calibration.json
 output_figures = "../results/064_0900/figures"   # .png figures
+# MATLAB calibration: comparison only (`slosh calibrate` prints the differences;
+# --walls-from-mat takes its walls when asked). Never used to process.
 decay_calibration = "../../0_64_por_cento/0900/dados_brutos/calibracao_decaimento.mat"
 wall_offsets = "../../0_64_por_cento/0900/dados_brutos/offsets_paredes.mat"
 
@@ -18,7 +20,7 @@ wall_frame = 5         # frame with the tank at rest
 decay_video = ""       # free-decay video ("" = the only *_<f>d video next to the runs)
 rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
 rest_frames = 180
-px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
+px_to_mm = 0.431034482758620   # used only with scale_from = "fixed" (V12: 500 mm / 1160 px)
 scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
 
 [tank]
