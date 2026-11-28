@@ -155,6 +155,7 @@ def analyze_video(
         n_anchor, log=log,
     )
     sp = SurfaceParams.from_config(cfg)
+    sp_first = SurfaceParams.from_config(cfg, search_window=max(cfg.search_window, ymb))   # whole ROI height
     x_dots0 = cfg.roi_dots.x0
     # tank centre for the CM: mid-point of the dots (V12) or of the walls
     shift = cal.center_shift(cfg.calib.tank_center)
@@ -200,7 +201,12 @@ def analyze_video(
 
             # --- PART 2: surface ---
             roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
-            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, y_ref, ymb, sp)
+            # First frame: no previous profile, so the ±search_window band would be centred on
+            # the still-water row and miss a crest higher than that (0960: crest at row 170,
+            # band 280–680 → the profile dipped at the wall). Search the whole ROI height
+            # instead; from the second frame on, the band follows the previous profile (V12).
+            first = np.isnan(prev_profile).all()
+            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, y_ref, ymb, sp_first if first else sp)
             now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
 
             # --- PART 3: spatial filtering ---

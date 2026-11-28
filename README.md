@@ -754,7 +754,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[detection] filter_mode` | `"V_drop"` | surface detection filter (see *Surface filters* below) |
 | `[detection] threshold` | the filter's | minimum gradient accepted as the surface (negative for `_drop`) |
 | `[detection] liquid_rgb`, `air_rgb` | — | `[R, G, B]` of the liquid and of the air, for `color_rise` |
-| `[detection] search_window` | `200` | half-height (px) of the search around the previous frame's surface |
+| `[detection] search_window` | `200` | half-height (px) of the search around the previous frame's surface (the first frame of a video searches the whole ROI height) |
 | `[detection] y_max_search` | `808` | row (px, inside the ROI) below which the surface is not searched; avoids the tank bottom |
 | `[detection] wall_margin_px` | `2` | columns ignored next to each wall (meniscus) |
 | `[detection] crest_trough_exclude_pct` | `1.0` | crest/trough of each frame: % of the columns left out at each end (percentiles 100−p and p of ζ instead of max/min, against run-up and single wrong columns; V12: 1; `0` = plain max/min) |

@@ -241,6 +241,11 @@ Findings:
 - **Detection defect visible in the display:** on steep crests next to the
   wall (e.g. 0960, frame 3000) the profile dips below the real crest. It
   happens the same way in MATLAB (it comes from the algorithm, not the port).
+  **Fixed in slosh (2026-11-27):** it was the first frame only — with no
+  previous profile the ±200 px band is centred on still water (rows 280–680)
+  and the crest was at row ~170. The first frame now searches the whole ROI
+  height. 0960: X̂, Ŷ, crest and trough unchanged; mean |ΔX| CM 15.62 → 15.66 mm;
+  the jumps at frames 3028–3030 and 3179–3181 are real (a jet up the right wall).
 
 ---
 
