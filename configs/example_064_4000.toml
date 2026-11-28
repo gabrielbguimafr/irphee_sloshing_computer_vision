@@ -25,6 +25,7 @@ px_to_mm = 0.431034482758620   # scale used when dots_distance_mm is not given
 [tank]
 width_mm = 500
 water_depth_mm = 400
+forcing_pct = 0.64          # forcing (tank) amplitude, % of width_mm: 0.64 % of 500 mm = 3.2 mm (Duffing fit)
 
 [roi]          # window containing the free surface
 y_min = 990

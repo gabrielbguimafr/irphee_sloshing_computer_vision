@@ -24,6 +24,7 @@ scale_from = "walls"   # mm/px from: "walls" (tank width / wall distance) | "dot
 [tank]
 width_mm = 500
 water_depth_mm = 146.5
+forcing_pct = 0.64          # forcing (tank) amplitude, % of width_mm: 0.64 % of 500 mm = 3.2 mm (Duffing fit)
 
 [roi]          # window containing the free surface
 y_min = 1530
