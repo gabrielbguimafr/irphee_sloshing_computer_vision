@@ -506,6 +506,7 @@ slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto   # try anothe
 slosh run configs/my_test.toml --output D:/sloshing/test1   # results in D:/sloshing/test1/data and /figures
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (default: auto)
 slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
+slosh filters configs/my_test.toml                # rank the filters and decoders on the videos
 slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 slosh damping configs/my_test.toml --process-decay 1000d --save   # damping: decay + per frequency
@@ -815,6 +816,26 @@ to copy into `liquid_rgb` / `air_rgb`. `--filter` tries another filter
 without editing the file (`slosh run cfg.toml --filter Lab_b_rise --freq 0960
 --max-frames 300 --show-frames`).
 
+**Which filter?** `slosh filters <config>` ranks every filter with every
+decoder on a few pairs of consecutive frames of three videos of the series
+(`--freq` / `--all-videos` for others, `--pairs`, `--filters`, `--decoders`,
+`--top`, `--csv scores.csv`). No labelled frames are needed; each pair gets a
+score from 0 to 1, the product of: *coverage* (columns where a surface was
+found), *smoothness* (no isolated spikes), *contrast* (edge above the gradient
+noise of its column), *stability* (between two consecutive frames the profile
+moves like the consensus surface, so the real wave motion is not noise) and
+*agreement* (difference of shape from the consensus surface — the per-column
+median over the filters, one vote per filter whatever the number of decoders;
+a constant offset up to 5 px is ignored, an offset beyond that counts — this
+catches a filter locked on the wrong edge). It prints a table per video, an
+overall ranking, where the configured pair stands, and the command to try the
+best one. On clean videos many filters tie; then keep the one the calibration
+was made with. A few pixels between filters are often only the side of the
+same edge they mark (on 064_4000/0945 `V_drop` marks the top of the dark
+meniscus line, `S_rise`/`B_drop` its middle): a constant offset that the
+calibration cancels, so look at the frames before changing filter. The CSV (one row per video × decoder × filter) is
+the start of an automatic choice by machine learning.
+
 The V12 filters keep their V12 thresholds; the others use ±0.002. Change
 `threshold` if the surface is lost (lower |value|) or noise is taken for the
 surface (higher |value|). Calibrate again after changing the filter: `y_ref`
@@ -1001,6 +1022,7 @@ src/slosh/
   video.py          video reading and decoders (OpenCV, or PyAV + own YUV -> RGB)
   dots.py           tank tracking with the dots (template matching, blob detection)
   surface.py        surface filters, detection and filtering of the profile
+  filter_rank.py    slosh filters: ranking of the filters and decoders on a video
   physics.py        natural frequency, CM, amplitudes and phase lag
   stats.py          error bars and per-cycle peaks
   pipeline.py       processing of each video and writing of the outputs

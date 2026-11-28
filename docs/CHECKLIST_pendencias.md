@@ -4,7 +4,7 @@ Marque com `[x]` ao concluir.
 
 ## Detecção / física
 - [x] **4. Investigar a queda do V_drop na parede (0960, frames ~3000–3200)** — era só o primeiro frame (a busca centrada no repouso não alcançava a crista); agora o primeiro frame busca na ROI inteira.
-- [ ] **5. Comando `slosh filters`** — ranking automático de filtros/decoders por vídeo (base para a escolha por ML).
+- [x] **5. Comando `slosh filters`** — ranking automático de filtros/decoders por vídeo (base para a escolha por ML): nota 0–1 = cobertura × suavidade × contraste × estabilidade × concordância; tabela por vídeo, ranking geral, `--csv`.
 
 ## Projeto
 - [ ] **13. Vídeo de exemplo + CI** — vídeo curto no repositório e testes automáticos no GitHub.
