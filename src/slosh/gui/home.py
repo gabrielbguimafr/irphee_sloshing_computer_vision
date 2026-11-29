@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QDesktopServices,
+    QGuiApplication,
     QKeySequence,
     QPalette,
     QShortcut,
@@ -37,6 +38,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -48,7 +50,7 @@ from PySide6.QtWidgets import (
 
 from .manual import TOOLTIP as MANUAL_TOOLTIP
 from .manual import open_manual
-from .preview import PreviewPanel
+from .preview import PLOTTABLE_KINDS, PreviewPanel
 from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
@@ -154,6 +156,7 @@ class HomePage(QWidget):
         lay.addWidget(self.stack)
 
         QShortcut(QKeySequence(Qt.Key_Backspace), self.table, activated=self.go_up)
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self.table, activated=self.copy_paths)
 
     # ------------------------------------------------------------------ layout
     def _build_welcome(self) -> QWidget:
@@ -306,6 +309,9 @@ class HomePage(QWidget):
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_process_button())
         # activated = double click or Enter: open the folder / the file
         self.table.activated.connect(lambda _i: self._activate_current())
+        # right click (or the Menu key): Process, Show in Results, file explorer, Copy path
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._row_menu)
 
         self.preview = PreviewPanel()
         self.preview.results_requested.connect(self.show_in_results.emit)
@@ -506,6 +512,80 @@ class HomePage(QWidget):
             self.process_button.setToolTip("Every frequency video of this folder, ticked in the queue (also those "
                                            "already processed). Select videos in the table (Ctrl+click, "
                                            "Shift+click, Ctrl+A) to process only those.")
+
+    # ------------------------------------------------------------------ right-click menu
+    def selected_entries(self) -> list[Entry]:
+        """Entries of the selected rows, in the order of the table."""
+        if not hasattr(self, "table"):
+            return []
+        rows = sorted(self.table.selectionModel().selectedRows(0), key=lambda i: i.row())
+        return [i.data(ROLE_ENTRY) for i in rows if i.data(ROLE_ENTRY) is not None]
+
+    def _row_menu(self, pos):
+        i = self.table.indexAt(pos)
+        if not i.isValid():
+            return
+        sm = self.table.selectionModel()
+        if not sm.isRowSelected(i.row(), i.parent()):          # right click outside the selection: that row only
+            sm.setCurrentIndex(i, sm.SelectionFlag.ClearAndSelect | sm.SelectionFlag.Rows)
+        self._exec_menu(self.row_menu(i.siblingAtColumn(0).data(ROLE_ENTRY)), self.table.viewport().mapToGlobal(pos))
+
+    @staticmethod
+    def _exec_menu(menu: QMenu, where):
+        menu.exec(where)                      # replaced in the tests
+
+    def _result_targets(self, entries: list[Entry]) -> list[Path]:
+        """What *Show in Results* sends: .dat files and folders, and the data folder of the
+        videos that already have a result."""
+        out: list[Path] = []
+        _path, cfg = getattr(self, "_status", (None, None))
+        for e in entries:
+            if e.kind in PLOTTABLE_KINDS:
+                out.append(e.path)
+            elif e.kind in ("video_freq", "video_decay") and cfg is not None and e.freq:
+                from ..filenames import find_series
+                found = find_series(cfg.output_data, "cm_x", e.freq)
+                if found is not None:
+                    out.append(found.parent)
+        return list(dict.fromkeys(out))
+
+    def row_menu(self, entry: Entry) -> QMenu:
+        """The menu of the selected rows (``entry``: the row clicked)."""
+        sel = self.selected_entries() or [entry]
+        n = len(sel)
+        m = QMenu(self)
+        videos = [e for e in sel if e.kind in ("video_freq", "video_decay")]
+        # the button already follows the selection: "Process 064_4000_0900.mp4", "Process 3 selected videos"…
+        proc = m.addAction(self.process_button.text().replace("  →", "") if videos else "Process")
+        proc.setEnabled(bool(videos) and self.process_button.isEnabled())
+        proc.setToolTip(self.process_button.toolTip() if videos else "Select videos to process them")
+        proc.triggered.connect(self._process_clicked)
+
+        targets = self._result_targets(sel)
+        res = m.addAction("Show in Results")
+        res.setEnabled(bool(targets))
+        res.setToolTip("\n".join(map(str, targets)) if targets else
+                       "Only result files (.dat), folders and videos that already have a result")
+        res.triggered.connect(lambda: [self.show_in_results.emit(t) for t in targets])
+        m.addSeparator()
+
+        from .reveal import reveal
+        a = m.addAction("Open in file explorer")
+        a.setToolTip(f"Shows {entry.name} in the file manager")
+        a.triggered.connect(lambda: reveal(entry.path))
+        a = m.addAction("Copy path" if n == 1 else f"Copy {n} paths")
+        a.setShortcut(QKeySequence("Ctrl+Shift+C"))
+        a.triggered.connect(lambda: self.copy_paths(sel))
+        m.setToolTipsVisible(True)
+        return m
+
+    def copy_paths(self, entries: list[Entry] | None = None):
+        """Full paths of the selected rows to the clipboard, one per line."""
+        entries = entries if entries is not None else self.selected_entries()
+        if not entries:
+            return
+        QGuiApplication.clipboard().setText("\n".join(str(e.path) for e in entries))
+        self.message.emit(f"Copied: {entries[0].path}" if len(entries) == 1 else f"Copied {len(entries)} paths")
 
     def _activate_current(self):
         e = self._current_entry()
