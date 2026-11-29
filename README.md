@@ -68,7 +68,11 @@ the PDF at its start and the status bar names the section to look for.
   folder (*Configuration* with none yet starts the set-up guide). Two columns
   of the table follow each video: *Config* (✓ a run of that configuration,
   *not in config*, — no configuration yet) and *Result* (date of its result,
-  or —). **Process all videos of the folder →** goes straight to Processing
+  or —). A right click on rows (or the Menu key) offers *Process* (the
+  selected videos), *Show in Results* (`.dat` files, folders, and the data
+  folder of a video that has a result), *Open in file explorer* (the file
+  selected in Explorer / Finder) and *Copy path* (Ctrl+Shift+C, one path per
+  line for several rows). **Process all videos of the folder →** goes straight to Processing
   with the configuration whose videos are in that folder, every video ticked
   in the queue (also those already processed; nothing starts before *Start*).
   Select videos in the table first — Ctrl+click, Shift+click, Ctrl+A; the
@@ -1081,7 +1085,7 @@ src/slosh/
   plots.py          per-video figures and response curves
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (scan.py: Qt-free folder logic; progress.py: the steps of the
-                      experiment read from disk)
+                      experiment read from disk; reveal.py: show a file in the file manager)
     configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
