@@ -5,8 +5,27 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QFileInfo, QFileSystemWatcher, QSettings, QSortFilterProxyModel, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
+from PySide6.QtCore import (
+    QEvent,
+    QFileInfo,
+    QFileSystemWatcher,
+    QSettings,
+    QSortFilterProxyModel,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDesktopServices,
+    QKeySequence,
+    QPalette,
+    QShortcut,
+    QStandardItem,
+    QStandardItemModel,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -30,13 +49,14 @@ from PySide6.QtWidgets import (
 from .manual import TOOLTIP as MANUAL_TOOLTIP
 from .manual import open_manual
 from .preview import PreviewPanel
-from .progress import Step, experiment_progress
+from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
 ROLE_SORT = Qt.UserRole + 1     # raw value used for sorting
 MAX_RECENT = 8
-COLUMNS = ["Name", "Type", "Ω", "Size", "Modified"]
+COLUMNS = ["Name", "Type", "Ω", "Config", "Result", "Size", "Modified"]
+COL_CONFIG, COL_RESULT = 3, 4   # videos: in the configuration of the folder? already a result (its date)?
 
 
 def _settings() -> QSettings:
@@ -384,7 +404,10 @@ class HomePage(QWidget):
             size.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             mod = QStandardItem(datetime.fromtimestamp(e.modified).strftime("%Y-%m-%d %H:%M") if e.modified else "")
             mod.setData(e.modified, ROLE_SORT)
-            self.model.appendRow([name, kind, om, size, mod])
+            in_cfg, result = QStandardItem(""), QStandardItem("")      # filled by _fill_status
+            in_cfg.setData(None, ROLE_SORT)
+            result.setData(None, ROLE_SORT)
+            self.model.appendRow([name, kind, om, in_cfg, result, size, mod])
         self.table.setSortingEnabled(True)
         self._update_count()
 
@@ -589,6 +612,7 @@ class HomePage(QWidget):
         s = self._summary
         if s is None or not (s.videos_freq or s.videos_decay):
             self.progress_steps, self.progress_config = [], None
+            self._status = (None, None)
             self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
             return
         path = self._folder_config(s.folder)
@@ -605,6 +629,8 @@ class HomePage(QWidget):
                 cfg, error = None, f"{type(e).__name__}: {e}"
         self.progress_config = path
         self.progress_steps = experiment_progress(s, path, cfg, error)
+        self._status = (path, cfg)
+        self._fill_status()
         for k, step in enumerate(self.progress_steps):
             if k:
                 arrow = QLabel("→")
@@ -619,6 +645,51 @@ class HomePage(QWidget):
             self.progress_box.addWidget(b)
         self.progress_box.addStretch(1)
         self.progress_bar.show()
+
+    def _status_colors(self) -> dict[str, QColor]:
+        dark = self.palette().color(QPalette.Window).lightness() < 128
+        ok, warn = ("#6cc070", "#e0a030") if dark else ("#1e7d32", "#9a6400")
+        muted = QColor(self.palette().color(QPalette.WindowText))
+        muted.setAlphaF(0.55)
+        return {DONE: QColor(ok), PARTIAL: QColor(warn), "": muted}
+
+    def _fill_status(self):
+        """The *Config* and *Result* columns of the videos (configuration of the folder)."""
+        path, cfg = getattr(self, "_status", (None, None))
+        colors = self._status_colors()
+        sorting = self.table.isSortingEnabled()
+        self.table.setSortingEnabled(False)
+        for r in range(self.model.rowCount()):
+            e = self.model.item(r, 0).data(ROLE_ENTRY)
+            st = video_status(e, path, cfg) if e is not None else None
+            c, res = self.model.item(r, COL_CONFIG), self.model.item(r, COL_RESULT)
+            if st is None:
+                for it in (c, res):
+                    it.setText("")
+                    it.setToolTip("")
+                    it.setData(None, ROLE_SORT)
+                continue
+            c.setText(st.config)
+            c.setToolTip(st.config_tip)
+            c.setData({DONE: 0, PARTIAL: 1}.get(st.config_state, 2), ROLE_SORT)
+            c.setForeground(QBrush(colors.get(st.config_state, colors[""])))
+            res.setText(st.result)
+            res.setToolTip(st.result_tip)
+            res.setData(st.result_time, ROLE_SORT)
+            res.setForeground(QBrush(colors[DONE] if st.result_time is not None else colors[""]))
+        self.table.setSortingEnabled(sorting)
+
+    def changeEvent(self, ev):  # noqa: N802 (Qt API)
+        super().changeEvent(ev)
+        if ev.type() == QEvent.PaletteChange and hasattr(self, "table"):
+            self._fill_status()                # colours of the new theme
+
+    def video_status_text(self, name: str) -> tuple[str, str]:
+        """(Config, Result) shown for the row ``name`` (tests, status messages)."""
+        for r in range(self.model.rowCount()):
+            if self.model.item(r, 0).data(ROLE_ENTRY).name == name:
+                return self.model.item(r, COL_CONFIG).text(), self.model.item(r, COL_RESULT).text()
+        raise KeyError(name)
 
     def progress_buttons(self) -> list[QPushButton]:
         return [self.progress_box.itemAt(i).widget() for i in range(self.progress_box.count())

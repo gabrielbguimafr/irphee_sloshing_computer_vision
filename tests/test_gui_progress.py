@@ -197,3 +197,52 @@ def test_a_folder_without_videos_has_no_strip(window, tmp_path):
     (tmp_path / "empty").mkdir()
     window.home.open_folder(tmp_path / "empty")
     assert window.home.progress_bar.isHidden() and window.home.progress_steps == []
+
+
+# ---------------------------------------------------------------- Config / Result columns (item 37)
+def test_status_of_each_video(tmp_path):
+    from slosh.gui.scan import list_folder
+    v, p = _folder(tmp_path)
+    entries = {e.name: e for e in list_folder(v)}
+    cfg = load_config(p)
+    _dat(tmp_path / "out" / "data" / "cm_x_0900.dat")
+    st = {n: P.video_status(e, p, cfg) for n, e in entries.items()}
+    assert (st["exp_0900.mp4"].config, st["exp_0900.mp4"].config_state) == ("✓", "done")
+    assert st["exp_0900.mp4"].result_time is not None and st["exp_0900.mp4"].result.startswith("20")
+    assert (st["exp_0950.mp4"].config, st["exp_0950.mp4"].result) == ("✓", "—")
+    assert (st["exp_1000.mp4"].config, st["exp_1000.mp4"].config_state) == ("not in config", "partial")
+    assert st["exp_1000d.mp4"].config == "✓" and "Damping" in st["exp_1000d.mp4"].config_tip
+    no_cfg = P.video_status(entries["exp_0900.mp4"], None, None)
+    assert (no_cfg.config, no_cfg.result) == ("—", "—") and "No configuration" in no_cfg.config_tip
+
+
+def test_a_row_that_is_not_a_video_has_no_status(tmp_path):
+    from slosh.gui.scan import classify
+    _v, p = _folder(tmp_path)
+    assert P.video_status(classify(p), p, load_config(p)) is None                    # the .toml itself
+    assert P.video_status(classify(tmp_path / "out"), p, load_config(p)) is None     # a folder
+
+
+def test_the_table_shows_the_columns_and_follows_new_results(window, tmp_path):
+    from slosh.gui.home import COL_CONFIG, COL_RESULT, COLUMNS
+    v, _p = _folder(tmp_path)
+    home = window.home
+    home.open_folder(v)
+    assert (COLUMNS[COL_CONFIG], COLUMNS[COL_RESULT]) == ("Config", "Result")
+    assert home.video_status_text("exp_0900.mp4") == ("✓", "—")
+    assert home.video_status_text("exp_1000.mp4") == ("not in config", "—")
+    assert home.video_status_text("exp_1000d.mp4") == ("✓", "—")
+    _dat(tmp_path / "out" / "data" / "cm_x_0900.dat")
+    window.processing.results_saved.emit(str(tmp_path / "out" / "data"), "exp_0900", "0900")
+    from PySide6.QtGui import QShowEvent
+    home.showEvent(QShowEvent())
+    assert home.video_status_text("exp_0900.mp4")[1].startswith("20")
+    home.table.sortByColumn(COL_RESULT, home.table.horizontalHeader().sortIndicatorOrder())   # sorting works
+
+
+def test_without_configuration_the_videos_show_a_dash(window, tmp_path):
+    v = tmp_path / "other"
+    v.mkdir()
+    (v / "exp_0900.mp4").write_bytes(b"0")
+    window.home.open_folder(v)
+    assert window.home.video_status_text("exp_0900.mp4") == ("—", "—")
