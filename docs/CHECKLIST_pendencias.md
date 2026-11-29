@@ -30,7 +30,7 @@ Marque com `[x]` ao concluir.
 - [x] **35. Ajuda por página** — "?" no canto da barra de menus (segue a página mostrada), *Help → This page in the manual* (Shift+F1) e "?" na biblioteca. hyperref `destlabel=true`: cada `\label{sec:gui-…}` é um destino nomeado do PDF; o leitor padrão é aberto na seção quando sabe (Edge/Chrome/Firefox, Acrobat, SumatraPDF, Evince, Okular), senão abre no início e a barra de status diz a seção. **Conferir com o PDF compilado.**
 
 ## Mais sugestões para a Home
-- [ ] **36. Progresso do experimento** — faixa com os passos da pasta: Configuração ✓ → Calibração ✓ → Processados 12/18 → Damping → Duffing; cada passo clicável leva à aba.
+- [x] **36. Progresso do experimento** — faixa na Home: Configuration ✓ → Calibration ✓ → Processed 12/18 → Damping → Duffing, lida do disco (config cujos vídeos estão na pasta, `calibration.json` conferido, séries CM no data, `damping_*.dat`, `duffing_fit.dat`); verde feito, âmbar a terminar, azul a fazer, cinza ainda não possível; dica diz o que falta; clique abre a aba com a config da pasta (sem config → guia).
 - [ ] **37. Colunas de estado na tabela** — para cada vídeo: está na config? já tem resultado (data)? Ex.: ✓ / — / "fora da config".
 - [ ] **38. Menu do botão direito nas linhas** — Process, Show in Results, Open in file explorer, Copy path.
 - [ ] **39. Arrastar e soltar** uma pasta na janela para abri-la.

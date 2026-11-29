@@ -84,6 +84,11 @@ class MainWindow(QMainWindow):
         self.home.show_in_results.connect(self._show_in_results)
         self.home.process_requested.connect(self.process_folder)
         self.home.decay_requested.connect(self.process_decay)
+        self.home.step_requested.connect(self._progress_step)
+        self.home.config_source = lambda: self.processing.cfg_path
+        for sig in (self.processing.results_saved, self.calibration.calibration_saved,
+                    self.configuration.config_saved):
+            sig.connect(lambda *_: self.home.update_progress())
         self.processing.create_requested.connect(lambda folder: self.start_new_config(folder))
         self.processing.fix_requested.connect(self.fix_config)
 
@@ -361,6 +366,35 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentWidget(page)
             if hasattr(self, "guide"):
                 self.guide.schedule()
+
+    def _progress_step(self, name: str, cfg_path):
+        """A step of the progress strip of Home: its page, with the configuration of the folder."""
+        from .processing import _same_dir, output_override
+        if name == "Configuration" and cfg_path is None:
+            self.start_new_config(self.home.current)        # no configuration yet: the set-up guide
+            return
+        if cfg_path is None:
+            self.show_step(name)
+            return
+        cfg_path = Path(cfg_path)
+        p = self.processing
+        if not p.is_running() and (p.cfg_path is None or not _same_dir(Path(p.cfg_path), cfg_path)):
+            p.load_config(cfg_path)                         # Damping and Duffing follow Processing
+        if name == "Configuration":
+            doc = self.configuration.doc
+            self.show_step("Configuration")
+            if doc is None or doc.path is None or not _same_dir(Path(doc.path), cfg_path):
+                self.configuration.open(cfg_path)           # asks first if another file has unsaved changes
+            return
+        if name == "Calibration":
+            cal = self.calibration
+            same = cal.cfg_path is not None and _same_dir(Path(cal.cfg_path), cfg_path)
+            self.show_step("Calibration")
+            if not same and not cal._running() and (cal.result is None or cal.result_saved):
+                cal.set_configs(p._config_paths(), cfg_path)
+                cal.load_config(cfg_path, output_override(cfg_path))
+            return
+        self.show_step(name)
 
     def process_folder(self, folder, codes=None):
         """Home → *Process these videos*. ``codes``: the videos selected on Home

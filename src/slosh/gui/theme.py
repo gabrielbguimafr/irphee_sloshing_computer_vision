@@ -167,6 +167,15 @@ def stylesheet(pal: QPalette) -> str:
         color: {pal.color(QPalette.HighlightedText).name()}; border-color: {accent.name()}; font-weight: 600; }}
     QPushButton#guideStep[state="todo"] {{ color: {_rgba(text, 0.50)}; }}
     QPushButton#guideStep:disabled {{ color: {_rgba(text, 0.30)}; border-color: {_rgba(text, 0.12)}; }}
+    /* Home: progress of the experiment (Configuration → … → Duffing) */
+    QPushButton#progressStep {{ border: 1px solid {_rgba(text, 0.25)}; border-radius: 11px; padding: 3px 11px;
+                                min-height: 16px; background: transparent; }}  /* < 2 × radius: square corners */
+    QPushButton#progressStep:hover {{ border-color: {accent.name()}; }}
+    QPushButton#progressStep[state="done"] {{ color: {ok}; border-color: {ok}; }}
+    QPushButton#progressStep[state="partial"] {{ color: {warn}; border-color: {warn}; font-weight: 600; }}
+    QPushButton#progressStep[state="todo"] {{ color: {accent.name()}; border-color: {accent.name()}; }}
+    QPushButton#progressStep[state="off"] {{ color: {_rgba(text, 0.38)}; border-color: {_rgba(text, 0.12)}; }}
+    QLabel#progressArrow {{ color: {_rgba(text, 0.40)}; }}
     #guideProblem {{ color: {warn}; }}
     #guideDone {{ color: {ok}; }}
     QGroupBox[guide="true"] {{ border: 2px solid {accent.name()}; border-radius: 6px; margin-top: 1.4em;

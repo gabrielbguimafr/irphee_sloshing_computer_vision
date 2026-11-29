@@ -661,6 +661,20 @@ preview shows the first frame and the metadata of the selected video.}
         viewer is started at it when it can (Edge, Chrome, Firefox and other
         browsers, Acrobat, SumatraPDF, Evince, Okular). Another viewer opens
         the PDF at its start and the status bar names the section.
+  \item A strip shows where the experiment of the folder stands:
+        \menu{Configuration} $\to$ \menu{Calibration} $\to$ \menu{Processed
+        $n/N$} $\to$ \menu{Damping} $\to$ \menu{Duffing}. Each step is read
+        from disk: the configuration whose videos are in the folder (complete
+        enough to process), its slosh calibration (checked against its ROIs),
+        the runs that have their CM series in the data folder, the damping
+        tables (\code{damping\_decay.dat}, \code{damping\_effective.dat}) and
+        \code{duffing\_fit.dat}. Green: done ($\checkmark$); amber: something
+        to finish; blue: to do; grey: not possible yet. The tooltip says what
+        is missing (videos not processed, videos of the folder that the
+        configuration does not list). A click opens the page of the step with
+        that configuration; \menu{Configuration} with no configuration yet
+        starts the set-up guide. The strip is hidden in a folder without
+        videos.
   \item Chips summarise the folder: number of frequency videos and their
         $\Omega$ range, free-decay video, calibration found, result folders.
   \item The table can be filtered by type and searched by name.

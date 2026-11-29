@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from .manual import TOOLTIP as MANUAL_TOOLTIP
 from .manual import open_manual
 from .preview import PreviewPanel
+from .progress import Step, experiment_progress
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
@@ -104,12 +105,18 @@ class HomePage(QWidget):
     show_in_results = Signal(object)    # Path of a .dat file or folder to plot
     process_requested = Signal(object, object)  # folder, codes of the selected videos (empty = whole folder)
     decay_requested = Signal(object, object)    # folder, Paths of the free-decay videos (Damping page)
+    step_requested = Signal(str, object)        # progress strip: step name, configuration of the folder (or None)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.root: Path | None = None
         self.current: Path | None = None
         self._items: list[Entry] = []
+        self._summary: FolderSummary | None = None
+        self.progress_steps: list[Step] = []
+        self.progress_config: Path | None = None
+        # configuration in use elsewhere (Processing): preferred when its videos are in the folder
+        self.config_source = None
         self._icons = QFileIconProvider()
 
         self._watcher = QFileSystemWatcher(self)
@@ -216,6 +223,15 @@ class HomePage(QWidget):
         bar.addWidget(self.manual_button)
         bar.addWidget(self.process_button)
 
+        # progress of the experiment: Configuration → Calibration → Processed n/N → Damping → Duffing
+        self.progress_box = QHBoxLayout()
+        self.progress_box.setContentsMargins(0, 2, 0, 2)
+        self.progress_box.setSpacing(6)
+        self.progress_bar = QWidget()
+        self.progress_bar.setObjectName("progressBar")
+        self.progress_bar.setLayout(self.progress_box)
+        self.progress_bar.hide()
+
         # experiment summary
         self.summary_box = QHBoxLayout()
         self.summary_box.setSpacing(8)
@@ -282,6 +298,7 @@ class HomePage(QWidget):
 
         lay = QVBoxLayout(w)
         lay.addLayout(bar)
+        lay.addWidget(self.progress_bar)
         lay.addWidget(summary)
         lay.addLayout(filters)
         lay.addWidget(split, 1)
@@ -332,7 +349,9 @@ class HomePage(QWidget):
             self.message.emit(f"Could not read the folder: {e}")
             self._items = []
         self._fill_table()
-        self._fill_summary(summarize(self.current, self._items))
+        self._summary = summarize(self.current, self._items)
+        self._fill_summary(self._summary)
+        self._fill_progress()
         self.path_label.setText(str(self.current))
         self.up_button.setEnabled(self.current.parent != self.current)
         if sel_name:
@@ -536,6 +555,74 @@ class HomePage(QWidget):
                 f"{len(s.configs)} .toml config{'s' if len(s.configs) > 1 else ''}", "",
                 "\n".join(p.name for p in s.configs)))
         self.summary_box.addStretch(1)
+
+    # ------------------------------------------------------------------ progress
+    def _folder_config(self, folder: Path) -> Path | None:
+        """The configuration whose videos are in ``folder``: the one Processing uses if
+        it is one of them, else the first one offered."""
+        from .processing import config_candidates, config_matches_folder
+        cur = self.config_source() if self.config_source is not None else None
+        if cur is not None and config_matches_folder(Path(cur), folder):
+            return Path(cur)
+        return next((p for p in config_candidates(folder) if config_matches_folder(p, folder)), None)
+
+    def update_progress(self):
+        """Something was saved elsewhere (results, calibration, configuration): read the
+        steps again now if Home is shown, else when it is shown next."""
+        if self.isVisible():
+            self._fill_progress()
+        else:
+            self._progress_stale = True
+
+    def showEvent(self, ev):  # noqa: N802 (Qt API)
+        super().showEvent(ev)
+        if getattr(self, "_progress_stale", True) and self._summary is not None:
+            self._fill_progress()      # Damping / Duffing / Calibration may have saved meanwhile
+
+    def _fill_progress(self):
+        self._progress_stale = False
+        while self.progress_box.count():
+            it = self.progress_box.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+        s = self._summary
+        if s is None or not (s.videos_freq or s.videos_decay):
+            self.progress_steps, self.progress_config = [], None
+            self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
+            return
+        path = self._folder_config(s.folder)
+        cfg, error = None, ""
+        if path is not None:
+            from ..config import load_config
+            from .processing import output_override
+            try:
+                cfg = load_config(path)
+                ov = output_override(path)
+                if ov is not None:
+                    cfg.set_output_folder(ov)
+            except Exception as e:  # noqa: BLE001 — shown on the step
+                cfg, error = None, f"{type(e).__name__}: {e}"
+        self.progress_config = path
+        self.progress_steps = experiment_progress(s, path, cfg, error)
+        for k, step in enumerate(self.progress_steps):
+            if k:
+                arrow = QLabel("→")
+                arrow.setObjectName("progressArrow")
+                self.progress_box.addWidget(arrow)
+            b = QPushButton(step.text)
+            b.setObjectName("progressStep")
+            b.setProperty("state", step.state)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(step.tip)
+            b.clicked.connect(lambda _=False, n=step.name: self.step_requested.emit(n, self.progress_config))
+            self.progress_box.addWidget(b)
+        self.progress_box.addStretch(1)
+        self.progress_bar.show()
+
+    def progress_buttons(self) -> list[QPushButton]:
+        return [self.progress_box.itemAt(i).widget() for i in range(self.progress_box.count())
+                if isinstance(self.progress_box.itemAt(i).widget(), QPushButton)]
 
     # ------------------------------------------------------------------ recent
     def _fill_recent(self):
