@@ -65,7 +65,10 @@ the PDF at its start and the status bar names the section to look for.
   Calibration ✓ → Processed 12/18 → Damping → Duffing* (green done, amber
   to finish, blue to do, grey not possible yet; the tooltip says what is
   missing) — and each step opens its page with the configuration of the
-  folder (*Configuration* with none yet starts the set-up guide). **Process all videos of the folder →** goes straight to Processing
+  folder (*Configuration* with none yet starts the set-up guide). Two columns
+  of the table follow each video: *Config* (✓ a run of that configuration,
+  *not in config*, — no configuration yet) and *Result* (date of its result,
+  or —). **Process all videos of the folder →** goes straight to Processing
   with the configuration whose videos are in that folder, every video ticked
   in the queue (also those already processed; nothing starts before *Start*).
   Select videos in the table first — Ctrl+click, Shift+click, Ctrl+A; the

@@ -137,6 +137,53 @@ def experiment_progress(summary: FolderSummary, cfg_path: Path | None, cfg=None,
     return [conf, cal, proc, damp, duff]
 
 
+@dataclass
+class VideoStatus:
+    """The *Config* and *Result* columns of Home for one video."""
+
+    config: str              # "✓", "not in config", "—" (no configuration for the folder)
+    config_state: str        # DONE | PARTIAL | OFF
+    config_tip: str
+    result: str              # date of the result, or "—"
+    result_time: float | None
+    result_tip: str
+
+
+def video_status(entry, cfg_path: Path | None, cfg) -> VideoStatus | None:
+    """Is the video ``entry`` (scan.Entry) in the configuration of its folder, and
+    does it already have a result (its CM series in the data folder)? None for
+    rows that are not videos of the series."""
+    from datetime import datetime
+    if entry.kind not in ("video_freq", "video_decay") or not entry.freq:
+        return None
+    decay = entry.kind == "video_decay"
+    if cfg is None:
+        why = (f"{cfg_path.name} cannot be read" if cfg_path is not None
+               else "No configuration uses the videos of this folder yet")
+        return VideoStatus("—", OFF, why, "—", None, "")
+    if decay:
+        conf = VideoStatus("✓", DONE, f"Free-decay video: processed on the Damping page with {cfg_path.name}",
+                           "—", None, "")
+    elif entry.freq in {r.freq for r in cfg.runs}:
+        conf = VideoStatus("✓", DONE, f"A run of {cfg_path.name}", "—", None, "")
+    else:
+        conf = VideoStatus("not in config", PARTIAL,
+                           f"{cfg_path.name} does not list {entry.freq}: Process adds it (the set-up guide asks "
+                           "for its time window)", "—", None, "")
+    data = Path(cfg.output_data)
+    found = find_series(data, "cm_x", entry.freq)
+    if found is None:
+        conf.result_tip = f"No result in {data}"
+        return conf
+    try:
+        t = found.stat().st_mtime
+    except OSError:
+        return conf
+    conf.result, conf.result_time = datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M"), t
+    conf.result_tip = str(found)
+    return conf
+
+
 def _read_eps(path: Path) -> tuple[float, float] | None:
     """(ε, its 95 % half-interval) from ``duffing_fit.dat`` (None if unreadable)."""
     try:

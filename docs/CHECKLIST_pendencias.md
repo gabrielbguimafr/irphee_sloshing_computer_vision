@@ -31,7 +31,7 @@ Marque com `[x]` ao concluir.
 
 ## Mais sugestões para a Home
 - [x] **36. Progresso do experimento** — faixa na Home: Configuration ✓ → Calibration ✓ → Processed 12/18 → Damping → Duffing, lida do disco (config cujos vídeos estão na pasta, `calibration.json` conferido, séries CM no data, `damping_*.dat`, `duffing_fit.dat`); verde feito, âmbar a terminar, azul a fazer, cinza ainda não possível; dica diz o que falta; clique abre a aba com a config da pasta (sem config → guia).
-- [ ] **37. Colunas de estado na tabela** — para cada vídeo: está na config? já tem resultado (data)? Ex.: ✓ / — / "fora da config".
+- [x] **37. Colunas de estado na tabela** — *Config* (✓ run da config da pasta; vídeo de decaimento ✓ = processado em Damping; *not in config*; — sem config) e *Result* (data da série CM no data, ou —; dica com o arquivo). Ordenáveis, cores do tema, relidas quando um resultado é salvo.
 - [ ] **38. Menu do botão direito nas linhas** — Process, Show in Results, Open in file explorer, Copy path.
 - [ ] **39. Arrastar e soltar** uma pasta na janela para abri-la.
 - [ ] **40. Pastas recentes com resumo** — nº de vídeos, processados x/y, última abertura.
