@@ -38,7 +38,9 @@ interface. This takes a few minutes and needs internet. **Afterwards the
 window opens right away**, in about one second and without a console window.
 
 Tip: drop an experiment folder **onto `START_GUI.bat`** and the interface
-opens directly in it.
+opens directly in it. With the window open, drop a folder **on the window**
+(any page but Results, where a drop adds data to the plots) and Home opens
+it; a dropped file opens its folder with the file selected.
 
 **The manual** (`docs/manual/slosh_manual.pdf`, compiled from
 `slosh_manual.tex`) opens from the interface: *Manual (PDF)* on the welcome

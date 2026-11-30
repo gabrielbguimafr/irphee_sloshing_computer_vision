@@ -199,6 +199,20 @@ def video_pattern(videos: list[Entry]) -> Path | None:
     return pats.most_common(1)[0][0] if pats else None
 
 
+def drop_target(paths) -> tuple[Path, str | None] | None:
+    """Folder to open for paths dropped on the window, and the name to select in it.
+
+    A folder is opened as it is (the first one, if several are dropped); a file
+    (e.g. a video) opens the folder that contains it, with the file selected.
+    None when nothing dropped exists on disk."""
+    existing = [Path(p) for p in paths if p and Path(p).exists()]
+    folder = next((p for p in existing if p.is_dir()), None)
+    if folder is not None:
+        return folder, None
+    f = next(iter(existing), None)
+    return (f.parent, f.name) if f is not None else None
+
+
 def human_size(n: int | None) -> str:
     if n is None:
         return ""
