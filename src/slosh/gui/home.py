@@ -169,7 +169,8 @@ class HomePage(QWidget):
         t = QLabel("slosh")
         t.setObjectName("bigTitle")
         s = QLabel("Liquid sloshing analysis with computer vision.\n"
-                   "Open an experiment folder to see its videos, calibration and results.")
+                   "Open an experiment folder to see its videos, calibration and results "
+                   "(or drop the folder on the window).")
         s.setObjectName("mutedText")
         s.setWordWrap(True)
         bt = QPushButton("Open folder…")
@@ -337,7 +338,8 @@ class HomePage(QWidget):
         if p:
             self.open_folder(p)
 
-    def open_folder(self, folder):
+    def open_folder(self, folder, select: str | None = None):
+        """Opens ``folder``; ``select``: name of a row to select in it (a dropped file)."""
         folder = Path(folder)
         if not folder.is_dir():
             self.message.emit(f"Folder not found: {folder}")
@@ -348,6 +350,8 @@ class HomePage(QWidget):
         self._fill_recent()
         self.navigate(folder)
         self.stack.setCurrentIndex(1)
+        if select:
+            self._select_name(select)
 
     def navigate(self, folder: Path):
         if self.current is not None and str(self.current) in self._watcher.directories():

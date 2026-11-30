@@ -29,6 +29,7 @@ from .home import HomePage
 from .processing import ProcessingPage
 from .setup_guide import SetupGuide
 from .results import ResultsPage
+from .scan import drop_target
 from .theme import THEMES, apply_theme, save_theme, saved_theme
 
 # Workflow steps: (name, tooltip, page key or None). Steps without a page are
@@ -172,6 +173,7 @@ class MainWindow(QMainWindow):
 
         self._menus()
         self._folder_changed(None)
+        self.setAcceptDrops(True)        # a folder (or a file of it) dropped on the window opens it
         self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
 
     def show_library(self):
@@ -585,6 +587,39 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _exec_process_dialog(dlg) -> int:
         return dlg.exec()                             # replaced in the tests
+
+    # ------------------------------------------------------------------ drag and drop
+    @staticmethod
+    def _dropped(ev) -> list[Path]:
+        md = ev.mimeData()
+        return [Path(u.toLocalFile()) for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
+
+    def dragEnterEvent(self, ev):  # noqa: N802 (Qt API)
+        target = drop_target(self._dropped(ev))
+        if target is not None:
+            ev.acceptProposedAction()
+            self.statusBar().showMessage(f"Drop to open {target[0]}")
+
+    def dragLeaveEvent(self, ev):  # noqa: N802
+        self.statusBar().clearMessage()
+
+    def dropEvent(self, ev):  # noqa: N802
+        if self.open_dropped(self._dropped(ev)):
+            ev.acceptProposedAction()
+
+    def open_dropped(self, paths) -> bool:
+        """Opens on Home the folder dropped (a file: its folder, with the file selected).
+        The Results page keeps its own drops (they add data to the plots)."""
+        target = drop_target(paths)
+        if target is None:
+            self.statusBar().showMessage("Nothing to open: the dropped items are not on this computer", 6000)
+            return False
+        folder, name = target
+        self.home.open_folder(folder, select=name)
+        self.show_step("Home")
+        self.raise_()
+        self.activateWindow()
+        return True
 
     def _show_in_results(self, path):
         self.results.add_path(path)
