@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import load_config
-from ..filenames import series_freqs
+from ..filenames import processed_freqs
 from .processing import output_override, set_output_override
 
 
@@ -46,7 +46,7 @@ def describe(path: Path) -> dict:
         cfg.set_output_folder(ov)
     codes = [r.freq for r in cfg.runs]
     try:
-        done = set(series_freqs(cfg.output_data, "cm_x")) if cfg.output_data.is_dir() else set()
+        done = set(processed_freqs(cfg.output_data)) if cfg.output_data.is_dir() else set()
     except OSError:
         done = set()
     out.update(

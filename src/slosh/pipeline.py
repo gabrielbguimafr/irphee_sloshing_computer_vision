@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from .dots import DotTracker, enhance_dot
 from .filenames import RESPONSE, find_response, response_name, series_name
 from .matlab_compat import round_half_away, save_ascii
 from .physics import (
+    FrameMetrics,
     clean_crest_series,
     frame_metrics,
     natural_frequency,
@@ -88,6 +90,18 @@ class VideoResult:
     n_crest_cycles: int = 0
     timings: dict = field(default_factory=dict)
     prev_anchor: tuple = ()
+    # rotation analysis (and the tilt check when it is off)
+    angle_deg: np.ndarray = field(default_factory=lambda: np.empty(0))   # θ(t) relative to rest (deg)
+    theta_hat_deg: float = np.nan        # mean semi-amplitude of θ
+    err_theta_hat_deg: float = np.nan
+    angle_mean_deg: float = np.nan       # mean θ in the window (static tilt vs the calibration)
+    phase_angle_deg: float = np.nan      # phase lag of the CM relative to θ
+    err_phase_angle_deg: float = np.nan
+    analyses: tuple = ("x_hat", "y_hat")   # what was computed (Config.analyses)
+
+    @property
+    def surface(self) -> bool:
+        return "x_hat" in self.analyses or "y_hat" in self.analyses
 
 
 def analyze_video(
@@ -161,13 +175,18 @@ def analyze_video(
     nan = lambda: np.full(nF, np.nan)  # noqa: E731
     cm_x, cm_y, amp_l, amp_r = nan(), nan(), nan(), nan()
     tank_pos, global_pos, crest, trough = nan(), nan(), nan(), nan()
+    angle = nan()                     # tank angle θ (deg): measured always, saved by the rotation analysis
+    do_surface = cfg.detect_surface
+    if not do_surface:
+        log("  Surface not analysed (X̂ and Ŷ off in [analysis]): only the dots are tracked")
+    no_profile = np.full(w, np.nan)
 
     f_exc = omega_nondim(run.freq) * f1_hz
     n_anchor = max(30, round_half_away(3 * fps / f_exc)) if f_exc > 0 else round_half_away(3 * fps)
     tracker = DotTracker(
         cal.tpl_l, cal.tpl_r, cal.rest,
         prev_anchor if prev_anchor is not None else cal.rest,
-        n_anchor, log=log,
+        n_anchor, log=log, rotation=cfg.analysis_rotation,
     )
     sp = SurfaceParams.from_config(cfg)
     sp_first = SurfaceParams.from_config(cfg, search_window=max(cfg.search_window, ymb))   # whole ROI height
@@ -195,6 +214,7 @@ def analyze_video(
             # --- PART 1: dots / tank position ---
             roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.dot_enhance, cfg.dot_enhance_method)
             cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
+            angle[i] = tracker.angle_deg
             center = prev_center
             if okL and okR:
                 pg = (cxL + cxR) / 2 + x_dots0
@@ -214,30 +234,35 @@ def analyze_video(
                 col_l = max(0, mid + cal.offset_l)
                 col_r = min(w - 1, mid + cal.offset_r)
 
-            # --- PART 2: surface ---
-            roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
-            # First frame: no previous profile, so the ±search_window band would be centred on
-            # the still-water row and miss a crest higher than that (0960: crest at row 170,
-            # band 280–680 → the profile dipped at the wall). Search the whole ROI height
-            # instead; from the second frame on, the band follows the previous profile (V12).
-            first = np.isnan(prev_profile).all()
-            profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, y_ref, ymb, sp_first if first else sp)
-            now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
+            if do_surface:
+                # --- PART 2: surface ---
+                roi_rgb = roi.crop(frame)[:ymb, :, ::-1]
+                # First frame: no previous profile, so the ±search_window band would be centred on
+                # the still-water row and miss a crest higher than that (0960: crest at row 170,
+                # band 280–680 → the profile dipped at the wall). Search the whole ROI height
+                # instead; from the second frame on, the band follows the previous profile (V12).
+                first = np.isnan(prev_profile).all()
+                profile = detect_surface(roi_rgb, col_l, col_r, prev_profile, y_ref, ymb, sp_first if first else sp)
+                now_ = time.perf_counter(); t_surf += now_ - tick; tick = now_
 
-            # --- PART 3: spatial filtering ---
-            profile = check(filter_profile(profile, col_l, col_r, cfg.temporal_check, mask=False), col_l, col_r)
-            prev_profile = profile
+                # --- PART 3: spatial filtering ---
+                profile = check(filter_profile(profile, col_l, col_r, cfg.temporal_check, mask=False), col_l, col_r)
+                prev_profile = profile
 
-            # --- PART 4: CM, amplitudes, η ---
-            m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
-            cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
-            amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
-            crest[i], trough[i] = m.crest_px, m.trough_px
+                # --- PART 4: CM, amplitudes, η ---
+                m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
+                cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
+                amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
+                crest[i], trough[i] = m.crest_px, m.trough_px
 
-            eta_roi = cfg.water_depth_mm + (y_ref - profile) * px
-            q = (center - roi.x0) + cal.offset_l + frac * width_px
-            eta[:, k - fs] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
-            now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
+                eta_roi = cfg.water_depth_mm + (y_ref - profile) * px
+                q = (center - roi.x0) + cal.offset_l + frac * width_px
+                eta[:, k - fs] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
+                now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
+
+            else:                                  # rotation only: no surface
+                profile, m = no_profile, FrameMetrics()
+                now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
 
             # --- PART 5: display (optional) ---
             if viewer is not None and viewer.active:
@@ -292,29 +317,43 @@ def analyze_video(
         if st["held"] > 0.05 * n:
             log("  WARNING: the tank position was held (no dot found) in >5% of the frames — "
                 "check the dot ROI and the lighting.")
+    if st["edge"]:
+        n = max(st["frames"], 1)
+        log(f"  WARNING: a dot touched the top or bottom of the dot ROI in {st['edge']} frames "
+            f"({100 * st['edge'] / n:.1f}%): no tank angle there"
+            + (" — make [roi_dots] taller (the dots go up and down when the tank turns)."
+               if cfg.analysis_rotation else "."))
 
     # --- BLOCK 4.5: DC removal ---
     win = slice(fs - 1, fe)
     tank_mm = (tank_pos - cal.rest_center_x) * px
-    tank_mm = tank_mm - np.nanmean(tank_mm)
-    cm_xc = cm_x - np.nanmean(cm_x[win])
-    cm_yc = cm_y - np.nanmean(cm_y[win])
+    tank_mm = tank_mm - _mean(tank_mm)
+    cm_xc = cm_x - _mean(cm_x[win])            # all NaN when the surface is not analysed
+    cm_yc = cm_y - _mean(cm_y[win])
 
     res = VideoResult(
         freq=run.freq, fps=fps, n_frames=nF, frame_start=fs, frame_end=fe,
         time=np.arange(1, nF + 1) / fps, cm_x=cm_xc, cm_y=cm_yc, tank_mm=tank_mm,
-        amp_left=amp_l - np.nanmean(amp_l), amp_right=amp_r - np.nanmean(amp_r),
+        amp_left=amp_l - _mean(amp_l), amp_right=amp_r - _mean(amp_r),
         crest_series_pct=np.empty(0), trough_series_pct=np.empty(0), eta=eta, xi_mm=xi_mm,
-        timings=timings, prev_anchor=tuple(tracker.prev_anchor),
+        timings=timings, prev_anchor=tuple(tracker.prev_anchor), angle_deg=angle,
+        analyses=cfg.analyses,
     )
 
-    # --- BLOCK 4.6: phase (+ error bar from 2-period segments) ---
     kind = cfg.error_type
     f_exc_hz = omega_nondim(run.freq) * f1_hz
     omega = 2 * np.pi * f_exc_hz
+    _tank_angle(cfg, res, win, fps, omega, f_exc_hz, log)
+    if not res.surface:
+        _log_timings(cfg, timings, log)
+        return res
+
+    # --- BLOCK 4.6: phase (+ error bar from 2-period segments) ---
     idx = np.arange(fs - 1, fe)
     idx = idx[~np.isnan(cm_xc[idx]) & ~np.isnan(tank_mm[idx])]
-    if idx.size > round_half_away(2 * fps) and np.isfinite(omega):
+    if not cfg.analysis_x_hat:
+        pass                                  # the phase lag is that of the horizontal CM
+    elif idx.size > round_half_away(2 * fps) and np.isfinite(omega):
         t_loc = (idx - idx[0]) / fps
         d, pt, at, pc, ac = phase_fit(t_loc, tank_mm[idx], cm_xc[idx], omega)
         res.phase_deg = float(d)
@@ -333,8 +372,16 @@ def analyze_video(
     res.y_hat_pct = yh / cfg.water_depth_mm * 100
     res.err_x_hat_pct = error_bar(xs, kind, xs.size) / cfg.tank_width_mm * 100
     res.err_y_hat_pct = error_bar(ys, kind, ys.size) / cfg.water_depth_mm * 100
-    log(f"  X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.err_x_hat_pct:.2f}% | "
-        f"Y_hat = {res.y_hat_pct:.2f}% ± {res.err_y_hat_pct:.2f}%")
+    if not cfg.analysis_x_hat:
+        res.x_hat_pct = res.err_x_hat_pct = np.nan
+    if not cfg.analysis_y_hat:
+        res.y_hat_pct = res.err_y_hat_pct = np.nan
+    parts = []
+    if cfg.analysis_x_hat:
+        parts.append(f"X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.err_x_hat_pct:.2f}%")
+    if cfg.analysis_y_hat:
+        parts.append(f"Y_hat = {res.y_hat_pct:.2f}% ± {res.err_y_hat_pct:.2f}%")
+    log("  " + " | ".join(parts))
 
     # --- BLOCK 4.8: crests and troughs — mean of ONE PEAK PER CYCLE ---
     crest_mm = clean_crest_series(crest * px)
@@ -354,17 +401,86 @@ def analyze_video(
     res.wave_height_pct = res.crest_pct + res.trough_pct
     res.crest_series_pct = crest_mm / cfg.tank_width_mm * 100
     res.trough_series_pct = trough_mm / cfg.tank_width_mm * 100
+    if not cfg.analysis_x_hat:
+        res.mean_abs_cm_x_mm = np.nan
+    if not cfg.analysis_y_hat:
+        res.mean_abs_cm_y_mm = np.nan
     log(f"  crest ζ/w = {res.crest_pct:.2f}% ± {res.err_crest_pct:.2f}% | "
-        f"trough ζ/w = {res.trough_pct:.2f}% ± {res.err_trough_pct:.2f}% | "
-        f"mean |ΔX| CM = {res.mean_abs_cm_x_mm:.2f} mm")
-    t = timings
+        f"trough ζ/w = {res.trough_pct:.2f}% ± {res.err_trough_pct:.2f}%"
+        + (f" | mean |ΔX| CM = {res.mean_abs_cm_x_mm:.2f} mm" if cfg.analysis_x_hat else ""))
+    if cfg.analysis_rotation and cfg.analysis_x_hat:
+        _phase_vs_angle(res, win, fps, omega, f_exc_hz, kind, log)
+    _log_timings(cfg, timings, log)
+    return res
+
+
+def _mean(x: np.ndarray):
+    """``np.nanmean`` (the same numbers, bit for bit), NaN without a warning for an
+    all-NaN series (an analysis switched off)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmean(x)
+
+
+# tilt check with the rotation analysis off: the angle is only reported (never used)
+TILT_WARN_DEG = 0.1
+
+
+def _tank_angle(cfg: Config, res: VideoResult, win: slice, fps: float, omega: float, f_exc_hz: float, log) -> None:
+    """θ of the tank from the line of the dots. Rotation analysis on: θ̂ and its
+    error bar. Off: a check only — how much the tank turned, with a warning when
+    it is more than the noise (the CM assumes a tank that does not rotate)."""
+    a = res.angle_deg[win]
+    ok = np.isfinite(a)
+    n = int(ok.sum())
+    if n < 10:
+        if cfg.analysis_rotation:
+            log(f"  Tank angle: only {n} frames with both dots found — no θ̂")
+        return
+    res.angle_mean_deg = float(np.mean(a[ok]))
+    lo, hi = np.percentile(a[ok], [1, 99])
+    swing = (hi - lo) / 2
+    if not cfg.analysis_rotation:
+        log(f"  Tank angle (rotation analysis off, not used): mean {res.angle_mean_deg:+.3f}° from the "
+            f"calibration, ±{swing:.3f}° (1–99 %)")
+        if swing > TILT_WARN_DEG:
+            log(f"  WARNING: the tank rotated ±{swing:.2f}° during the window — X̂ and Ŷ assume it only "
+                "translates. Switch on the rotation analysis, or check the shaker.")
+        if abs(res.angle_mean_deg) > TILT_WARN_DEG:
+            log(f"  WARNING: the tank is tilted {res.angle_mean_deg:+.2f}° from the calibration — "
+                "recalibrate if it was moved.")
+        return
+    th, ts = semi_amplitude_samples(a - res.angle_mean_deg)
+    res.theta_hat_deg = float(th)
+    res.err_theta_hat_deg = float(error_bar(ts, cfg.error_type, ts.size))
+    lost = 100 * (1 - n / max(a.size, 1))
+    log(f"  Tank angle θ: θ̂ = {res.theta_hat_deg:.3f}° ± {res.err_theta_hat_deg:.3f}° | mean "
+        f"{res.angle_mean_deg:+.3f}° from the calibration (positive = counter-clockwise in the image)"
+        + (f" | {lost:.1f}% of the frames without both dots" if lost >= 0.5 else ""))
+
+
+def _phase_vs_angle(res: VideoResult, win: slice, fps: float, omega: float, f_exc_hz: float, kind: str, log):
+    """Phase lag of the horizontal CM relative to θ (same fit as the one relative to the tank)."""
+    idx = np.arange(win.start, win.stop)
+    idx = idx[np.isfinite(res.cm_x[idx]) & np.isfinite(res.angle_deg[idx])]
+    if idx.size <= round_half_away(2 * fps) or not np.isfinite(omega):
+        log("  Phase CM × θ: not enough valid points")
+        return
+    t_loc = (idx - idx[0]) / fps
+    d, pt, at, pc, ac = phase_fit(t_loc, res.angle_deg[idx], res.cm_x[idx], omega)
+    res.phase_angle_deg = float(d)
+    dev = phase_segment_deviations(t_loc, res.angle_deg[idx], res.cm_x[idx], omega, f_exc_hz, fps, np.radians(d))
+    res.err_phase_angle_deg = float(error_bar(dev, kind, dev.size))
+    log(f"  Phase CM × θ: θ={pt:.1f}° (amp={at:.3f}°) | CM={pc:.1f}° | Δφ={d:.1f}° ± {res.err_phase_angle_deg:.1f}°")
+
+
+def _log_timings(cfg: Config, t: dict, log) -> None:
     log(
         f"  Time: {t['total_s']:.1f} s for {t['frames']} frames ({t['frames'] / max(t['total_s'], 1e-9):.1f} frames/s)"
         f" — per frame: {'waiting for' if cfg.prefetch else 'reading'} the frame {t['read_ms']:.1f} ms | "
         f"dots {t['dots_ms']:.1f} ms | surface {t['surface_ms']:.1f} ms | post {t['post_ms']:.1f} ms"
         + (f" | display {t['display_ms']:.1f} ms" if t["display_ms"] > 0 else "")
     )
-    return res
 
 
 def save_video_result(cfg: Config, r: VideoResult) -> None:
@@ -373,13 +489,19 @@ def save_video_result(cfg: Config, r: VideoResult) -> None:
     out.mkdir(parents=True, exist_ok=True)
     t = r.time
     f = r.freq
-    save_ascii(out / series_name("cm_x", f), np.column_stack([t, r.cm_x]))
-    save_ascii(out / series_name("cm_y", f), np.column_stack([t, r.cm_y]))
+    if "x_hat" in r.analyses:
+        save_ascii(out / series_name("cm_x", f), np.column_stack([t, r.cm_x]))
+    if "y_hat" in r.analyses:
+        save_ascii(out / series_name("cm_y", f), np.column_stack([t, r.cm_y]))
     save_ascii(out / series_name("tank", f), r.tank_mm)
-    save_ascii(out / series_name("amp_left_right", f), np.column_stack([t, r.amp_left, r.amp_right]))
-    save_ascii(out / series_name("crests_troughs", f), np.column_stack([t, r.crest_series_pct, r.trough_series_pct]))
-    if cfg.save_eta:
-        save_ascii(out / series_name("eta", f), r.eta)
+    if r.surface:
+        save_ascii(out / series_name("amp_left_right", f), np.column_stack([t, r.amp_left, r.amp_right]))
+        save_ascii(out / series_name("crests_troughs", f),
+                   np.column_stack([t, r.crest_series_pct, r.trough_series_pct]))
+        if cfg.save_eta:
+            save_ascii(out / series_name("eta", f), r.eta)
+    if "rotation" in r.analyses:
+        save_ascii(out / series_name("angle", f), np.column_stack([t, r.angle_deg]))
     np.savez_compressed(
         out / series_name("result", f),
         time=t, cm_x=r.cm_x, cm_y=r.cm_y, tank_mm=r.tank_mm,
@@ -390,7 +512,9 @@ def save_video_result(cfg: Config, r: VideoResult) -> None:
         crest_pct=r.crest_pct, trough_pct=r.trough_pct,
         err_phase_deg=r.err_phase_deg, err_x_hat_pct=r.err_x_hat_pct,
         err_y_hat_pct=r.err_y_hat_pct, err_crest_pct=r.err_crest_pct, err_trough_pct=r.err_trough_pct,
-        error_type=cfg.error_type,
+        error_type=cfg.error_type, angle_deg=r.angle_deg, theta_hat_deg=r.theta_hat_deg,
+        err_theta_hat_deg=r.err_theta_hat_deg, phase_angle_deg=r.phase_angle_deg,
+        err_phase_angle_deg=r.err_phase_angle_deg, analyses=np.array(r.analyses),
     )
 
 
@@ -408,17 +532,24 @@ def _summary_tables(results: list[VideoResult]) -> dict[str, np.ndarray]:
     """Rows of every response file (column 0 = Ω), one row per result."""
     om = np.array([omega_axis(r.freq) for r in results])
     col = lambda a: np.array([getattr(r, a) for r in results])  # noqa: E731
-    return {
-        "cm_x": np.column_stack([om, col("x_hat_pct"), col("err_x_hat_pct")]),
-        "cm_y": np.column_stack([om, col("y_hat_pct"), col("err_y_hat_pct")]),
-        "mean_abs_cm_x": np.column_stack([om, col("mean_abs_cm_x_mm")]),
-        "mean_abs_cm_y": np.column_stack([om, col("mean_abs_cm_y_mm")]),
-        "crest_trough_mm": np.column_stack([om, col("crest_mm"), col("trough_mm")]),
-        "wave_height": np.column_stack([om, col("wave_height_mm"), col("wave_height_pct")]),
-        "surface": np.column_stack([om, col("crest_pct"), col("trough_pct"), col("wave_height_pct"),
-                                    col("err_crest_pct"), col("err_trough_pct")]),
-        "phase": np.column_stack([om, col("phase_deg"), col("err_phase_deg")]),
+    on = set(results[0].analyses) if results else {"x_hat", "y_hat"}
+    surface = bool(on & {"x_hat", "y_hat"})
+    tables = {
+        "cm_x": ("x_hat" in on, lambda: np.column_stack([om, col("x_hat_pct"), col("err_x_hat_pct")])),
+        "cm_y": ("y_hat" in on, lambda: np.column_stack([om, col("y_hat_pct"), col("err_y_hat_pct")])),
+        "mean_abs_cm_x": ("x_hat" in on, lambda: np.column_stack([om, col("mean_abs_cm_x_mm")])),
+        "mean_abs_cm_y": ("y_hat" in on, lambda: np.column_stack([om, col("mean_abs_cm_y_mm")])),
+        "crest_trough_mm": (surface, lambda: np.column_stack([om, col("crest_mm"), col("trough_mm")])),
+        "wave_height": (surface, lambda: np.column_stack([om, col("wave_height_mm"), col("wave_height_pct")])),
+        "surface": (surface, lambda: np.column_stack([om, col("crest_pct"), col("trough_pct"),
+                                                      col("wave_height_pct"), col("err_crest_pct"),
+                                                      col("err_trough_pct")])),
+        "phase": ("x_hat" in on, lambda: np.column_stack([om, col("phase_deg"), col("err_phase_deg")])),
+        "angle": ("rotation" in on, lambda: np.column_stack([om, col("theta_hat_deg"), col("err_theta_hat_deg")])),
+        "phase_angle": ({"rotation", "x_hat"} <= on,
+                        lambda: np.column_stack([om, col("phase_angle_deg"), col("err_phase_angle_deg")])),
     }
+    return {k: make() for k, (wanted, make) in tables.items() if wanted}
 
 
 def merge_summary(cfg: Config, results: list[VideoResult], log=print) -> None:
@@ -503,6 +634,9 @@ def save_figures(cfg: Config, r: VideoResult, results: list[VideoResult], log=pr
     plotting failure only logs a warning and processing goes on."""
     from . import plots  # Matplotlib is only loaded when figures are made
 
+    if "x_hat" not in r.analyses:
+        log("  Figures: the V12 figures need the X̂ analysis — none made (plot the files on the Results page)")
+        return
     try:
         plots.video_figures(
             cfg.output_figures, r.freq, r.time, r.cm_x, r.cm_y, r.tank_mm,

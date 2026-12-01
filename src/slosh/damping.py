@@ -348,6 +348,7 @@ def process_decay_video(cfg, cal, video: Path, code: str, log=print, progress=No
         duration = vs.n_frames / vs.fps
     c = copy.deepcopy(cfg)
     c.save_eta = False
+    c.analysis_x_hat = True              # the damping is measured on the horizontal CM, whatever [analysis] says
     run = Run(code, 0.0, duration, Path(video))
     r = analyze_video(c, cal, run, log=log, progress=progress)
     save_video_result(c, r)

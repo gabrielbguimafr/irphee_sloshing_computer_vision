@@ -533,6 +533,11 @@ Key & Default & Meaning \\
 \endhead
 \code{description} & \code{""} & what this series is (depth, fill level, dye...): shown in the library \\
 \midrule
+\multicolumn{3}{@{}l}{\textbf{[analysis]} (what is computed, \S\ref{sec:rotation})}\\
+\code{x\_hat} & true & horizontal CM: $\hat X$, phase lag, crests and troughs, $\eta$ \\
+\code{y\_hat} & true & vertical CM: $\hat Y$ \\
+\code{rotation} & false & tank angle $\theta(t)$ from the line of the dots: $\hat\theta$, phase lag CM $\times\,\theta$; off: checked only \\
+\midrule
 \multicolumn{3}{@{}l}{\textbf{[paths]}}\\
 \code{video} & --- & pattern of the videos; \code{\{freq\}} is replaced by the code \\
 \code{output\_data} & --- & results folder (\code{.dat}, \code{.npz}, calibration) \\
@@ -784,7 +789,8 @@ a frame of a video with both ROIs on the right. A rectangle dragged on the
 frame after \menu{Draw surface ROI} / \menu{Draw dots ROI} sets the ROI.}
 \end{figure}
 
-The whole \code{.toml} in a form. The bar at the top chooses a file (same list
+The whole \code{.toml} in a form; \emph{Analyses} at the top chooses what is
+computed ($\hat X$, $\hat Y$, rotation $\theta$, \S\ref{sec:rotation}). The bar at the top chooses a file (same list
 as on Processing) and offers \menu{New\ldots} (template with comments),
 \menu{Open\ldots}, \menu{Revert}, \menu{Save as\ldots} and \menu{Save}
 (\key{Ctrl+S}).
@@ -1306,6 +1312,8 @@ File & Columns \\
 \code{response\_crest\_trough\_mm.dat} & $\Omega$, crest (mm), trough (mm, negative) \\
 \code{response\_wave\_height.dat} & $\Omega$, wave height (mm), wave height (\% of $w$) \\
 \code{response\_mean\_abs\_cm\_x.dat}, \code{\_cm\_y} & $\Omega$, mean absolute CM displacement (mm) \\
+\code{response\_angle.dat} & $\Omega$, $\hat\theta$ of the tank (deg), error (rotation) \\
+\code{response\_phase\_angle.dat} & $\Omega$, phase lag of the CM relative to $\theta$ (deg), error (rotation and $\hat X$) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1323,6 +1331,7 @@ File & Columns \\
 \code{amp\_left\_right\_<f>.dat} & time, elevation of largest magnitude in the left and right halves (mm) \\
 \code{crests\_troughs\_<f>.dat} & time, crest (\% of $w$), trough (\% of $w$) \\
 \code{eta\_profile\_<f>.dat} & $\eta(x,t)$: one row per position, one column per frame of the window (mm above the bottom) \\
+\code{angle\_<f>.dat} & time, tank angle $\theta$ (deg, relative to rest; rotation analysis) \\
 \code{result\_<f>.npz} & every series and every scalar result in one archive \\
 \bottomrule
 \end{tabularx}
@@ -1405,6 +1414,41 @@ global tank centre is
 accepted if it moved less than 50~px from the previous frame. Otherwise the
 previous centre is kept. The tank position in mm is
 $X_\text{tank} = (c_k - c_\text{rest})\,s$.
+
+\paragraph{Tank angle.}\label{sec:rotation} The two dots are fixed to the tank,
+so the line through them turns with it. With $\varphi_\text{rest}$ the angle of
+that line at rest (calibration) and $\varphi_k$ its angle in frame $k$ (image
+axes),
+\begin{equation}
+  \theta_k = -\left[\operatorname{atan2}(y_R - y_L,\ x_R - x_L) - \varphi_\text{rest}\right],
+\end{equation}
+in degrees, positive counter-clockwise as seen in the image (the image $y$
+points down). Measuring from the rest angle makes it independent of the height
+of the dots and of a camera that is not level (on 064\_4000 the line of the
+dots is $0.29^\circ$ off at rest). With the dots 695~px apart, 0.1~px of error on
+a dot is about $0.01^\circ$; on a synthetic tank turning $\pm2^\circ$ the error is
+$0.011^\circ$ rms. $\theta_k$ is NaN when a dot was rebuilt from the other one or
+touched the top or bottom of the dot ROI, where the search window holds it and
+its height would stop following the tank; the log counts those frames and asks
+for a taller \code{[roi\_dots]}. The ROI is sized by the user: it must leave the
+dots room to go up and down.
+
+\code{[analysis] rotation = true} writes $\theta(t)$ (\code{angle\_<f>.dat}),
+$\hat\theta$ (mean semi-amplitude of $\theta - \bar\theta$, peaks and troughs as
+for $\hat X$, with the same error bar) and, with $\hat X$ on, the phase lag of
+the horizontal CM relative to $\theta$ (the joint fit of \S\ref{sec:metrics} with
+$\theta$ in place of the tank position). A hidden dot is then rebuilt along the
+line turned by the last angle measured, instead of the rest offset. With the
+rotation analysis off, $\theta$ is still measured but only reported: the log
+gives its mean and its $\pm$ spread (1--99\,\%), with a warning above
+$0.1^\circ$, since $\hat X$ and $\hat Y$ assume a tank that translates. It is
+never used to change the results.
+
+With \code{x\_hat} and \code{y\_hat} both off the free surface is not detected
+(PARTS 2--4 are skipped): only the dots are tracked, e.g.\ to measure the motion
+of the hexapod. The free-decay videos of the Damping page always compute the
+horizontal CM. \emph{Coming next:} the walls, the centre line and the CM in the
+frame of the turning tank (the coupling between translation and rotation).
 
 \subsection{PART 2 --- surface detection}\label{sec:detect}
 

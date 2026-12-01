@@ -28,6 +28,9 @@ from ..config import CalibrationParams, load_config, normalize_legacy
 FIELDS: list[tuple[str, str, object]] = [
     ("", "name", ""),
     ("", "description", ""),
+    ("analysis", "x_hat", True),
+    ("analysis", "y_hat", True),
+    ("analysis", "rotation", False),
     ("paths", "video", ""),
     ("paths", "output_data", ""),
     ("paths", "output_figures", ""),
@@ -80,6 +83,11 @@ TEMPLATE = '''# {name} — slosh configuration
 
 name = "{name}"
 description = ""      # what this series is (depth, fill level, dye…): shown in the library
+
+[analysis]            # what the processing computes (the surface is only detected for X̂ / Ŷ)
+x_hat = true          # horizontal CM: X̂, phase lag, crests and troughs, η
+y_hat = true          # vertical CM: Ŷ
+rotation = false      # tank angle θ(t) from the line of the two dots: θ̂, phase lag CM × θ
 
 [paths]
 video = ""            # {freq} is replaced by 0900, 0905...

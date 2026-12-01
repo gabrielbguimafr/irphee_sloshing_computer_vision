@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..filenames import find_response, find_series
+from ..filenames import find_processed, find_response
 from .scan import FolderSummary
 
 DONE, PARTIAL, TODO, OFF = "done", "partial", "todo", "off"
@@ -90,7 +90,7 @@ def experiment_progress(summary: FolderSummary, cfg_path: Path | None, cfg=None,
     # ---------------------------------------------------------------- processed
     data = Path(cfg.output_data)
     runs = [r.freq for r in cfg.runs]
-    done = [f for f in runs if find_series(data, "cm_x", f) is not None]
+    done = [f for f in runs if find_processed(data, f) is not None]       # cm_x, cm_y or angle
     missing = [f for f in runs if f not in done]
     outside = [v.freq for v in summary.videos_freq if v.freq and v.freq not in runs]
     n, total = len(done), len(runs)
@@ -171,7 +171,7 @@ def video_status(entry, cfg_path: Path | None, cfg) -> VideoStatus | None:
                            f"{cfg_path.name} does not list {entry.freq}: Process adds it (the set-up guide asks "
                            "for its time window)", "—", None, "")
     data = Path(cfg.output_data)
-    found = find_series(data, "cm_x", entry.freq)
+    found = find_processed(data, entry.freq)
     if found is None:
         conf.result_tip = f"No result in {data}"
         return conf
