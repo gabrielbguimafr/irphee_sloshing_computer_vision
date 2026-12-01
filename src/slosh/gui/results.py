@@ -770,10 +770,10 @@ class ResultsPage(QWidget):
 
         if is_resp:
             ax.axvline(1.0, color=colors["text"], ls=":", lw=0.8, alpha=0.6)   # resonance Ω = 1
-            if view.kind == "phase":
+            if view.kind in ("phase", "phase_angle"):
                 for y in (0, -90, -180):
                     ax.axhline(y, color=colors["text"], ls="--", lw=0.6, alpha=0.5)
-        elif view.kind in ("cm_x", "cm_y", "amp_left_right", "crests_troughs", "tank"):
+        elif view.kind in ("cm_x", "cm_y", "amp_left_right", "crests_troughs", "tank", "angle"):
             ax.axhline(0, color=colors["text"], ls="--", lw=0.6, alpha=0.4)
         if view.kind == "hysteresis":
             ax.set_aspect("equal", adjustable="datalim")

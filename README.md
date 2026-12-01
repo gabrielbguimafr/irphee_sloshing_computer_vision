@@ -826,6 +826,9 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | Section / key | Default | What it does |
 |---|---|---|
 | `description` | `""` | what this series is (depth, fill level, dye…): shown in the configuration library |
+| `[analysis] x_hat` | `true` | horizontal CM: X̂, the phase lag relative to the tank, crests and troughs, η |
+| `[analysis] y_hat` | `true` | vertical CM: Ŷ |
+| `[analysis] rotation` | `false` | tank angle θ(t) from the line of the two dots, relative to rest: θ̂ and the phase lag CM × θ (see *Tank rotation* below). Off, the angle is only checked: a warning when the tank turns more than 0.1°. With `x_hat` and `y_hat` both off the free surface is not detected at all (only the dots are tracked: much faster) |
 | `[detection] filter_mode` | `"V_drop"` | surface detection filter (see *Surface filters* below) |
 | `[detection] threshold` | the filter's | minimum gradient accepted as the surface (negative for `_drop`) |
 | `[detection] liquid_rgb`, `air_rgb` | — | `[R, G, B]` of the liquid and of the air, for `color_rise` |
@@ -956,6 +959,11 @@ send them elsewhere. The `.dat` files are plain text
 | `response_crest_trough_mm.dat` | Ω, crest (mm), trough (mm) |
 | `response_wave_height.dat` | Ω, wave height (mm), wave height (% of w) |
 | `response_mean_abs_cm_x.dat` / `_cm_y.dat` | Ω, mean absolute CM displacement (mm) |
+| `response_angle.dat` | Ω, θ̂ of the tank (°), error — rotation analysis |
+| `response_phase_angle.dat` | Ω, phase lag of the CM relative to θ (°), error — rotation and X̂ analyses |
+
+Only the files of the analyses switched on in `[analysis]` are written (X̂:
+`cm_x`, phase, crests/troughs; Ŷ: `cm_y`; rotation: the angle files).
 
 Conventions:
 
@@ -977,9 +985,23 @@ Conventions:
 | `amp_left_right_<f>.dat` | time (s), elevation of largest magnitude in the left and right halves of the tank (mm, signed) |
 | `crests_troughs_<f>.dat` | time (s), crest (% of w), trough (% of w) |
 | `eta_profile_<f>.dat` | full profile η(x, t), see below |
+| `angle_<f>.dat` | time (s), tank angle θ (°, relative to rest, counter-clockwise in the image positive) — rotation analysis |
 | `result_<f>.npz` | every series and result above, in a single file |
 
 Outside the `[t_start, t_end]` window the series are `NaN`.
+
+**Tank rotation** (`[analysis] rotation = true`). The two dots define a line
+fixed to the tank; its angle at rest comes from the calibration, and in every
+frame θ = angle now − angle at rest (so the dots need not be at the same
+height, and a camera that is not level does not matter: on 064_4000 the line
+of the dots is already 0.29° off at rest). With the dots 695 px apart, 0.1 px
+on a dot is about 0.01°. A frame where a dot was rebuilt from the other one, or
+touched the top or bottom of `[roi_dots]`, has no angle (NaN): **make the dot
+ROI tall enough for the dots to go up and down** (the log warns when they
+touch it). With the rotation analysis on, a hidden dot is rebuilt along the
+line turned by the last angle. *Stage 1:* the angle and its files; the walls,
+the centre line and the CM in the frame of the tank come next — until then
+X̂ and Ŷ are those of a tank that only translates.
 
 **Profile η(x, t)** — recorded in the tank frame of reference, as if the tank
 were still:

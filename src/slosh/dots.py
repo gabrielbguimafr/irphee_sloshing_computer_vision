@@ -270,6 +270,9 @@ class DotTracker:
     p: TrackerParams = field(default_factory=TrackerParams)
     log: callable = print
     blob: BlobParams = field(default_factory=BlobParams)
+    # rotation analysis: a dot that is lost is rebuilt from the other one along the
+    # line of the dots turned by the last angle measured (else: the rest offset, V12)
+    rotation: bool = False
 
     def __post_init__(self):
         cxL, cyL, cxR, cyR = self.rest
@@ -282,6 +285,11 @@ class DotTracker:
         self.n_acc = 0
         self.dist_x = cxR - cxL
         self.dist_y = cyR - cyL
+        # the "invisible line" through the two dots: its angle at rest (image axes, y down)
+        self.rest_phi = float(np.arctan2(self.dist_y, self.dist_x))
+        self.phi = 0.0               # last angle measured relative to rest (image axes, rad)
+        self.measured = False        # both dots really found in this frame (none rebuilt or held)
+        self.n_edge = 0              # frames where a dot touched the top / bottom of the dot ROI
         self.n_frames = 0
         self.n_recon = [0, 0]
         self.n_blob = [0, 0]        # frames rescued by the blob fallback, per dot
@@ -401,11 +409,24 @@ class DotTracker:
                         self.n_blob[side] += 1
 
         recon = [False, False]
+        # both found: the angle of the line of the dots (before any rebuilding). A dot
+        # at the top / bottom of the dot ROI is held there by the search window: its
+        # height (and the angle) would stop following the tank, so no angle then.
+        edge = any(ok[side] and self._at_edge(side, now[2 * side + 1], roi.shape[0]) for side in (0, 1))
+        self.n_edge += edge
+        self.measured = bool(ok[0] and ok[1]) and not edge
+        if self.measured:
+            phi = np.arctan2(now[3] - now[1], now[2] - now[0]) - self.rest_phi
+            self.phi = float((phi + np.pi) % (2 * np.pi) - np.pi)
+        dx, dy = self.dist_x, self.dist_y
+        if self.rotation and self.phi:
+            c, s = np.cos(self.phi), np.sin(self.phi)
+            dx, dy = c * self.dist_x - s * self.dist_y, s * self.dist_x + c * self.dist_y
         if ok[0] and not ok[1] and not np.isnan(self.dist_x):
-            now[2], now[3] = now[0] + self.dist_x, now[1] + self.dist_y
+            now[2], now[3] = now[0] + dx, now[1] + dy
             ok[1] = recon[1] = True
         elif ok[1] and not ok[0] and not np.isnan(self.dist_x):
-            now[0], now[1] = now[2] - self.dist_x, now[3] - self.dist_y
+            now[0], now[1] = now[2] - dx, now[3] - dy
             ok[0] = recon[0] = True
 
         self.n_frames += 1
@@ -434,6 +455,19 @@ class DotTracker:
         self.ok_prev = ok[:]
         return (*self.last, ok[0], ok[1])
 
+    def _at_edge(self, side: int, y: float, h: int) -> bool:
+        """The centre is as high / low as the search can place it in the dot ROI."""
+        tpl = self.tpl_l if side == 0 else self.tpl_r
+        half = np.asarray(tpl).shape[0] // 2 if self.has_tpl[side] else 0
+        return bool(y <= half + 0.5 or y >= h - 1 - half - 0.5)
+
+    @property
+    def angle_deg(self) -> float:
+        """Tank angle of this frame relative to rest, in degrees; positive =
+        counter-clockwise as seen in the image (the right side goes up). NaN when
+        a dot was rebuilt or not found: the angle needs both dots."""
+        return float(-np.degrees(self.phi)) if self.measured else float("nan")
+
     def health(self) -> tuple[float, float]:
         """Percentage of frames in which the left/right dot had to be reconstructed."""
         if self.n_frames == 0:
@@ -444,4 +478,4 @@ class DotTracker:
         """Frame counts of the tracking (for the log)."""
         return {"frames": self.n_frames, "recon_l": self.n_recon[0], "recon_r": self.n_recon[1],
                 "both_lost": self.n_both_lost, "blob_l": self.n_blob[0], "blob_r": self.n_blob[1],
-                "held": self.n_held}
+                "held": self.n_held, "edge": self.n_edge}

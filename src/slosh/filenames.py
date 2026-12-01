@@ -22,6 +22,7 @@ SERIES = {
     "amp_left_right": ("amp_left_right_{f}.dat", "dados_amp_lr_{f}.dat"),
     "crests_troughs": ("crests_troughs_{f}.dat", "dados_cristas_vales_{f}.dat"),
     "eta": ("eta_profile_{f}.dat", "dados_eta_perfil_{f}.dat"),
+    "angle": ("angle_{f}.dat",),                  # tank angle θ(t) (rotation analysis; no MATLAB name)
     "result": ("result_{f}.npz", "resultado_{f}.npz"),
 }
 
@@ -34,7 +35,13 @@ RESPONSE = {
     "wave_height": ("response_wave_height.dat", "dados_media_altura.dat"),
     "mean_abs_cm_x": ("response_mean_abs_cm_x.dat", "dados_media_deslocamento_cm.dat"),
     "mean_abs_cm_y": ("response_mean_abs_cm_y.dat", "dados_media_deslocamento_cm_y.dat"),
+    "angle": ("response_angle.dat",),             # θ̂ of the tank (rotation analysis)
+    "phase_angle": ("response_phase_angle.dat",),  # phase lag of the CM relative to θ
 }
+
+# a video is "processed" when one of these series exists (which ones depends on
+# the analyses of the configuration: X̂ → cm_x, Ŷ → cm_y, rotation → angle)
+PROCESSED_KINDS = ("cm_x", "cm_y", "angle")
 
 _FREQ = r"(?P<f>\d{4}d?)"
 
@@ -87,6 +94,20 @@ def series_freqs(folder, kind: str = "cm_x", include_decay: bool = False) -> lis
             if m and (include_decay or not m.group("f").endswith("d")):
                 found.add(m.group("f"))
     return sorted(found)
+
+
+def find_processed(folder, freq: str) -> Path | None:
+    """The series that shows a video was processed (cm_x, else cm_y, else angle)."""
+    for kind in PROCESSED_KINDS:
+        p = find_series(folder, kind, freq)
+        if p is not None:
+            return p
+    return None
+
+
+def processed_freqs(folder, include_decay: bool = False) -> list[str]:
+    """Frequency codes processed in ``folder`` (any of :data:`PROCESSED_KINDS`)."""
+    return sorted(set().union(*(series_freqs(folder, k, include_decay) for k in PROCESSED_KINDS)))
 
 
 def classify_name(name: str) -> tuple[str, str, str | None] | None:

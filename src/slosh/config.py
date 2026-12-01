@@ -178,6 +178,7 @@ class CalibrationParams:
     tank_center: str = "dots"
 
 
+ANALYSES = ("x_hat", "y_hat", "rotation")   # [analysis]: what the processing computes
 SCALE_SOURCES = ("auto", "walls", "dots", "fixed")
 TANK_CENTERS = ("dots", "walls")
 Y_REF_MODES = ("flat", "tilted")
@@ -227,6 +228,12 @@ class Config:
     prefetch: int = 4             # frames decoded ahead in a thread while one is analysed (0 = off)
     jobs: str | int = "auto"      # videos processed at the same time: "auto" or a number (see slosh.parallel)
     description: str = ""         # free text shown in the configuration library ("0.64 %, 115 mm, amber dye")
+    # [analysis]: what is computed. x_hat: horizontal CM (X̂, phase lag, crests, η);
+    # y_hat: vertical CM (Ŷ); rotation: tank angle θ(t) from the dots (θ̂, phase lag CM × θ).
+    # The free surface is only detected when x_hat or y_hat is on (the costly part).
+    analysis_x_hat: bool = True
+    analysis_y_hat: bool = True
+    analysis_rotation: bool = False
     save_eta: bool = True
     error_type: str = "std"       # error bars: 'std' (spread) | 'sem' (standard error of the mean)
     save_figures: bool = True     # the 10 V12 figures (.png in output_figures)
@@ -250,6 +257,17 @@ class Config:
             self.calibration = new_cal
         self.output_data = data
         self.output_figures = folder / "figures"
+
+    @property
+    def analyses(self) -> tuple[str, ...]:
+        """The analyses switched on, e.g. ("x_hat", "y_hat")."""
+        on = (self.analysis_x_hat, self.analysis_y_hat, self.analysis_rotation)
+        return tuple(a for a, o in zip(ANALYSES, on) if o)
+
+    @property
+    def detect_surface(self) -> bool:
+        """The free surface is needed by X̂ and Ŷ only."""
+        return self.analysis_x_hat or self.analysis_y_hat
 
     def roi_for(self, freq: str) -> Roi:
         if freq in self.roi_x_freq:
@@ -343,7 +361,21 @@ def load_config(path: str | Path) -> Config:
     paths, roi, dots = table("paths"), table("roi"), table("roi_dots")
     det, tank, runs = table("detection"), table("tank"), table("runs")
     out, disp, cal = table("output"), table("display"), table("calibration")
-    rd, proc = table("reading"), table("processing")
+    rd, proc, ana = table("reading"), table("processing"), table("analysis")
+
+    def switch(key: str, default: bool) -> bool:
+        v = ana.get(key, default)
+        if not isinstance(v, bool):
+            errors.append(f"[analysis] {key} must be true or false (got {str(v)[:20]!r})")
+            return default
+        return v
+
+    analysis = {k: switch(k, k != "rotation") for k in ANALYSES}
+    unknown = sorted(set(ana) - set(ANALYSES))
+    if unknown:
+        errors.append(f"[analysis] unknown: {', '.join(unknown)} (known: {', '.join(ANALYSES)})")
+    if not any(analysis.values()):
+        errors.append("[analysis]: switch on at least one of x_hat, y_hat, rotation")
 
     dd = cal.get("dots_distance_mm")
     calib = CalibrationParams(
@@ -395,6 +427,9 @@ def load_config(path: str | Path) -> Config:
     cfg = Config(
         name=d.get("name", path.stem),
         description=str(d.get("description", "")),
+        analysis_x_hat=analysis["x_hat"],
+        analysis_y_hat=analysis["y_hat"],
+        analysis_rotation=analysis["rotation"],
         video_pattern=pattern,
         output_data=output_data,
         output_figures=get(lambda: p(paths.get("output_figures", data)), output_data),
