@@ -96,7 +96,8 @@ def test_mark_run_and_save(app, page, tmp_path):
     text = (tmp_path / "c.toml").read_text(encoding="utf-8")
     assert 'scale_from = "walls"' in text and 'wall_video = "0900"' in text      # settings written back
     assert load_config(tmp_path / "c.toml").calib.scale_from == "walls"
-    assert page.state_label.text() == "Calibration found"
+    assert page.state_label.text() == "Calibration in use: ok"      # checked on the frame shown (item 52)
+    assert page.check is not None and page.check.status == "ok" and page.check.with_frame
 
 
 def test_still_water_marked_by_hand(app, page):
@@ -155,3 +156,70 @@ def test_tank_centre_choice_is_saved_without_a_new_calibration(app, page, tmp_pa
     assert load_config(tmp_path / "c.toml").calib.tank_center == "walls"
     assert not page.centre_save.isEnabled() and "save the choice" not in page.centre_label.text()
     assert page.run_config().calib.tank_center == "walls"
+
+
+def test_the_calibration_in_use_is_checked_on_the_frame(app, page):
+    """Item 52: ok on the frame it was made on; suspect when the camera moved or zoomed."""
+    from test_calibrate import scene as make_scene
+    _mark(page)
+    page.run()
+    _wait(app, page)
+    page.save()
+    chk = page.check
+    assert chk.status == "ok" and chk.with_frame and page.check_label.isVisibleTo(page)
+    assert "Calibration in use: ok" in page.check_label.text()
+    assert all(x is not None for x in chk.walls_seen) and all(p is not None for p in chk.dots_seen)
+    assert page.canvas._items["in_use"]                               # drawn over the frame
+    page.show_in_use.setChecked(False)
+    assert page.canvas._items["in_use"] == []
+    page.show_in_use.setChecked(True)
+
+    img = make_scene()
+    down = np.roll(img, 12, axis=0)                                    # the camera moved: 12 px lower
+    page.set_frame(down, page.frame_source[0], 5)
+    assert page.check.status == "suspect" and page.state_label.text() == "Calibration in use: suspect"
+    assert any("still water" in w for w in page.check.warnings())
+
+    H, W = img.shape[:2]                                               # zoomed in by 5 % about the centre
+    import cv2
+    zoom = cv2.resize(img, None, fx=1.05, fy=1.05, interpolation=cv2.INTER_LINEAR)
+    y0, x0 = (zoom.shape[0] - H) // 2, (zoom.shape[1] - W) // 2
+    page.set_frame(np.ascontiguousarray(zoom[y0:y0 + H, x0:x0 + W]), page.frame_source[0], 5)
+    assert page.check.status == "suspect"
+    assert any("apart" in w or "wall" in w for w in page.check.warnings())
+
+
+def test_the_files_alone_say_when_the_walls_came_from_matlab(page):
+    from slosh.calcheck import check_calibration
+    from slosh.calibration import Calibration
+    cfg = page.cfg
+    cal = Calibration(y_ref=60.0, rest_center_x=200.0, px_to_mm=0.95, rest=(np.nan,) * 4, tpl_l=None, tpl_r=None,
+                      offset_l=-160, offset_r=160)
+    doc = {"walls": {"source": "MATLAB offsets_paredes.mat"}, "rest": {"px_to_mm_source": "fixed value"}}
+    chk = check_calibration(cfg, cal, doc)
+    w = chk.warnings()
+    assert chk.status == "suspect" and not chk.with_frame
+    assert any("MATLAB" in x for x in w) and any("fixed scale" in x for x in w)       # 0.95 vs 320/320 = 1.0
+
+
+def test_undo_and_redo_the_points_and_choices(app, page):
+    """Item 53 on the Calibration page: each click is one step; the choices too."""
+    assert not page.undo_button.isEnabled()
+    _mark(page)
+    assert page.history.can_undo()
+    page.undo()                                                        # the right dot goes
+    assert page.points["right_dot"] is None and page.points["left_dot"] is not None
+    assert page.active_tool() == "right_dot"                           # ready to click it again
+    page.redo()
+    assert page.points["right_dot"] is not None
+    page.scale_dots.setChecked(True)
+    page._record_timer.stop()
+    page._record()
+    assert page.scale_mode() == "dots"
+    assert "scale" in page.undo_button.toolTip()
+    page.undo()
+    assert page.scale_mode() == "walls" and page.points["right_dot"] is not None
+    for _ in range(4):
+        page.undo()
+    assert all(page.points[k] is None for k in ("left_wall", "right_wall", "left_dot", "right_dot"))
+    assert not page.undo_button.isEnabled() and page.redo_button.isEnabled()

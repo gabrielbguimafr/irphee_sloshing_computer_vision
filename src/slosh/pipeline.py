@@ -24,6 +24,7 @@ from .physics import (
     phase_segment_deviations,
     semi_amplitude_samples,
 )
+from .provenance import provenance_text, record
 from .quality import Quality, frame_flags
 from .stats import error_bar, peaks_per_cycle
 from .surface import SurfaceParams, TemporalCheck, detect_surface, filter_profile
@@ -573,6 +574,7 @@ def save_video_result(cfg: Config, r: VideoResult) -> None:
         error_type=cfg.error_type, angle_deg=r.angle_deg, theta_hat_deg=r.theta_hat_deg,
         err_theta_hat_deg=r.err_theta_hat_deg, phase_angle_deg=r.phase_angle_deg,
         err_phase_angle_deg=r.err_phase_angle_deg, analyses=np.array(r.analyses),
+        provenance=provenance_text(record(cfg, r)),          # the settings it was processed with
     )
 
 

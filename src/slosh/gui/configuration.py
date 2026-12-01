@@ -57,6 +57,8 @@ from .config_doc import ConfigDoc, rel_path
 from .validators import FREQ_RX as FREQ_CODE_RX
 from .validators import (DECIMAL_RX, INT_RX, MAX_TEXT, NAME_RX, DecimalSpinBox, NumericDelegate,
                          esc, parse_number, restrict, safe_name)
+from .history import History, describe, install_undo_keys, undo_buttons
+from .new_series import SeriesBar, report_text, series_values
 from .info import with_info
 from ..paths import configs_dir, results_dir
 from .live import FrameView
@@ -281,6 +283,11 @@ class ConfigurationPage(QWidget):
         self._motion_job: _MotionJob | None = None
         self._motion_token = 0
         self._motion: dict[str, object] = {}           # video -> MotionProfile (this session)
+        # undo / redo of the form (gui.history): a state after each change, 300 ms after the last key
+        self.history = History()
+        self._saved_state = None                        # the state of the file on disk (dirty = not this)
+        self._restoring = False
+        self._record_timer = QTimer(self, singleShot=True, interval=300, timeout=self._record)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 8)
@@ -291,6 +298,11 @@ class ConfigurationPage(QWidget):
         self.banner.setWordWrap(True)
         self.banner.hide()
         lay.addWidget(self.banner)
+        # a new configuration: copy the settings of a series already set up (gui.new_series)
+        self.series_bar = SeriesBar()
+        self.series_bar.hide()
+        self.series_bar.copy_requested.connect(self.copy_series)
+        lay.addWidget(self.series_bar)
 
         split = QSplitter(Qt.Horizontal)
         form = QWidget()
@@ -332,6 +344,8 @@ class ConfigurationPage(QWidget):
         lay.addWidget(self.status)
         self._set_enabled(False)
         self._fill_file_box()
+        install_undo_keys(self, form, self.undo, self.redo)
+        self._update_undo_buttons()
 
     # ================================================================ building
     def _build_file_bar(self):
@@ -360,9 +374,12 @@ class ConfigurationPage(QWidget):
         self.save_button.setShortcut("Ctrl+S")
         self.save_button.setToolTip("Check and save the file (Ctrl+S); Processing then uses it")
         self.save_button.clicked.connect(self.save)
+        self.undo_button, self.redo_button = undo_buttons(self, self.undo, self.redo)
         bar = QHBoxLayout()
         bar.addWidget(title)
         bar.addWidget(self.file_box, 1)
+        bar.addWidget(self.undo_button)
+        bar.addWidget(self.redo_button)
         for b in (self.library_button, self.new_button, self.open_button, self.reload_button, self.save_as_button,
                   self.save_button):
             bar.addWidget(b)
@@ -1044,7 +1061,9 @@ class ConfigurationPage(QWidget):
             return False
         self.doc = doc
         _remember_config(path)
+        self.series_bar.hide()
         self._fill(doc.values())
+        self._reset_history()
         self._fill_file_box()
         if doc.converted:
             self._banner("This file uses the old (Portuguese) names. It will be saved with the current names "
@@ -1077,14 +1096,18 @@ class ConfigurationPage(QWidget):
         self._fill(v)
         self._fill_file_box()
         self._changed()
+        self.series_bar.set_candidates(config_candidates(self.folder or (Path(video_pattern).parent
+                                                                         if video_pattern is not None else None)))
         if video_pattern is None:
             self._banner("New configuration: fill in the videos, the ROIs and the runs, then Save "
                          "(choose where the .toml goes).")
+            self._reset_history(saved=False)
             return True
         if codes:
             self.add_runs(codes)
         else:
             self._find_videos()
+        self._reset_history(saved=False)
         self._banner(f"New configuration for the videos of {Path(video_pattern).parent.name}: "
                      f"{self.runs.rowCount()} runs listed. Follow the steps of the guide above.")
         self.edited.emit()
@@ -1228,10 +1251,17 @@ class ConfigurationPage(QWidget):
                                 f"The configuration has an error and was NOT saved:\n\n{e}")
             return False
         _remember_config(path)
+        self._record_timer.stop()
+        before = self._snapshot()                 # the form as it was (the runs as typed)
         self._filling = True
         self._fill(self.doc.values())
         self._filling = False
         self.dirty = False
+        self._saved_state = self._snapshot()
+        self.series_bar.hide()
+        if before != self._saved_state:           # saving normalised something: undo goes back to it
+            self.history.push(self._saved_state)
+        self._update_undo_buttons()
         self._update_title()
         self._fill_file_box()
         self._banner("")
@@ -1361,6 +1391,18 @@ class ConfigurationPage(QWidget):
         a problem, the status line lists them all and None is returned."""
         own = errors is None
         errors = [] if own else errors
+        v = self._collect_fields()
+        d = v["detection"]
+        self._collect_runs(v, d, errors)
+        if own and errors:
+            n = len(errors)
+            self._status(("1 problem" if n == 1 else f"{n} problems") + " in the runs:\n"
+                         + "\n".join(f"• {e}" for e in errors[:self.MAX_ERRORS_SHOWN]), error=True)
+            return None
+        return v
+
+    def _collect_fields(self) -> dict:
+        """Every field of the form except the run table."""
         v = self.doc.values()
         v[""]["name"] = self.name_edit.text().strip()
         v[""]["description"] = self.description_edit.text().strip()
@@ -1405,7 +1447,9 @@ class ConfigurationPage(QWidget):
         c["px_to_mm"] = keep_precise(self.px_spin.value(), c.get("px_to_mm"), self.px_spin.decimals())
         c["dots_distance_mm"] = self.dots_spin.value() if self.dots_check.isChecked() else None
         c["scale_from"] = self.scale_from_box.currentData()
+        return v
 
+    def _collect_runs(self, v: dict, d: dict, errors: list) -> None:
         freqs, t0s, t1s, ymf, rxf = [], [], [], {}, {}
         first_bad = None
         for row in range(self.runs.rowCount()):
@@ -1454,12 +1498,101 @@ class ConfigurationPage(QWidget):
         v["runs"] = {"freq": freqs, "t_start": t0s, "t_end": t1s}
         d["y_max_search_freq"] = ymf
         v["roi_x_freq"] = rxf
-        if own and errors:
-            n = len(errors)
-            self._status(("1 problem" if n == 1 else f"{n} problems") + " in the runs:\n"
-                         + "\n".join(f"• {e}" for e in errors[:self.MAX_ERRORS_SHOWN]), error=True)
+
+    # ================================================================ a new series from one set up
+    def copy_series(self, base: Path, depth_mm: float) -> dict | None:
+        """The settings of ``base`` into this new configuration (its name, videos and results folder
+        stay); the runs of the frequencies found keep the windows of ``base``. Returns the report."""
+        if self.doc is None:
             return None
+        try:
+            base_values = ConfigDoc.load(base).values()
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            QMessageBox.warning(self, "Copy the settings", f"Could not read {Path(base).name}:\n{e}")
+            return None
+        codes = self.run_codes() or [c for c, _ in self._existing_videos()]
+        self._record_timer.stop()
+        self._record()                                   # undo goes back to the form before the copy
+        values, rep = series_values(base_values, self._collect_fields(), depth_mm, codes)
+        self._fill(values)
+        if rep["new"]:
+            self.add_runs(rep["new"])
+        self.dirty = True
+        self._update_title()
+        self._record()
+        self._banner(report_text(rep, depth_mm))
+        self.message.emit(f"Settings copied from {rep['base']}")
+        self.edited.emit()
+        return rep
+
+    # ================================================================ undo / redo
+    def _snapshot(self) -> dict | None:
+        """The form as it is: the fields, and the run table cell by cell (rows being typed too)."""
+        if self.doc is None:
+            return None
+        v = self._collect_fields()
+        v["runs_raw"] = [[(self.runs.item(r, c).text() if self.runs.item(r, c) else "") for c in (0, 2, 3, 4, 5, 6)]
+                         for r in range(self.runs.rowCount())]
         return v
+
+    def _reset_history(self, saved: bool = True):
+        self._record_timer.stop()
+        state = self._snapshot()
+        self.history.reset(state)
+        self._saved_state = state if saved else None
+        self._update_undo_buttons()
+
+    def _record(self):
+        if self.doc is None or self._restoring:
+            return
+        if self.history.push(self._snapshot()):
+            self._update_undo_buttons()
+
+    def _restore(self, state: dict):
+        v = copy.deepcopy(state)
+        rows = v.pop("runs_raw", [])
+        v["runs"] = {"freq": [], "t_start": [], "t_end": []}
+        v["detection"]["y_max_search_freq"] = {}
+        v["roi_x_freq"] = {}
+        self._restoring = True
+        try:
+            self._fill(v)
+            self._filling = True
+            for f, a, b, y, x0, x1 in rows:
+                self._add_run(f, a, b, y, x0, x1)
+            self._filling = False
+        finally:
+            self._restoring = False
+        self.dirty = self._saved_state is None or state != self._saved_state
+        self._update_title()
+        self._update_undo_buttons()
+        self.edited.emit()
+
+    def undo(self):
+        if self._record_timer.isActive():          # the last change first
+            self._record_timer.stop()
+            self._record()
+        keys = self.history.undo_keys()
+        state = self.history.undo()
+        if state is not None:
+            self._restore(state)
+            self._status(f"Undone: {describe(keys)}" if keys else "Undone")
+
+    def redo(self):
+        keys = self.history.redo_keys()
+        state = self.history.redo()
+        if state is not None:
+            self._restore(state)
+            self._status(f"Redone: {describe(keys)}" if keys else "Redone")
+
+    def _update_undo_buttons(self):
+        if not hasattr(self, "undo_button"):
+            return
+        for b, can, keys, what in ((self.undo_button, self.history.can_undo(), self.history.undo_keys, "Undo"),
+                                   (self.redo_button, self.history.can_redo(), self.history.redo_keys, "Redo")):
+            b.setEnabled(can)
+            k = keys() if can else []
+            b.setToolTip(f"{what} ({'Ctrl+Z' if what == 'Undo' else 'Ctrl+Y'})" + (f": {describe(k)}" if k else ""))
 
     def _relative(self, v: dict, base: Path) -> dict:
         """Absolute paths chosen with the dialogs -> relative to the file's folder."""
@@ -1485,6 +1618,8 @@ class ConfigurationPage(QWidget):
             self._schedule_roi_view()
         if self._filling or self.doc is None:
             return
+        if not self._restoring:
+            self._record_timer.start()
         if not self.dirty:
             self.dirty = True
             self._update_title()

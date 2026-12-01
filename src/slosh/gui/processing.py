@@ -276,6 +276,7 @@ class ProcessingPage(QWidget):
         self.taskbar = TaskbarProgress(self)
         self.summary_dialog: QueueSummaryDialog | None = None
         self._problems: list = []              # what the configuration still misses (slosh.readiness)
+        self._outdated: dict[str, list[str]] = {}   # freq -> settings changed since it was processed
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 0)
@@ -370,14 +371,20 @@ class ProcessingPage(QWidget):
         self.new_button = QPushButton("Not processed")
         self.new_button.setToolTip("Tick only the videos without results in the output folder")
         self.new_button.clicked.connect(lambda: self._check_where(lambda j: not self._has_results(j.freq)))
+        self.outdated_button = QPushButton("Outdated")
+        self.outdated_button.setToolTip("Tick only the videos processed with other settings than the "
+                                        "configuration has now")
+        self.outdated_button.clicked.connect(self.tick_outdated)
+        self.outdated_button.setEnabled(False)
         sel = QHBoxLayout()
         sel.setSpacing(4)
         sel.addWidget(QLabel("Select:"))
         sel.addWidget(self.all_button)
         sel.addWidget(self.none_button)
         sel.addWidget(self.new_button)
+        sel.addWidget(self.outdated_button)
         sel.addStretch(1)
-        for b in (self.all_button, self.none_button, self.new_button):
+        for b in (self.all_button, self.none_button, self.new_button, self.outdated_button):
             b.setMinimumWidth(10)
 
         self.tree = QTreeWidget()
@@ -997,6 +1004,7 @@ class ProcessingPage(QWidget):
             self._apply_view_options()
         _remember_config(path)
         self.queue = JobQueue(cfg.runs)
+        self._find_outdated()
         self._fill_config_box(path)
         self._select_in_box(path)
         self._fill_tree()
@@ -1011,6 +1019,28 @@ class ProcessingPage(QWidget):
 
     def _has_results(self, freq: str) -> bool:
         return self.cfg is not None and find_processed(self.cfg.output_data, freq) is not None
+
+    # ---- results processed with other settings (slosh.provenance)
+    def _find_outdated(self):
+        self._outdated = {}
+        if self.cfg is not None:
+            from ..provenance import outdated
+            try:
+                self._outdated = outdated(self.cfg, [j.freq for j in self.queue.jobs if self._has_results(j.freq)])
+            except Exception as e:  # noqa: BLE001 — never keeps the page from loading
+                self.log(f"(could not compare with the settings of the results: {e})")
+        if hasattr(self, "outdated_button"):
+            n = len(self._outdated)
+            self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")
+            self.outdated_button.setEnabled(bool(n))
+
+    def outdated_text(self, freq: str) -> str:
+        from ..gui.history import describe
+        return describe(self._outdated.get(freq, []), 5)
+
+    def tick_outdated(self):
+        """Ticks only the videos whose results were made with other settings."""
+        self._check_where(lambda j: j.freq in self._outdated)
 
     def _chip(self, text, state="", tip="") -> QLabel:
         c = QLabel(text)
@@ -1057,9 +1087,19 @@ class ProcessingPage(QWidget):
             f"{n} run{'s' if n != 1 else ''}" + (f" · {missing} video{'s' if missing != 1 else ''} not found" if missing else
                                                  " · all videos found"),
             "warn" if missing else "ok", cfg.video_pattern))
-        cal_ok, cal_tip = self._check_calibration(cfg)
-        self.config_info.addWidget(self._chip("Calibration OK" if cal_ok else "Calibration problem",
-                                              "ok" if cal_ok else "warn", cal_tip))
+        if self._outdated:
+            n = len(self._outdated)
+            stale = QPushButton(f"{n} video{'s' if n != 1 else ''} outdated — tick {'them' if n != 1 else 'it'}")
+            stale.setObjectName("linkButton")
+            stale.setCursor(Qt.PointingHandCursor)
+            stale.setToolTip("Processed with other settings than the configuration has now:\n"
+                             + "\n".join(f"{f}: {self.outdated_text(f)}" for f in sorted(self._outdated))
+                             + "\n\nClick to tick them (Start processes them again).")
+            stale.clicked.connect(self.tick_outdated)
+            self.config_info.addWidget(stale)
+        cal_ok, cal_tip, suspect = self._check_calibration(cfg)
+        text = ("Calibration problem" if not cal_ok else "Calibration suspect" if suspect else "Calibration OK")
+        self.config_info.addWidget(self._chip(text, "ok" if cal_ok and not suspect else "warn", cal_tip))
         self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · decoder {cfg.decoder} · "
                                               f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type}", "",
                                               f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
@@ -1131,13 +1171,28 @@ class ProcessingPage(QWidget):
                           "Results will be saved in the folders of the configuration file")
 
     @staticmethod
-    def _check_calibration(cfg: Config) -> tuple[bool, str]:
+    def _check_calibration(cfg: Config) -> tuple[bool, str, bool]:
+        """(usable, tooltip, suspect): suspect = the check of the files (slosh.calcheck) found
+        something; the Calibration page checks it on a frame too."""
         notes: list[str] = []
         try:
             cal = load_for_config(cfg, log=notes.append)
         except Exception as e:  # noqa: BLE001
-            return False, str(e)
-        return True, "\n".join([cal.source.replace(" + ", "\n"), f"px_to_mm = {cal.px_to_mm:.6f}", *notes])
+            return False, str(e), False
+        from ..calcheck import check_calibration
+        try:
+            from ..calibration import read_calibration_file
+            chk = check_calibration(cfg, cal, read_calibration_file(cfg.calibration))
+            found = [f"{'⚠' if f.level == 'warn' else '·'} {f.text}" for f in chk.findings if f.level != "ok"]
+            suspect = chk.status == "suspect"
+        except Exception as e:  # noqa: BLE001
+            found, suspect = [f"(not checked: {e})"], False
+        tip = "\n".join([cal.source.replace(" + ", "\n"), f"px_to_mm = {cal.px_to_mm:.6f}", *notes])
+        if found:
+            tip += "\n\nCheck of the calibration:\n" + "\n".join(found)
+            if suspect:
+                tip += "\n\nThe Calibration page shows it over a frame; make it again there."
+        return True, tip, suspect
 
     # ================================================================ queue
     def _fill_tree(self):
@@ -1180,14 +1235,19 @@ class ProcessingPage(QWidget):
             if j.state in ("waiting", "stopped"):
                 order += 1
                 text = f"{text}  #{order}" if j.state == "waiting" else text
+                if j.state == "waiting" and j.freq in self._outdated:
+                    text += " · outdated"
             elif j.state == "running":
                 pct = self._pcts.get(it.data(0, Qt.UserRole), running_pct)
                 text = "Running" if pct is None else f"Running  {pct:.0f} %"
                 if self.worker is not None and self.worker.parallel and it.data(0, Qt.UserRole) == self._followed():
                     text += "  ◉"                 # the one shown in the animation
+            elif j.state == "idle" and j.freq in self._outdated:
+                text = "Not selected · outdated"
             elif j.state == "idle" and self._has_results(j.freq):
                 text = "Not selected · has results"
-            warn = j.state in ("running", "done") and bool(j.warnings)
+            warn = (j.state in ("running", "done") and bool(j.warnings)
+                    or j.state in ("idle", "waiting") and j.freq in self._outdated)
             if warn:
                 text += "  ⚠"
             it.setText(2, text)
@@ -1199,7 +1259,9 @@ class ProcessingPage(QWidget):
             tip = (f"{j.run.video}\nTime window: {j.run.t_start:g}–{j.run.t_end:g} s"
                    + (f"\n\n{j.message}" if j.message else "")
                    + ("\n\n⚠ Quality:\n" + "\n".join(f"  • {w}" for w in j.warnings)
-                      if j.warnings and j.state in ("running", "done") else ""))
+                      if j.warnings and j.state in ("running", "done") else "")
+                   + (f"\n\nOutdated: processed with other settings ({self.outdated_text(j.freq)})"
+                      if j.freq in self._outdated and j.state in ("idle", "waiting") else ""))
             for c in range(3):
                 it.setToolTip(c, tip)
         self._filling = False
@@ -1752,6 +1814,10 @@ class ProcessingPage(QWidget):
         elif state == "failed":
             self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
             self._failures = True
+        if state == "done" and self._outdated.pop(j.freq, None) is not None:
+            n = len(self._outdated)
+            self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")
+            self.outdated_button.setEnabled(bool(n))
         self._pcts.pop(i, None)
         self._speeds.pop(i, None)
         if self._followed() == i:

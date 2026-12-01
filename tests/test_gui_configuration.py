@@ -204,3 +204,64 @@ def test_crest_exclusion_field(page, tmp_path):
     assert page.save()
     assert load_config(cfg).crest_exclude_pct == 2.5
     assert "crest_trough_exclude_pct = 2.5   # crest/trough per frame" in cfg.read_text(encoding="utf-8")
+
+
+def test_undo_and_redo_the_form(app, page, tmp_path):
+    """Item 53: every change is a step; undo goes back to the file as saved (not dirty any more)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    cfg = _series(tmp_path)
+    assert page.open(cfg) and not page.undo_button.isEnabled()
+    page.depth_spin.setValue(410)
+    page._record_timer.stop()
+    page._record()
+    page.runs.item(0, 2).setText("12.5")                          # a cell of the run table
+    assert page.undo_button.isEnabled()
+    page.undo()                                                   # the pending change is recorded first
+    assert page.runs.item(0, 2).text() != "12.5" and page.depth_spin.value() == 410 and page.dirty
+    assert "water_depth_mm" in page.undo_button.toolTip()
+    page.undo()
+    assert page.depth_spin.value() == 400 and not page.dirty      # back to the saved file
+    assert "Undone: tank.water_depth_mm" in page.status.text()
+    page.redo()
+    page.redo()
+    assert page.depth_spin.value() == 410 and page.runs.item(0, 2).text() == "12.5" and page.dirty
+    # Ctrl+Z in a field without typing of its own: the form is undone
+    page.show()
+    page.activateWindow()
+    QTest.qWaitForWindowActive(page, 1000)
+    page.width_spin.setFocus()
+    app.processEvents()
+    QTest.keyClick(page.width_spin.lineEdit(), Qt.Key_Z, Qt.ControlModifier)
+    assert page.runs.item(0, 2).text() != "12.5"
+    page.hide()
+
+
+def test_a_new_series_from_one_set_up(app, page, tmp_path, monkeypatch):
+    """Item 55: the settings of 064_4000 into a new configuration of other videos and depth."""
+    from PySide6.QtWidgets import QInputDialog
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("064_1465", True))
+    base = _series(tmp_path)
+    d = tmp_path / "new"
+    d.mkdir()
+    for f in ("0900", "0960", "1110"):
+        (d / f"064_1465_{f}.mp4").write_bytes(b"0")
+    page.set_folder(d)
+    assert page.new(d / "064_1465_{freq}.mp4")
+    assert page.series_bar.isVisibleTo(page)
+    i = page.series_bar.base_box.findData(str(base))
+    if i < 0:                                                     # the base is offered from the library
+        page.series_bar.set_candidates([base])
+        i = 0
+    page.series_bar.base_box.setCurrentIndex(i)
+    assert page.series_bar.depth.value() == 400
+    page.series_bar.depth.setValue(146.5)
+    page.series_bar.copy_button.click()
+    assert page.name_edit.text() == "064_1465" and page.depth_spin.value() == 146.5
+    assert page.video_edit.text().endswith("064_1465_{freq}.mp4") and page.calib_edit.text() == ""
+    assert page.run_codes() == ["0900", "0960", "1110"]
+    assert page.runs.item(2, 2).text() == ""                      # 1110: a new window to fill in
+    assert page.roi_spins["roi"]["y_min"].value() == load_config(base).roi.y0 + 1
+    assert "Settings copied from 064_4000" in page.banner.text() and "1110" in page.banner.text()
+    page.undo()                                                   # back to the empty new configuration
+    assert page.depth_spin.value() != 146.5 or page.roi_spins["roi"]["y_min"].value() != load_config(base).roi.y0 + 1

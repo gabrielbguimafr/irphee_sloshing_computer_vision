@@ -3,6 +3,7 @@ processes on a small synthetic experiment (results identical to the
 sequential run, from the command line and from the interface)."""
 
 import filecmp
+import json
 import os
 import time
 
@@ -137,6 +138,11 @@ def _same_outputs(a, b):
         if n.endswith(".npz"):
             x, y = np.load(a / n), np.load(b / n)
             for k in x.files:
+                if k == "provenance":                 # the settings used: the same, saved at another time
+                    px, py = json.loads(str(x[k])), json.loads(str(y[k]))
+                    px.pop("when"), py.pop("when")
+                    assert px == py, n
+                    continue
                 assert np.array_equal(x[k], y[k], equal_nan=x[k].dtype.kind == "f"), (n, k)
         else:
             assert filecmp.cmp(a / n, b / n, shallow=False), n

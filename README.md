@@ -190,6 +190,23 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
   values that changed are rewritten. A saved configuration is used by
   Processing right away. *Edit…* on the Processing page opens the same file
   here.
+- **Undo / Redo** (↶ ↷ in the top bar, **Ctrl+Z** / **Ctrl+Y** or
+  Ctrl+Shift+Z): every change of the form is a step — a field, a ROI drawn
+  on the frame, a cell of the run table, the settings copied from another
+  series. In a text or number field, Ctrl+Z first undoes the typing of that
+  field; then the form. The tooltip of the buttons says what the step
+  changes. Undoing back to the file as saved clears the *Save •* mark.
+- **A new series from one already set up.** While a new configuration is not
+  saved, a bar offers *Start from an existing series*: choose one (same tank
+  and camera), its water depth for the new series, and *Copy its settings*.
+  Copied: tank, ROIs, detection and filter, reading, outputs and the
+  calibration choices. The new configuration keeps its name, its videos and
+  its results folder. The runs are the frequencies of the new videos: those
+  the base series had keep their time windows, the others are listed to be
+  filled in, and the base frequencies without a video here are reported.
+  Never copied: the calibration itself (new videos need their own). Then
+  check the surface ROI on the frame of the new videos (with another depth
+  the water line moves) and calibrate. Ctrl+Z undoes the copy.
 - **Videos and results**: the video pattern (*Pick a video…* turns one of
   the videos into the pattern with `{freq}`) and **where the results go**:
   *Choose folder…* (creates `data/` and `figures/` inside), *slosh results/*
@@ -243,7 +260,9 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    default) moves a click onto the dark centre of the dot (the blob detector
    of the tracking); *Snap walls to the edge* onto the strongest vertical
    edge nearby. The points of the calibration in use are shown when the page
-   opens, so it can be checked or redone.
+   opens, so it can be checked or redone. **Undo / Redo** (↶ ↷, Ctrl+Z /
+   Ctrl+Y): each click is a step, and so is each choice (scale, still water,
+   centre, rest frames).
 3. **Scale**: from the **walls** (tank width `[tank] width_mm` ÷ distance
    between the inner walls — recommended), from the **dots** (real dot
    distance ÷ their distance in px) or a **fixed** value. The three values
@@ -261,6 +280,28 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    where the configuration expects them (Processing uses it right away), and
    — unless unticked — the settings used to `[calibration]` of the `.toml`
    (comments kept). Changing a point after running asks to run again.
+
+**Check of the calibration in use.** On every frame shown, the calibration in
+use is drawn over it (dark blue, dashed: walls, dots at rest, still water,
+centre; *Calibration in use* in the bar switches the drawing) and checked
+against what the frame shows (green: the edges of the walls, the dots, the
+still water found there). The verdict — *Calibration in use: ok* or
+*suspect* — is in the top bar and, with the reasons, under the title:
+
+- walls taken from MATLAB's `offsets_paredes.mat` instead of being marked on
+  this setup;
+- a fixed scale or the scale of the dots more than 0.5 % from the scale the
+  walls give;
+- a wall more than 3 px from where the calibration puts it, the dots not at
+  their distance at rest (± 4 px: the camera moved or zoomed), the still
+  water more than 6 px from `y_ref`;
+- ROIs or dot enhancement other than those of the calibration.
+
+A frame where the tank is a few pixels from rest (the first frames of a
+forced video) is accounted for: the walls are compared with the tank where
+the dots put it. Nothing is corrected: *suspect* means make the calibration
+again. The Processing page shows the same verdict (from the files only) on
+its calibration chip.
 
 ### Processing page
 
@@ -289,7 +330,15 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    the beginning* (it stays ticked; nothing of the interrupted run is kept),
    *Video not found*. Videos can be ticked or unticked while the queue runs.
    A finished video leaves the queue (tick it again to redo it). The *Log*
-   panel shows the same messages as `slosh run`. While the queue runs, the
+   panel shows the same messages as `slosh run`. **Outdated results**: every
+   video saved records the settings it was processed with (in its
+   `result_<f>.npz`: ROIs, time window, tank, filter and detection, decoder,
+   tank centre, analyses, error bars, the calibration file, and whether only
+   a few frames were processed). When the configuration or the calibration
+   changes, the videos processed with other settings show *Not selected ·
+   outdated* with what changed on hover, a chip *N videos outdated — tick
+   them* appears, and *Outdated (N)* among the selection buttons ticks only
+   those. Results saved before this record existed are not judged. While the queue runs, the
    line above the list gives the **time left of the whole queue** (*about
    12:30 left*). A video whose frames go wrong is marked **⚠** — live, while
    it is processed, and after it is done (*Done ⚠*) — with the reasons on
@@ -1204,6 +1253,8 @@ src/slosh/
   physics.py        natural frequency, CM, amplitudes and phase lag
   stats.py          error bars and per-cycle peaks
   quality.py        quality flags of every frame (dot rebuilt, no dot, surface lost/kept) and warnings
+  calcheck.py       is the calibration in use right for this setup? (files and a frame: ok / suspect)
+  provenance.py     the settings each video was processed with; which results are out of date
   pipeline.py       processing of each video and writing of the outputs
   parallel.py       several videos at once (processes, thread budget, slosh bench)
   library.py        configuration library: list, summary, duplicate
@@ -1219,6 +1270,8 @@ src/slosh/
                       naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;
                       recent.py: the summary under each recent folder)
     configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
+                      history.py: undo / redo of the forms; new_series.py: a new series
+                      from one already set up;
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
     processing.py     Processing page; worker.py runs the pipeline in a thread,

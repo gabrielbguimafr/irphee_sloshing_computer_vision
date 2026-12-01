@@ -859,6 +859,26 @@ with \emph{Show the filter channel}, the grey levels the filter works on (the
 surface must be a clear edge). Useful to compare filters and decoders.}
 \end{figure}
 
+\paragraph{Undo and redo.} $\curvearrowleft$ / $\curvearrowright$ in the top bar,
+\key{Ctrl+Z} / \key{Ctrl+Y} (or \key{Ctrl+Shift+Z}). Every change of the form is
+a step: a field, a ROI drawn on the frame, a cell of the run table, the
+settings copied from another series. In a text or number field \key{Ctrl+Z}
+first undoes the typing of that field, then the form. The tooltip of the
+buttons says what the step changes; undoing back to the file as saved clears
+the unsaved mark.
+
+\paragraph{A new series from one already set up.} While a new configuration is
+not saved, a bar offers \menu{Start from an existing series}: a configuration
+of the same tank and camera, the water depth of the new series, and
+\menu{Copy its settings}. Copied: tank, ROIs, detection and filter, reading,
+outputs and the calibration choices; the new configuration keeps its name,
+videos and results folder. The runs are the frequencies of the new videos:
+those the base series had keep their time windows, the others are listed to be
+filled in, and the base frequencies without a video here are reported. The
+calibration itself is never copied: the new videos need their own. Check the
+surface ROI on the frame of the new videos (with another depth the water line
+moves), then calibrate. \key{Ctrl+Z} undoes the copy.
+
 Other details: the mouse wheel scrolls the form and never changes a field
 that has not been clicked; leaving the page or the program with unsaved
 changes asks first; \menu{Edit\ldots} on the Processing page opens the same
@@ -902,6 +922,31 @@ The calibration of \S\ref{sec:calibration} on the frame, without the command lin
         Changing anything after a run asks to run again.
 \end{enumerate}
 
+\key{Ctrl+Z} / \key{Ctrl+Y} (and the buttons of the top bar) undo and redo
+each click and each choice (scale, still water, centre, rest frames).
+
+\paragraph{Check of the calibration in use.} On every frame shown, the
+calibration in use is drawn over it (dark blue, dashed: walls, dots at rest,
+still water, centre) together with what the frame shows (green: the edges of
+the walls, the dots, the still water found there), and checked
+(\code{slosh.calcheck}). The verdict, \emph{ok} or \emph{suspect}, is in the
+top bar and, with the reasons, under the title:
+
+\begin{itemize}
+  \item walls taken from MATLAB's \code{offsets\_paredes.mat} instead of marked on this setup;
+  \item a fixed scale, or the scale of the dots, more than 0.5\,\% from the scale the walls give;
+  \item a wall more than 3~px from where the calibration puts it; the dots not
+        at their distance at rest ($\pm$4~px: the camera moved or zoomed); the
+        still water more than 6~px from $y_\text{ref}$;
+  \item ROIs or dot enhancement other than those of the calibration.
+\end{itemize}
+
+A frame where the tank is a few pixels from rest (the first frames of a forced
+video) is accounted for: the walls are compared with the tank where the dots
+put it. Nothing is corrected: \emph{suspect} means make the calibration again
+(the experimental rule of \S\ref{sec:calibration}). The calibration chip of the
+Processing page shows the same verdict from the files only.
+
 \subsection{Processing}\label{sec:gui-processing}
 
 \begin{figure}[H]
@@ -933,7 +978,15 @@ folders of the configuration file} undoes it).
 \emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- restarts from
 the beginning} (it stays ticked; nothing of the interrupted run is kept),
 \emph{Video not found}. \menu{All}, \menu{None} and \menu{Not processed} help
-ticking. Videos can be ticked or unticked while the queue runs. While it runs,
+ticking. Videos can be ticked or unticked while the queue runs.
+\textbf{Outdated results}: every video saved records, in its
+\code{result\_<f>.npz}, the settings it was processed with (ROIs, time window,
+tank, filter and detection, decoder, tank centre, analyses, error bars, a
+fingerprint of the calibration file, and whether only a few frames were
+processed). A video processed with other settings than the configuration has
+now shows \emph{Not selected $\cdot$ outdated} (what changed on hover); a chip
+\emph{N videos outdated --- tick them} and the button \menu{Outdated (N)} tick
+only those. Results saved before this record existed are not judged. While it runs,
 the line above the list gives the time left of the whole queue: the frames
 still to do (the rest of the running videos and the time windows of the
 waiting ones) divided by the frames per second of the processing (the sum of

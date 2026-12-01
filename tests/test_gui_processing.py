@@ -669,3 +669,30 @@ def test_results_find_the_replay_and_the_video_of_a_frequency(app, page, tmp_pat
     assert page.show_replay(data, "0900") and page.replay_slider.value() == 0 and not page._live
     assert page.video_of(data, "0900") == tmp_path / "videos" / "exp_0900.mp4"
     assert page.video_of(data, "1000") is None                            # the file does not exist
+
+
+def test_videos_processed_with_other_settings_are_outdated(app, page, tmp_path):
+    """Item 54: after the surface ROI changes, the videos processed before are marked outdated."""
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    assert not page._outdated and not page.outdated_button.isEnabled()
+    (tmp_path / "test.toml").write_text(CONFIG.replace("y_min = 1\ny_max = 40", "y_min = 2\ny_max = 40", 1),
+                                        encoding="utf-8")
+    page.load_config(tmp_path / "test.toml")
+    assert sorted(page._outdated) == ["0900", "0950"] and page._outdated["0900"] == ["surface ROI"]
+    assert page.outdated_button.text() == "Outdated (2)" and page.outdated_button.isEnabled()
+    assert page.tree.topLevelItem(0).text(2) == "Not selected · outdated  ⚠"
+    assert "processed with other settings (surface ROI)" in page.tree.topLevelItem(0).toolTip(2)
+    chips = [w.text() for w in page.findChildren(type(page.outdated_button)) if "outdated" in w.text()]
+    assert "2 videos outdated — tick them" in chips
+    page.none_button.click()
+    page.tick_outdated()
+    assert [j.state for j in page.queue.jobs] == ["waiting", "waiting", "missing"]
+    assert page.tree.topLevelItem(0).text(2) == "Waiting  #1 · outdated  ⚠"
+    page.queue.set_checked(1, False)
+    page.start()                                                  # 0900 again: no longer outdated
+    _wait(app, page)
+    assert list(page._outdated) == ["0950"] and page.outdated_button.text() == "Outdated (1)"
+    page.load_config(tmp_path / "test.toml")
+    assert list(page._outdated) == ["0950"]
