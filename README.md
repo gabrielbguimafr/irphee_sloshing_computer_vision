@@ -59,7 +59,10 @@ the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 
-- **Home** opens an experiment folder and shows what is inside — the
+- **Home** starts on the recent folders, each with a line such as *18
+  videos + free decay · processed 18/18 ✓ · opened today 14:02* (as Home last
+  read it: the card does not scan the folders, so it opens at once). It opens
+  an experiment folder and shows what is inside — the
   frequency videos (with Ω), the free-decay video, the calibration and the
   results — with a type filter, search and a preview (first frame and
   metadata of a video, calibration values, content of the `.dat` files,
@@ -1098,7 +1101,8 @@ src/slosh/
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (scan.py: Qt-free folder logic; progress.py: the steps of the
                       experiment read from disk; reveal.py: show a file in the file manager;
-                      naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4)
+                      naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;
+                      recent.py: the summary under each recent folder)
     configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
