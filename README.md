@@ -828,7 +828,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `description` | `""` | what this series is (depth, fill level, dye…): shown in the configuration library |
 | `[analysis] x_hat` | `true` | horizontal CM: X̂, the phase lag relative to the tank, crests and troughs, η |
 | `[analysis] y_hat` | `true` | vertical CM: Ŷ |
-| `[analysis] rotation` | `false` | tank angle θ(t) from the line of the two dots, relative to rest: θ̂ and the phase lag CM × θ (see *Tank rotation* below). Off, the angle is only checked: a warning when the tank turns more than 0.1°. With `x_hat` and `y_hat` both off the free surface is not detected at all (only the dots are tracked: much faster) |
+| `[analysis] rotation` | `false` | tank angle θ(t) from the line of the two dots, relative to rest: θ̂ and the phase lag CM × θ; the CM, the amplitudes and η are then those of the tank frame (see *Tank rotation* and *Tank frame* below). Off, the angle is only checked: a warning when the tank turns more than 0.1°. With `x_hat` and `y_hat` both off the free surface is not detected at all (only the dots are tracked: much faster) |
 | `[detection] filter_mode` | `"V_drop"` | surface detection filter (see *Surface filters* below) |
 | `[detection] threshold` | the filter's | minimum gradient accepted as the surface (negative for `_drop`) |
 | `[detection] liquid_rgb`, `air_rgb` | — | `[R, G, B]` of the liquid and of the air, for `color_rise` |
@@ -999,9 +999,24 @@ on a dot is about 0.01°. A frame where a dot was rebuilt from the other one, or
 touched the top or bottom of `[roi_dots]`, has no angle (NaN): **make the dot
 ROI tall enough for the dots to go up and down** (the log warns when they
 touch it). With the rotation analysis on, a hidden dot is rebuilt along the
-line turned by the last angle. *Stage 1:* the angle and its files; the walls,
-the centre line and the CM in the frame of the tank come next — until then
-X̂ and Ŷ are those of a tank that only translates.
+line turned by the last angle.
+
+**Tank frame** (rotation analysis on). The mid-point of the dots and the angle
+of their line give the rigid motion of the tank in every frame — rotation about
+the hexapod pivot, translation, or both; the pivot need not be known. The
+surface is still detected in the columns of the image, then every point is
+carried back to where it is on the tank at rest (the calibration): the walls,
+the centre line, the still-water line and the η grid stay where they were
+calibrated, and the CM, the wall amplitudes, the crests and troughs and η are
+those of the tank frame. A static tilt is then a CM displacement (the water
+stays horizontal, the tank does not): a tank turned by θ with still water has
+X_CM = −tan θ · ⟨ξ²⟩ / H. On a synthetic tank turning ±4° about a pivot 300 px
+below the dots the CM is within 0.02 mm of that, frame by frame; the same video
+without the tank frame is 3.7 mm off (more than half the signal). With the
+tank only translating, both give the same X̂. The tracker then checks that the
+dots keep their distance of rest (±4 px) instead of the ±20 px from rest of V12,
+which a far pivot exceeds. The tank position (phase lag CM × tank) is still the
+horizontal motion of the mid-point of the dots. The animation is not tilted yet.
 
 **Profile η(x, t)** — recorded in the tank frame of reference, as if the tank
 were still:

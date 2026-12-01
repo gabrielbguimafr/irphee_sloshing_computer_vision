@@ -244,6 +244,9 @@ class TrackerParams:
     # frame, before the position is held; always for a dot without template
     blob_fallback: bool = True
     blob_max_dy: float = 20.0   # the blob centre must stay this close (px) to the last y
+    # rotation analysis: the jump gate vs the rest position is replaced by a rigidity
+    # gate (a rotation about a far pivot moves the dots more than max_dot_jump)
+    max_rigid_change: float = 4.0   # px the distance between the dots may differ from rest
 
 
 @dataclass
@@ -295,6 +298,7 @@ class DotTracker:
         self.n_blob = [0, 0]        # frames rescued by the blob fallback, per dot
         self.n_both_lost = 0        # frames where the primary detection lost both dots
         self.n_held = 0             # frames with no dot at all (last position held)
+        self.n_rigid = 0            # rotation: frames where a dot broke the distance of rest
         self.has_tpl = [t is not None and np.asarray(t).size > 0 for t in (self.tpl_l, self.tpl_r)]
         if not all(self.has_tpl):
             sides = " and ".join(n for n, h in zip(("left", "right"), self.has_tpl) if not h)
@@ -366,10 +370,25 @@ class DotTracker:
         # STEP gate (only while tracking)
         if self.ok_prev[side] and ok and not np.isnan(self.last[i]) and abs(x - self.last[i]) > p.max_dot_step:
             return False
-        # JUMP gate vs. the video's rest position
-        if ok and not np.isnan(self.vid_anchor[i]) and abs(x - self.vid_anchor[i]) > p.max_dot_jump:
+        # JUMP gate vs. the video's rest position (rotation: the rigidity gate in update)
+        if (not self.rotation and ok and not np.isnan(self.vid_anchor[i])
+                and abs(x - self.vid_anchor[i]) > p.max_dot_jump):
             return False
         return bool(ok)
+
+    def _rigid(self, now, ok) -> None:
+        """Rotation analysis: both dots found but not at the distance of rest (the tank is
+        rigid) -> the one that moved more since the last frame is dropped (rebuilt from
+        the other)."""
+        if not (ok[0] and ok[1]) or np.isnan(self.dist_x):
+            return
+        d = np.hypot(now[2] - now[0], now[3] - now[1])
+        if abs(d - np.hypot(self.dist_x, self.dist_y)) <= self.p.max_rigid_change:
+            return
+        step = [np.hypot(now[2 * s] - self.last[2 * s], now[2 * s + 1] - self.last[2 * s + 1]) for s in (0, 1)]
+        bad = int(np.nan_to_num(step[1], nan=np.inf) > np.nan_to_num(step[0], nan=np.inf))
+        ok[bad] = False
+        self.n_rigid += 1
 
     # -- one frame ------------------------------------------------------------
     def update(self, roi, label="") -> tuple[float, float, float, float, bool, bool]:
@@ -383,6 +402,10 @@ class DotTracker:
             i = 2 * side
             if self.ok_prev[side] and not np.isnan(self.last[i]):
                 anc += self.last[i : i + 2]
+            elif self.rotation and not np.isnan(self.last[i]):
+                # the dots go up and down with the angle: the mean of the first period
+                # (vid_anchor) can be farther than the search window, the last position is not
+                anc += self.last[i : i + 2]
             elif not np.isnan(self.vid_anchor[i]):
                 anc += self.vid_anchor[i : i + 2]
             else:
@@ -392,6 +415,8 @@ class DotTracker:
             roi, tuple(anc), p.search_radius_x, p.search_radius_y, p.score_min, p.blob_max_dy)
         now = [xl, yl, xr, yr]
         ok = [self._gate(0, xl, okl), self._gate(1, xr, okr)]
+        if self.rotation:
+            self._rigid(now, ok)
 
         # BLOB FALLBACK: both dots lost, so neither can be rebuilt from the other
         fallback = [False, False]
@@ -478,4 +503,4 @@ class DotTracker:
         """Frame counts of the tracking (for the log)."""
         return {"frames": self.n_frames, "recon_l": self.n_recon[0], "recon_r": self.n_recon[1],
                 "both_lost": self.n_both_lost, "blob_l": self.n_blob[0], "blob_r": self.n_blob[1],
-                "held": self.n_held, "edge": self.n_edge}
+                "held": self.n_held, "edge": self.n_edge, "rigid": self.n_rigid}

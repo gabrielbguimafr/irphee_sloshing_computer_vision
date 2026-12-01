@@ -87,7 +87,7 @@ description = ""      # what this series is (depth, fill level, dye…): shown i
 [analysis]            # what the processing computes (the surface is only detected for X̂ / Ŷ)
 x_hat = true          # horizontal CM: X̂, phase lag, crests and troughs, η
 y_hat = true          # vertical CM: Ŷ
-rotation = false      # tank angle θ(t) from the line of the two dots: θ̂, phase lag CM × θ
+rotation = false      # tank angle θ(t) from the line of the two dots: θ̂, phase lag CM × θ; CM and η in the tank frame
 
 [paths]
 video = ""            # {freq} is replaced by 0900, 0905...

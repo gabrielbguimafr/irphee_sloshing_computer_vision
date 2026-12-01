@@ -431,8 +431,9 @@ class ConfigurationPage(QWidget):
         self.analysis_boxes["y_hat"].setToolTip("Vertical centre of mass of the liquid: Ŷ")
         self.analysis_boxes["rotation"].setToolTip(
             "Angle θ(t) of the tank from the line of the two dots, relative to its angle at rest: θ̂ and the phase "
-            "lag of the CM relative to θ.\nOff: the angle is only checked (a warning in the log when the tank "
-            "turns more than 0.1°).")
+            "lag of the CM relative to θ. The CM, the wall amplitudes and η are then computed in the frame of "
+            "the tank (walls and centre line turn and move with it).\nOff: the angle is only checked (a warning "
+            "in the log when the tank turns more than 0.1°).")
         arow = QWidget()
         ah = QHBoxLayout(arow)
         ah.setContentsMargins(0, 0, 0, 0)
@@ -514,7 +515,8 @@ class ConfigurationPage(QWidget):
         if not on & {"x_hat", "y_hat"}:
             text = "Only the dots are tracked: the free surface is not detected (much faster)."
         elif "rotation" in on:
-            text = "The angle of the tank is measured from the line of the two dots, relative to its angle at rest."
+            text = ("The angle of the tank is measured from the line of the two dots, relative to its angle at "
+                    "rest; the CM and η are those of the tank frame.")
         else:
             text = ""
         self.analysis_note.setText(text)
