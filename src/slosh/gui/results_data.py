@@ -4,6 +4,11 @@
   or a single file. Current slosh names and legacy MATLAB names are both
   recognised (``slosh.filenames``); other ``.dat`` files are kept as "other"
   and can be plotted column by column.
+- A table from elsewhere (``.dat``, ``.txt``, ``.csv``, ``.xlsx``: a paper,
+  MATLAB, a spreadsheet; see :mod:`slosh.gui.tables`) is a set of its own
+  whose curves (columns x / y / error, chosen in the interface) go on one
+  plot: the plot of the tables, or a response curve / time series of slosh
+  to compare with.
 - :data:`VIEWS`: the plots the page offers (response curves × Ω, time series,
   other files).
 - :func:`build_curves`: the curves of one view for several sets at once
@@ -25,6 +30,7 @@ import numpy as np
 
 from ..filenames import classify_name, find_response, find_series
 from ..matlab_compat import findpeaks
+from .tables import Table, TablePlot, curve_data, guess_curves, read_table
 
 # colours that read well on the light and on the dark theme
 PALETTE = ["#3d8fd9", "#e5534b", "#57ab5a", "#c69026", "#b083f0", "#39c5cf",
@@ -89,12 +95,13 @@ VIEWS: list[View] = [
          "ζ / w (%)", "ζ/w", " %", (Sub(1, None, "crests"), Sub(2, None, "troughs"))),
     View("s_hysteresis", "series", "hysteresis", "Hysteresis loop: CM × tank", "Tank position (mm)",
          "CM X (mm)", "CM X", " mm"),
-    View("other", "other", "", "Other .dat files (column 1 = x)", "column 1", "columns 2…",
+    View("other", "other", "", "Tables and other files (.dat, .csv, .xlsx)", "x", "y",
          "y", ""),
 ]
 VIEW_BY_KEY = {v.key: v for v in VIEWS}
 GROUP_NAMES = {"response": "Response curves (all frequencies)", "series": "Time series (per frequency)",
-               "other": "Other files"}
+               "other": "Tables and other files"}
+TABLE_MARKERS = ["o", "s", "^", "D", "v", "P", "X", "<", ">"]
 
 
 # =========================================================================
@@ -107,8 +114,17 @@ class ResultSet:
     response: dict[str, Path] = field(default_factory=dict)
     series: dict[tuple[str, str], Path] = field(default_factory=dict)   # (kind, freq) -> file
     other: dict[str, Path] = field(default_factory=dict)                # file name -> file
+    tables: list[Table] = field(default_factory=list)                   # a table from elsewhere
+    plots: list[TablePlot] = field(default_factory=list)                # … and how each is plotted
     color: str = PALETTE[0]
     visible: bool = True
+
+    @property
+    def is_table(self) -> bool:
+        return bool(self.tables)
+
+    def table_targets(self) -> set[str]:
+        return {pl.target for pl in self.plots if pl.curves}
 
     @property
     def is_folder(self) -> bool:
@@ -120,6 +136,8 @@ class ResultSet:
         return sorted(f for (k, f) in self.series if k == kind)
 
     def has_view(self, view: View) -> bool:
+        if view.key in self.table_targets():
+            return True
         if view.group == "response":
             return view.kind in self.response
         if view.group == "series":
@@ -127,6 +145,13 @@ class ResultSet:
         return bool(self.other)
 
     def summary(self) -> str:
+        if self.tables:
+            n = sum(len(pl.curves) for pl in self.plots)
+            where = sorted({VIEW_BY_KEY[pl.target].title for pl in self.plots if pl.curves
+                            and pl.target in VIEW_BY_KEY})
+            sheets = f"{len(self.tables)} sheets, " if len(self.tables) > 1 else ""
+            return (f"table: {sheets}{n} curve{'s' if n != 1 else ''}" + (f" on {', '.join(where)}" if where else
+                                                                         " (none chosen: right-click → Columns)"))
         n_f = len({f for (_k, f) in self.series})
         parts = []
         if self.response:
@@ -167,6 +192,21 @@ def scan_folder(folder: Path, label: str | None = None) -> ResultSet:
     for p in sorted(folder.glob("*.dat")):
         if p.is_file():
             _add_file(rs, p)
+    return rs
+
+
+def is_result_file(path: Path) -> bool:
+    """A file slosh (or the MATLAB code) wrote: read by name, not as a table."""
+    return Path(path).suffix.lower() == ".dat" and classify_name(Path(path).name) is not None
+
+
+def load_table(path: Path, label: str | None = None) -> ResultSet:
+    """A table from elsewhere as its own set, with a first guess of its curves
+    (on the plot of the tables). Raises tables.TableError when it cannot be read."""
+    path = Path(path)
+    rs = ResultSet(label or path.stem, path)
+    rs.tables = read_table(path)
+    rs.plots = [TablePlot(guess_curves(t) if k == 0 else []) for k, t in enumerate(rs.tables)]
     return rs
 
 
@@ -227,6 +267,7 @@ class Curve:
     marker: str = "o"
     color: str = ""
     linestyle: str = "-"
+    table: bool = False       # from a table of elsewhere (styled by table_curves)
 
 
 LINESTYLES = ["-", "--", ":", "-."]
@@ -245,6 +286,43 @@ def available_items(view: View, sets: list[ResultSet]) -> list[str]:
     return sorted(found)
 
 
+def table_curves(view: View, sets: list[ResultSet]) -> list[Curve]:
+    """The curves of the tables placed on ``view``, styled: the colour of their set
+    (several curves of one table: the next colours), markers / lines as chosen."""
+    out: list[Curve] = []
+    for si, rs in enumerate(sets):
+        if not rs.visible or not rs.tables:
+            continue
+        k = 0
+        n_curves = sum(len(pl.curves) for pl in rs.plots if pl.target == view.key)
+        for t, pl in zip(rs.tables, rs.plots):
+            if pl.target != view.key:
+                continue
+            for spec in pl.curves:
+                if not (0 <= spec.y < t.data.shape[1]) or spec.x >= t.data.shape[1]:
+                    continue
+                x, y, err = curve_data(t, spec, pl.x_scale, pl.y_scale)
+                ycol = t.columns[spec.y]
+                sub = ycol.split(":", 1)[1].strip() if ":" in ycol else ycol
+                if spec.label:
+                    label = spec.label
+                elif n_curves > 1:
+                    label = f"{rs.label} · {sub}" + (f" [{t.sheet}]" if len(rs.tables) > 1 else "")
+                else:
+                    label = rs.label
+                color = rs.color if k == 0 else PALETTE[(PALETTE.index(rs.color) + k) % len(PALETTE)
+                                                        if rs.color in PALETTE else k % len(PALETTE)]
+                c = Curve(x, y, err, label, si, "", sub, rs.source, "", color, "-")
+                c.table = True
+                if pl.style in ("markers", "both"):
+                    c.marker = TABLE_MARKERS[k % len(TABLE_MARKERS)]
+                if pl.style == "markers":
+                    c.linestyle = "none"
+                out.append(c)
+                k += 1
+    return out
+
+
 def build_curves(view: View, sets: list[ResultSet], items: list[str] | None = None,
                  errors: list[str] | None = None) -> list[Curve]:
     """Curves of ``view`` for the visible sets; ``items`` = frequencies/files to show.
@@ -254,14 +332,14 @@ def build_curves(view: View, sets: list[ResultSet], items: list[str] | None = No
     errors = errors if errors is not None else []
     raw: list[Curve] = []
     for si, rs in enumerate(sets):
-        if not rs.visible:
+        if not rs.visible or rs.is_table:
             continue
         try:
             raw += _curves_of_set(view, rs, si, items or [])
         except Exception as e:  # noqa: BLE001 — one bad file does not hide the others
             errors.append(f"{rs.label}: {e}")
     _style(raw, sets)
-    return raw
+    return raw + table_curves(view, sets)
 
 
 def _curves_of_set(view: View, rs: ResultSet, si: int, items: list[str]) -> list[Curve]:
@@ -427,5 +505,6 @@ def find_peaks_auto(x: np.ndarray, y: np.ndarray) -> Peaks:
 
 
 __all__ = ["VIEWS", "VIEW_BY_KEY", "GROUP_NAMES", "View", "Sub", "ResultSet", "Curve", "Peaks",
-           "scan_folder", "load_file", "read_dat", "build_curves", "available_items",
+           "scan_folder", "load_file", "load_table", "is_result_file", "read_dat", "build_curves",
+           "available_items", "table_curves",
            "find_peaks_auto", "freq_label", "default_label", "PALETTE"]

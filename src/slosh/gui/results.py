@@ -7,6 +7,12 @@ read-out of the nearest point, optional error bars and peak markers.
 Sources: Add folder…, Add files…, drag and drop, "Show in Results" on the
 Home page, and automatically the output folder of the Processing page after
 every finished video.
+
+Tables from elsewhere (``.dat``, ``.txt``, ``.csv``, ``.xlsx``: a paper,
+MATLAB, a spreadsheet) are plotted together with the results: the dialog of
+:mod:`slosh.gui.table_dialog` chooses their columns and the plot they go on.
+*Export data…* writes the curves of the plot shown to ``.csv``, ``.xlsx`` or
+``.dat`` (to plot them elsewhere, or to edit and load them back).
 """
 
 from __future__ import annotations
@@ -49,9 +55,15 @@ from .results_data import (
     build_curves,
     find_peaks_auto,
     freq_label,
+    is_result_file,
     load_file,
+    load_table,
     scan_folder,
 )
+from .tables import TABLE_EXT, TableError, write_table
+
+TABLE_FILTER = ("Data and tables (*.dat *.txt *.csv *.xlsx *.xlsm);;Result files (*.dat);;"
+                "Excel (*.xlsx *.xlsm);;CSV (*.csv);;All files (*)")
 
 HOVER_RADIUS_PX = 25
 FONT = {"font.family": ["Arial", "DejaVu Sans"], "font.size": 9.5,
@@ -194,8 +206,9 @@ class ResultsPage(QWidget):
                                           "files adds each of its sub-folders that has some.")
         self.add_folder_button.clicked.connect(self._choose_folder)
         self.add_files_button = QPushButton("Add files…")
-        self.add_files_button.setToolTip("One or more .dat files; each one becomes its own entry,\n"
-                                          "so they can be overlaid and compared.")
+        self.add_files_button.setToolTip("Result files (.dat), or tables from elsewhere — .dat, .txt, .csv, "
+                                          ".xlsx (a paper,\nMATLAB, a spreadsheet) — to plot together with "
+                                          "the results. Each file is its own entry.")
         self.add_files_button.clicked.connect(self._choose_files)
         self.remove_button = QPushButton("Remove")
         self.remove_button.clicked.connect(self.remove_selected)
@@ -219,8 +232,8 @@ class ResultsPage(QWidget):
         self.set_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.set_list.customContextMenuRequested.connect(self._set_menu)
         self.set_list.itemChanged.connect(self._set_changed)
-        hint = QLabel("Tick = shown · double-click = rename · right-click = colour.\n"
-                      "You can also drop .dat files or folders here.")
+        hint = QLabel("Tick = shown · double-click = rename · right-click = colour, columns of a table.\n"
+                      "You can also drop folders or .dat, .csv, .xlsx files here.")
         hint.setObjectName("mutedText")
         hint.setWordWrap(True)
 
@@ -282,6 +295,11 @@ class ResultsPage(QWidget):
         self.save_button = QPushButton("Save figure…")
         self.save_button.setToolTip("PNG, PDF or SVG with a white background (for reports)")
         self.save_button.clicked.connect(self._save_figure)
+        self.export_button = QPushButton("Export data…")
+        self.export_button.setToolTip("The curves of this plot as columns (x, y, error of each) in .csv, .xlsx "
+                                      "or .dat:\nto plot them in another program, or to edit them and load them "
+                                      "back here (Add files…)")
+        self.export_button.clicked.connect(self._export_data)
         self.hover = HoverTool(self.canvas, self.toolbar, self._set_readout)
 
         bar = QHBoxLayout()
@@ -294,6 +312,7 @@ class ResultsPage(QWidget):
         bar2 = QHBoxLayout()
         bar2.addWidget(self.toolbar)
         bar2.addStretch(1)
+        bar2.addWidget(self.export_button)
         bar2.addWidget(self.save_button)
 
         info = QFrame()
@@ -352,22 +371,73 @@ class ResultsPage(QWidget):
         self._sets_changed(new=added)
         return added
 
-    def add_files(self, files) -> list[ResultSet]:
-        added = []
+    def add_files(self, files, ask: bool = False) -> list[ResultSet]:
+        """Result files by their names; any other table (.dat, .txt, .csv, .xlsx) as a
+        table from elsewhere. ``ask``: one table added → the dialog of its columns."""
+        added, tables, problems = [], [], []
         for p in map(Path, files):
-            if p.suffix.lower() != ".dat" or not p.is_file():
-                self.message.emit(f"Not a .dat file: {p.name}")
+            if not p.is_file():
+                problems.append(f"{p.name}: not found")
+                continue
+            if p.suffix.lower() not in TABLE_EXT + (".xls",):
+                problems.append(f"{p.name}: not a .dat, .txt, .csv or .xlsx file")
                 continue
             self.last_dir = p.parent
-            if self.find_set(p) is None:
+            if self.find_set(p) is not None:
+                continue
+            if is_result_file(p):
                 added.append(self._add_set(load_file(p)))
+                continue
+            try:
+                rs = load_table(p)
+            except (TableError, OSError) as e:
+                problems.append(str(e))
+                continue
+            except Exception as e:  # noqa: BLE001 — a broken file must not stop the others
+                problems.append(f"{p.name}: {type(e).__name__}: {e}")
+                continue
+            added.append(self._add_set(rs))
+            tables.append(rs)
+        if problems:
+            self.message.emit("Not loaded: " + "; ".join(problems))
+        elif tables and not (ask and len(tables) == 1):
+            self.message.emit("Loaded: " + ", ".join(f"{s.label} ({s.summary()})" for s in tables))
         self._sets_changed(new=added)
+        if ask and len(tables) == 1:
+            self.open_table_dialog(tables[0], new=True)
         return added
 
-    def add_path(self, path):
+    def add_path(self, path, ask: bool = False):
         """Folder or file (Home page, drag and drop)."""
         p = Path(path)
-        return self.add_folder(p) if p.is_dir() else self.add_files([p])
+        return self.add_folder(p) if p.is_dir() else self.add_files([p], ask=ask)
+
+    # ---------------------------------------------------------------- tables from elsewhere
+    def open_table_dialog(self, rs: ResultSet, new: bool = False) -> bool:
+        """Columns of a table and the plot they go on. True when accepted."""
+        from .table_dialog import TableDialog
+        dlg = TableDialog(rs, self.current_view().key, self, apply=lambda plots: self._apply_plots(rs, plots),
+                          new=new)
+        if not self._exec_table_dialog(dlg):
+            return False
+        self._apply_plots(rs, rs.plots)
+        self.message.emit(f"{rs.label}: {rs.summary()}")
+        return True
+
+    @staticmethod
+    def _exec_table_dialog(dlg) -> int:
+        return dlg.exec()                     # replaced in the tests
+
+    def _apply_plots(self, rs: ResultSet, plots):
+        """New curves of a table: drawn, on its plot if the page shows another one."""
+        rs.plots = plots
+        self._fill_set_list()
+        self._fill_views()
+        targets = rs.table_targets()
+        if targets and self.current_view().key not in targets:
+            self._select_view(next(v.key for v in VIEWS if v.key in targets))
+        self._refresh_items()
+        self.redraw()
 
     def reload_folder(self, folder, label: str | None = None, freq: str | None = None):
         """Called by the Processing page after each finished video."""
@@ -433,6 +503,7 @@ class ResultsPage(QWidget):
         self.clear_button.setEnabled(has)
         self.reload_button.setEnabled(has)
         self.save_button.setEnabled(has)
+        self.export_button.setEnabled(has)
 
     def _set_changed(self, it: QListWidgetItem):
         if self._filling:
@@ -453,13 +524,16 @@ class ResultsPage(QWidget):
             return
         rs = self.sets[self.set_list.row(it)]
         m = QMenu(self)
+        a_table = m.addAction("Columns and plot…") if rs.is_table else None
         a_color = m.addAction("Change colour…")
         a_rename = m.addAction("Rename")
         a_open = m.addAction("Show in file explorer")
         m.addSeparator()
         a_remove = m.addAction("Remove")
         a = m.exec(self.set_list.mapToGlobal(pos))
-        if a is a_color:
+        if a is not None and a is a_table:
+            self.open_table_dialog(rs)
+        elif a is a_color:
             c = QColorDialog.getColor(QColor(rs.color), self, f"Colour of {rs.label}")
             if c.isValid():
                 rs.color = c.name()
@@ -480,10 +554,9 @@ class ResultsPage(QWidget):
             self.add_folder(p)
 
     def _choose_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add .dat files", str(self.last_dir or Path.home()),
-                                                "Data files (*.dat);;All files (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, "Add files", str(self.last_dir or Path.home()), TABLE_FILTER)
         if files:
-            self.add_files(files)
+            self.add_files(files, ask=True)
 
     def dragEnterEvent(self, ev):  # noqa: N802 (Qt API)
         if ev.mimeData().hasUrls() and any(u.isLocalFile() for u in ev.mimeData().urls()):
@@ -495,7 +568,7 @@ class ResultsPage(QWidget):
             self.add_folder(p)
         files = [q for q in paths if q.is_file()]
         if files:
-            self.add_files(files)
+            self.add_files(files, ask=True)
         ev.acceptProposedAction()
 
     # ================================================================ views
@@ -539,7 +612,10 @@ class ResultsPage(QWidget):
 
     def _choose_view_for(self, new: list[ResultSet]):
         """After loading: keep the current plot if the new data has it,
-        otherwise go to the first plot the new data offers."""
+        otherwise go to the first plot the new data offers. Tables added to results
+        keep the plot shown: they are usually there to be compared with it."""
+        if all(s.is_table for s in new) and any(not s.is_table for s in self.sets):
+            return
         v = self.current_view()
         if any(s.has_view(v) for s in new):
             return
@@ -556,13 +632,16 @@ class ResultsPage(QWidget):
     def _refresh_items(self):
         view = self.current_view()
         self.items_box.setVisible(view.group != "response")
-        self.errors_box.setVisible(view.group == "response")
+        self.errors_box.setVisible(view.group == "response" or (view.group == "other" and any(
+            s.is_table and s.visible for s in self.sets)))
         self.peaks_box.setVisible(view.group == "series" and view.kind != "hysteresis")
         self.align_box.setVisible(view.group == "series" and view.kind != "hysteresis")
         if view.group == "response":
             return
         self.items_title.setText("Frequencies" if view.group == "series" else "Files")
         avail = available_items(view, self.sets)
+        if view.group == "other" and not avail:
+            self.items_box.setVisible(False)          # only tables: they are always drawn
         sel = [x for x in self._selected[view.group] if x in avail]
         if not sel and avail:
             sel = [avail[0]]
@@ -648,7 +727,8 @@ class ResultsPage(QWidget):
 
         if not curves:
             if not self.sets:
-                msg = "No data loaded.\n\nAdd a result folder or .dat files on the left\n(or drop them here)."
+                msg = ("No data loaded.\n\nAdd a result folder, .dat files or tables (.csv, .xlsx)\n"
+                       "on the left (or drop them here).")
             elif view.group != "response" and not self.selected_items():
                 msg = "Tick one or more " + ("frequencies" if view.group == "series" else "files") + " on the left."
             else:
@@ -674,16 +754,18 @@ class ResultsPage(QWidget):
         is_resp = view.group == "response"
         for c in curves:
             kw = dict(color=c.color, label=c.label or None, linestyle=c.linestyle)
-            if is_resp:
+            if is_resp or (c.table and c.err is not None):
                 if self.errors_box.isChecked() and c.err is not None and np.any(np.isfinite(c.err)):
                     ax.errorbar(c.x, c.y, yerr=np.where(np.isfinite(c.err), c.err, 0.0), marker=c.marker, ms=5,
                                 lw=1.3, capsize=3, elinewidth=1.0, mfc=c.color, **kw)
                 else:
                     ax.plot(c.x, c.y, marker=c.marker, ms=5, lw=1.3, mfc=c.color, **kw)
+            elif c.table and c.marker:
+                ax.plot(c.x, c.y, marker=c.marker, ms=4.5, lw=1.1, mfc=c.color, **kw)
             else:
                 ax.plot(c.x, c.y, lw=1.1, **kw)
             hover.append({"x": c.x, "y": c.y, "err": c.err, "curve": c, "kind": "data", "fmt": fmt})
-            if self.peaks_box.isChecked() and view.group == "series" and view.kind != "hysteresis":
+            if self.peaks_box.isChecked() and view.group == "series" and view.kind != "hysteresis" and not c.table:
                 hover += self._peaks(ax, c, view, fmt)
 
         if is_resp:
@@ -764,6 +846,51 @@ class ResultsPage(QWidget):
                                      "Zoom: magnifier tool (drag a box); Home: back to the full view.")
 
     # ================================================================ export
+    def plotted_curves(self) -> list[Curve]:
+        """The curves of the plot shown, as drawn (time aligned if asked)."""
+        view = self.current_view()
+        curves = build_curves(view, self.sets, self.selected_items())
+        if self.align_box.isChecked() and view.group == "series" and view.kind != "hysteresis":
+            for c in curves:
+                ok = np.flatnonzero(np.isfinite(c.y))
+                if ok.size:
+                    c.x = c.x - c.x[ok[0]]
+        return curves
+
+    def export_data(self, path) -> Path | None:
+        """Every curve of the plot shown: its x, y (and error) columns, side by side."""
+        view = self.current_view()
+        curves = self.plotted_curves()
+        if not curves:
+            self.message.emit("Nothing to export: the plot is empty.")
+            return None
+        xname = view.xlabel if view.group != "other" else "x"
+        yname = view.ylabel if view.group != "other" else "y"
+        names, cols = [], []
+        for c in curves:
+            who = c.label or (f"{c.file.name} · {c.sub}" if c.sub else c.file.name)
+            names += [f"{who}: {xname}", f"{who}: {yname}"]
+            cols += [np.asarray(c.x, float), np.asarray(c.y, float)]
+            if c.err is not None and np.any(np.isfinite(c.err)):
+                names.append(f"{who}: error")
+                cols.append(np.asarray(c.err, float))
+        try:
+            out = write_table(Path(path), names, cols)
+        except (OSError, TableError) as e:
+            self.message.emit(f"Not exported: {e}")
+            return None
+        self.message.emit(f"Data exported ({len(curves)} curve{'s' if len(curves) != 1 else ''}): {out}")
+        return out
+
+    def _export_data(self):
+        start = str((self.last_dir or Path.home()) / (self.current_view().key + ".csv"))
+        path, _ = QFileDialog.getSaveFileName(self, "Export the data of the plot", start,
+                                              "CSV (*.csv);;Excel (*.xlsx);;Text for MATLAB (*.dat)")
+        if path:
+            if Path(path).suffix.lower() not in (".csv", ".xlsx", ".dat"):
+                path += ".csv"
+            self.export_data(path)
+
     def _save_figure(self):
         start = str((self.last_dir or Path.home()) / (self.current_view().key + ".png"))
         path, _ = QFileDialog.getSaveFileName(self, "Save figure", start,

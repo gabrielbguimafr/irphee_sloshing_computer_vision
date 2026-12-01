@@ -622,8 +622,8 @@ class MainWindow(QMainWindow):
         return True
 
     def _show_in_results(self, path):
-        self.results.add_path(path)
         self.show_step("Results")
+        self.results.add_path(path, ask=True)          # a table from elsewhere: the dialog of its columns
 
     def _running_changed(self, running: bool):
         row = next(r for r, s in enumerate(STEPS) if s[0] == "Processing")

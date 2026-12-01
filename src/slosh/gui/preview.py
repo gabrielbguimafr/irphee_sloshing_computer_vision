@@ -165,6 +165,27 @@ def _text(p: Path, count_columns: bool) -> dict:
     return {"fields": fields, "text": "\n".join(lines), "mono": True}
 
 
+def _table(p: Path) -> dict:
+    """A .csv / .xlsx: what the Results page will read (columns, first rows)."""
+    from .tables import TableError, read_table
+    try:
+        tables = read_table(p)
+    except TableError as e:
+        return {"fields": [("Table", "cannot be read")], "text": str(e)}
+    fields = [("Sheets", str(len(tables)))] if len(tables) > 1 else []
+    lines = []
+    for t in tables[:4]:
+        fields.append((t.sheet or "Table", f"{len(t.data):,} rows × {len(t.columns)} columns"))
+        lines.append(f"{t.name}:  " + " | ".join(t.columns))
+        for row in t.data[:12]:
+            lines.append("   " + "  ".join("—" if v != v else f"{v:.6g}" for v in row))
+        if len(t.data) > 12:
+            lines.append(f"   … ({len(t.data) - 12} more rows)")
+        lines.append("")
+    lines.append("Show in Results to plot it alone or over a response curve / time series.")
+    return {"fields": fields, "text": "\n".join(lines), "mono": True}
+
+
 def _folder(p: Path) -> dict:
     items = list_folder(p)
     count = {c: 0 for c in CATEGORIES}
@@ -193,6 +214,8 @@ def read_preview(entry: Entry) -> dict:
             return _npz(p)
         if p.suffix.lower() == ".dat":
             return _text(p, count_columns=True)
+        if entry.kind == "table":
+            return _table(p)
         if entry.kind in ("config", "text"):
             return _text(p, count_columns=False)
         return {"text": "No preview for this type of file."}
@@ -241,7 +264,7 @@ class ScaledImage(QLabel):
         self.setPixmap(self._orig.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
-PLOTTABLE_KINDS = ("dat_series", "dat_response", "dat", "folder")
+PLOTTABLE_KINDS = ("dat_series", "dat_response", "dat", "folder", "table")
 
 
 class PreviewPanel(QWidget):

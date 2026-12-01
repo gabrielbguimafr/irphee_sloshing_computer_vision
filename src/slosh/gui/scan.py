@@ -20,7 +20,9 @@ from ..filenames import classify_name
 
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".m4v", ".mpg", ".mpeg", ".wmv"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif"}
-TEXT_EXT = {".txt", ".md", ".csv", ".log", ".json", ".m", ".py"}
+TEXT_EXT = {".txt", ".md", ".log", ".json", ".m", ".py"}
+SHEET_EXT = {".csv": "Table (.csv)", ".xlsx": "Spreadsheet (.xlsx)", ".xlsm": "Spreadsheet (.xlsm)",
+             ".xls": "Spreadsheet (.xls, old format)"}   # data from elsewhere: plotted on Results
 CALIBRATION_FILES = ("calibracao_decaimento.mat", "offsets_paredes.mat")
 
 # Categories used by the type filter of the interface (in display order)
@@ -110,6 +112,8 @@ def classify(path: Path) -> Entry:
 
     if ext == ".toml":
         return e("config", "Experiment config", "Configs")
+    if ext in SHEET_EXT:
+        return e("table", SHEET_EXT[ext], "Results")
     if ext in IMAGE_EXT:
         return e("image", "Figure / image", "Figures")
     if ext in TEXT_EXT:
