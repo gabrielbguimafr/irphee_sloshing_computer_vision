@@ -24,6 +24,10 @@ from ..viewer import liquid_color
 DISPLAY_MAX_WIDTH = 900       # wider ROIs are shown at half resolution
 
 
+def _theta(angle: float) -> str:
+    return f"  |  θ = {angle:+.2f}°" if np.isfinite(angle) else "  |  θ = — (a dot rebuilt)"
+
+
 class FramePayload:
     def __init__(self, filter_mode: str, alpha: float = 0.55, liquid_rgb=None):
         self.color = liquid_color(filter_mode, liquid_rgb)
@@ -36,6 +40,8 @@ class FramePayload:
         # by the UI with QPainter): < 1 ms per shown frame.
         step = 2 if roi.shape[1] > DISPLAY_MAX_WIDTH else 1
         cm_x_mm, cm_y_mm = kw["cm_mm"]
+        angle = kw.get("angle_deg")
+        angle = float(angle) if angle is not None else float("nan")
         return {
             "k": kw["k"], "fps": float(kw["fps"]), "cm_mm": (float(cm_x_mm), float(cm_y_mm)),
             "tank_mm": float(kw["tank_mm"]) if kw.get("tank_mm") is not None else float("nan"),
@@ -48,10 +54,16 @@ class FramePayload:
             "mid": kw["mid"], "col_l": kw["col_l"], "col_r": kw["col_r"],
             "wall_l": kw["wall_l"], "wall_r": kw["wall_r"], "rest_center": kw["rest_center"],
             "dots": list(kw["dots_xy"]), "cm": tuple(kw["cm_xy"]),
+            # rotation analysis: the lines of the tank lean by ``tilt`` (rad, image axes), taken at
+            # ``line_row``; the line of the dots is drawn; θ in the caption
+            "tilt": float(kw.get("tilt") or 0.0),
+            "line_row": float(kw["line_row"]) if kw.get("line_row") is not None else float(kw["y_ref"]),
+            "angle_deg": angle, "dots_line": bool(kw.get("dots_line", False)),
             # caption with 1-based values, as on the MATLAB screen
             "caption": (f"{kw['freq']}  |  frame {kw['k']}  |  t = {kw['k'] / kw['fps']:.2f} s  |  "
                         f"y_ref = {kw['y_ref'] + 1:.0f}  |  L = {kw['col_l'] + 1}  R = {kw['col_r'] + 1}  |  "
-                        f"{self.mode}  |  CM x = {cm_x_mm:+.2f} mm  y = {cm_y_mm:+.2f} mm"),
+                        f"{self.mode}  |  CM x = {cm_x_mm:+.2f} mm  y = {cm_y_mm:+.2f} mm"
+                        + (_theta(angle) if kw.get("dots_line") else "")),
         }
 
 

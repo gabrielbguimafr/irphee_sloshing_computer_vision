@@ -26,6 +26,7 @@ from .physics import (
 )
 from .stats import error_bar, peaks_per_cycle
 from .surface import SurfaceParams, TemporalCheck, detect_surface, filter_profile
+from .tankframe import TankPose, profile_in_tank, row_at, tank_drawing
 from .video import Region, VideoSource
 
 
@@ -120,9 +121,10 @@ def analyze_video(
     shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
 
     ``progress`` (optional) is called after every frame as
-    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm, tank_mm)``
+    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm, tank_mm, angle_deg)``
     with the raw CM and tank position of that frame (before the DC removal;
-    tank = centre of the dots − centre at rest, in mm). An exception raised by it
+    tank = centre of the dots − centre at rest, in mm) and the tank angle θ
+    (deg, NaN when not measured in that frame). An exception raised by it
     stops the processing of the video and is passed on to the caller (the
     interface uses this for its Stop button); the video file is closed anyway.
 
@@ -197,6 +199,23 @@ def analyze_video(
         log(f"  tank centre: mid-point of the walls ({shift:+.1f} px = {shift * px:+.2f} mm from the dots)")
 
     prev_center = cal.rest_center_x
+    # rotation analysis: the CM, η, the walls and the centre line in the tank frame
+    rot = cfg.analysis_rotation                  # the pose of the tank is followed (and drawn)
+    tilt = rot and do_surface                    # ... and the surface is measured in its frame
+    rest_cy = (cal.rest[1] + cal.rest[3]) / 2 + cfg.roi_dots.y0       # mid-point of the dots at rest (global)
+    prev_center_y = rest_cy
+    pose = TankPose(cal.rest_center_x, rest_cy)
+    if rot:
+        # on the tank at rest the centre and the walls do not move: fixed columns
+        mid_t = cal.rest_center_x - roi.x0
+        mid_ti = min(w - 2, max(1, round_half_away(mid_t)))
+        col_l_t = max(0, mid_ti + cal.offset_l + cfg.wall_margin_px)
+        col_r_t = min(w - 1, mid_ti + cal.offset_r - cfg.wall_margin_px)
+        if col_r_t - col_l_t < 10:
+            col_l_t, col_r_t = max(0, mid_ti + cal.offset_l), min(w - 1, mid_ti + cal.offset_r)
+        if tilt:
+            log("  Tank frame (rotation analysis): the CM, η, the walls and the centre line turn and move "
+                "with the line of the dots")
     prev_profile = np.full(w, np.nan)
     check = TemporalCheck(cfg.temporal_check)
     first_shift = False
@@ -215,24 +234,33 @@ def analyze_video(
             roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.dot_enhance, cfg.dot_enhance_method)
             cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
             angle[i] = tracker.angle_deg
-            center = prev_center
+            center, center_y = prev_center, prev_center_y
             if okL and okR:
                 pg = (cxL + cxR) / 2 + x_dots0
+                pgy = (cyL + cyR) / 2 + cfg.roi_dots.y0
                 global_pos[i] = pg
                 if not first_shift:
-                    center, first_shift = pg, True
-                elif abs(pg - prev_center) < 50:
-                    center = pg
-            prev_center = center
+                    center, center_y, first_shift = pg, pgy, True
+                elif abs(pg - prev_center) < 50 and (not rot or abs(pgy - prev_center_y) < 50):
+                    center, center_y = pg, pgy
+            prev_center, prev_center_y = center, center_y
             tank_pos[i] = center
             now_ = time.perf_counter(); t_dots += now_ - tick; tick = now_
 
-            mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
-            col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
-            col_r = min(w - 1, mid + cal.offset_r - cfg.wall_margin_px)
-            if col_r - col_l < 10:
-                col_l = max(0, mid + cal.offset_l)
-                col_r = min(w - 1, mid + cal.offset_r)
+            if rot:
+                # the image columns of the walls (at the still-water row) and of the centre, now
+                pose.update(center, center_y, tracker.phi)
+                img_col = lambda c: pose.to_image(roi.x0 + c, roi.y0 + row_at(y_ref, c))[0] - roi.x0  # noqa: E731
+                col_l = min(w - 1, max(0, round_half_away(img_col(col_l_t))))
+                col_r = min(w - 1, max(0, round_half_away(img_col(col_r_t))))
+                mid = min(w - 2, max(1, round_half_away(img_col(mid_t))))
+            else:
+                mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
+                col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
+                col_r = min(w - 1, mid + cal.offset_r - cfg.wall_margin_px)
+                if col_r - col_l < 10:
+                    col_l = max(0, mid + cal.offset_l)
+                    col_r = min(w - 1, mid + cal.offset_r)
 
             if do_surface:
                 # --- PART 2: surface ---
@@ -250,13 +278,21 @@ def analyze_video(
                 prev_profile = profile
 
                 # --- PART 4: CM, amplitudes, η ---
-                m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, rest_depth_px, px, cfg.crest_exclude_pct)
+                if tilt:                       # in the tank frame: the surface seen from the tank at rest
+                    surf = profile_in_tank(profile, pose, roi.x0, roi.y0, col_l_t, col_r_t)
+                    m = frame_metrics(surf, y_ref, mid_t + shift, col_l_t, col_r_t, rest_depth_px, px,
+                                      cfg.crest_exclude_pct)
+                    q = mid_t + cal.offset_l + frac * width_px
+                else:
+                    surf = profile
+                    m = frame_metrics(profile, y_ref, mid + shift, col_l, col_r, rest_depth_px, px,
+                                      cfg.crest_exclude_pct)
+                    q = (center - roi.x0) + cal.offset_l + frac * width_px
                 cm_x[i], cm_y[i] = m.cm_x_mm, m.cm_y_mm
                 amp_l[i], amp_r[i] = m.amp_left_mm, m.amp_right_mm
                 crest[i], trough[i] = m.crest_px, m.trough_px
 
-                eta_roi = cfg.water_depth_mm + (y_ref - profile) * px
-                q = (center - roi.x0) + cal.offset_l + frac * width_px
+                eta_roi = cfg.water_depth_mm + (y_ref - surf) * px
                 eta[:, k - fs] = np.interp(q, np.arange(w), eta_roi, left=np.nan, right=np.nan)
                 now_ = time.perf_counter(); t_post += now_ - tick; tick = now_
 
@@ -272,13 +308,23 @@ def analyze_video(
                            if ok and np.isfinite(cx)]
                 cm_x_px = mid + shift + m.cm_x_mm / px if np.isfinite(m.cm_x_mm) else np.nan
                 cm_y_px = m.y_cm_row if np.isfinite(m.y_cm_row) else y_ref_draw
+                if tilt and np.isfinite(m.cm_x_mm):       # the CM of the tank frame, drawn where it is now
+                    gx, gy = pose.to_image(roi.x0 + mid_t + shift + m.cm_x_mm / px, roi.y0 + cm_y_px)
+                    cm_x_px, cm_y_px = gx - roi.x0, gy - roi.y0
+                draw = dict(y_ref=y_ref_draw, y_ref_slope=y_ref_slope, mid=mid + shift,
+                            wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r))
+                if rot:                        # the lines of the tank turn with it (tank_drawing)
+                    draw = tank_drawing(pose, roi.x0, roi.y0, w, y_ref, mid_t, mid_ti, shift,
+                                        cal.offset_l, cal.offset_r)
+                    # lines: the last angle measured; caption and traces: this frame's (NaN when a dot
+                    # was rebuilt, as in angle_<f>.dat)
+                    draw.update(tilt=tracker.phi, angle_deg=angle[i], dots_line=True)
                 viewer.show(
                     freq=run.freq, k=k, fps=fps, roi_rgb=roi.crop(frame)[..., ::-1], profile=profile,
-                    y_max=ymb, y_ref=y_ref_draw, y_ref_slope=y_ref_slope, mid=mid + shift, col_l=col_l, col_r=col_r,
-                    wall_l=max(0, mid + cal.offset_l), wall_r=min(w - 1, mid + cal.offset_r),
+                    y_max=ymb, col_l=col_l, col_r=col_r,
                     rest_center=cal.rest_center_x + shift - roi.x0, dots_xy=dots_xy,
                     cm_xy=(cm_x_px, cm_y_px), cm_mm=(m.cm_x_mm, m.cm_y_mm),
-                    tank_mm=(center - cal.rest_center_x) * px,
+                    tank_mm=(center - cal.rest_center_x) * px, **draw,
                 )
                 now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
 
@@ -286,7 +332,7 @@ def analyze_video(
                 el = time.perf_counter() - t0
                 log(f"    frame {k} ({k - fs + 1}/{fe - fs + 1}) — {(k - fs + 1) / el:.1f} frames/s")
             if progress is not None:
-                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm, (center - cal.rest_center_x) * px)
+                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm, (center - cal.rest_center_x) * px, angle[i])
                 tick = time.perf_counter()   # a pause in the interface is not reading time
     finally:
         vs.close()
@@ -323,6 +369,10 @@ def analyze_video(
             f"({100 * st['edge'] / n:.1f}%): no tank angle there"
             + (" — make [roi_dots] taller (the dots go up and down when the tank turns)."
                if cfg.analysis_rotation else "."))
+    if st["rigid"]:
+        n = max(st["frames"], 1)
+        log(f"  Dots not at their distance of rest in {st['rigid']} frames ({100 * st['rigid'] / n:.1f}%): "
+            "the one that jumped was rebuilt from the other")
 
     # --- BLOCK 4.5: DC removal ---
     win = slice(fs - 1, fe)

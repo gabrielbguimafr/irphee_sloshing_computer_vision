@@ -72,7 +72,7 @@ def test_template_tracking_is_unchanged():
     assert r[:, 0] == pytest.approx(DOTS[0][0] + s, abs=0.3)
     assert r[:, 2] == pytest.approx(DOTS[1][0] + s, abs=0.3)
     assert t.stats() == {"frames": 60, "recon_l": 0, "recon_r": 0, "both_lost": 0,
-                         "blob_l": 0, "blob_r": 0, "held": 0, "edge": 0}
+                         "blob_l": 0, "blob_r": 0, "held": 0, "edge": 0, "rigid": 0}
 
 
 def test_blob_fallback_when_both_templates_fail(failing_template):

@@ -1021,6 +1021,18 @@ frame as a PNG.
         nothing behind.
 \end{itemize}
 
+\paragraph{Rotation analysis.}\label{sec:rotation-anim} With \code{[analysis] rotation} on, the
+animation draws the tank where it is: the walls, the detection limits and the
+tank centre lean by the angle of the tank (the last angle measured), the
+still-water line of the calibration turns with it, the line of the dots is
+dashed (its angle relative to rest is $\theta$) and the caption gives
+$\theta$, or ``$\theta$ = ---'' in a frame where a dot was rebuilt. The dotted
+magenta line, the tank centre at rest, belongs to the laboratory and stays
+vertical. A panel \menu{Angle $\theta$} (tick box \menu{Tank angle}) follows
+$\theta$ live and in the replay, with the same gaps as
+\code{angle\_<f>.dat}; it is offered only for a configuration with the rotation
+analysis on. The queue shows $\hat\theta$ with the other results of a video.
+
 \paragraph{Bottom bar.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.
 Turning CM Y on makes room by reducing CM X and Tank: the three share the
@@ -1441,14 +1453,47 @@ $\theta$ in place of the tank position). A hidden dot is then rebuilt along the
 line turned by the last angle measured, instead of the rest offset. With the
 rotation analysis off, $\theta$ is still measured but only reported: the log
 gives its mean and its $\pm$ spread (1--99\,\%), with a warning above
-$0.1^\circ$, since $\hat X$ and $\hat Y$ assume a tank that translates. It is
-never used to change the results.
+$0.1^\circ$, since without the tank frame (\S\ref{sec:tankframe}) $\hat X$ and
+$\hat Y$ assume a tank that translates. It is never used to change the results.
 
 With \code{x\_hat} and \code{y\_hat} both off the free surface is not detected
 (PARTS 2--4 are skipped): only the dots are tracked, e.g.\ to measure the motion
 of the hexapod. The free-decay videos of the Damping page always compute the
-horizontal CM. \emph{Coming next:} the walls, the centre line and the CM in the
-frame of the turning tank (the coupling between translation and rotation).
+horizontal CM.
+
+\paragraph{Tank frame.}\label{sec:tankframe} With the rotation analysis on, the
+mid-point of the dots $\mathbf m_k$ and the angle $\varphi_k-\varphi_\text{rest}$
+give the rigid motion of the tank in frame $k$, whatever it is (rotation about
+the hexapod pivot, translation, or both; the pivot need not be known). With
+$R_k$ the rotation by that angle in image axes, a point $\mathbf p$ of the image
+was at
+\begin{equation}
+  \mathbf p_\text{rest} = \mathbf m_\text{rest} + R_k^{\mathsf T}\,(\mathbf p - \mathbf m_k)
+\end{equation}
+on the tank at rest. The surface is still detected in the image columns (where
+the water is close to horizontal), between the walls of the calibration carried
+to the image at the still-water row; each point of the filtered profile is then
+taken back to the tank at rest and resampled on its columns (a few columns at
+each wall that fall just outside the detected part hold the nearest row, up to
+10~px). PART~4 runs there, with the centre, the walls, the still-water line and
+the $\eta$ grid of the calibration: the CM, the wall amplitudes, the crests and
+troughs and $\eta$ are those of the tank frame, the frame of the coupling matrix.
+A static tilt is then a CM displacement, since the water stays horizontal while
+the tank does not: with still water and the tank turned by $\theta$,
+$X_\text{CM} = -\tan\theta\,\langle\xi^2\rangle/H$. On a synthetic tank turning
+$\pm4^\circ$ about a pivot 300~px below the dots the CM is within 0.02~mm of that
+frame by frame (the same video without the tank frame: 3.7~mm off); with the
+tank only translating, both frames give the same $\hat X$.
+
+The dot tracker then replaces the jump gate of V12 ($\pm20$~px in $x$ from the
+position of rest, which a rotation about a far pivot exceeds) by a rigidity
+gate: the two dots found must stay within 4~px of their distance of rest,
+otherwise the one that moved more since the last frame is rebuilt from the
+other. A dot lost with its neighbour is searched around its last position
+rather than the mean of the first period. The tank position used for the phase
+lag CM $\times$ tank is still the horizontal motion of the mid-point of the
+dots. The animation of the Processing page draws the tank in this frame
+(\S\ref{sec:rotation-anim}).
 
 \subsection{PART 2 --- surface detection}\label{sec:detect}
 

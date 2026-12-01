@@ -246,8 +246,10 @@ def test_panels_close_reopen_and_follow_the_tick_boxes(page):
     page.show()
     QApplication.processEvents()
     d = page.docks
-    assert set(d) == {"queue", "log", "cm_x", "tank", "cm_y", "info"}
-    assert [k for k, x in d.items() if x.isHidden()] == ["cm_y"]      # CM Y off by default, Tank on
+    assert set(d) == {"queue", "log", "cm_x", "tank", "angle", "cm_y", "info"}
+    # CM Y off by default, Tank on; the angle only with the rotation analysis
+    assert [k for k, x in d.items() if x.isHidden()] == ["angle", "cm_y"]
+    assert not page.show_angle.isEnabled()
     assert page.show_tank.isChecked() and not page.show_y.isChecked()
 
     d["log"].close()                                   # the × of the panel
@@ -281,7 +283,7 @@ def test_animation_only_hides_and_restores_the_same_panels(page):
     assert page.frame_view.width() > w0                # the animation got the space
     assert page.show_x.isChecked()                     # the tick boxes keep the user's choice
     page.toggle_focus()
-    assert [k for k, x in d.items() if x.isHidden()] == ["cm_y", "info"]
+    assert [k for k, x in d.items() if x.isHidden()] == ["angle", "cm_y", "info"]
     assert not page.focus_action.isChecked()
     page.hide()
 
@@ -303,7 +305,8 @@ def test_layout_is_remembered_and_can_be_reset(page, monkeypatch):
     QApplication.processEvents()
     assert again.docks["queue"].isHidden() and not again.docks["log"].isHidden()
     again.reset_layout()
-    assert all(not x.isHidden() for x in again.docks.values())
+    assert all(not x.isHidden() for k, x in again.docks.items() if k != "angle")
+    assert again.docks["angle"].isHidden()                 # no rotation analysis in this configuration
     again.hide()
 
 
@@ -459,3 +462,94 @@ def test_tank_trace_follows_live_and_replay(app, page):
     np.testing.assert_allclose(t, t2)
     np.testing.assert_allclose(v, tank)                                    # the tank of the replayed instant
     assert np.allclose(tank, 3.0 * np.sin(np.asarray(rec.k)[:len(tank)] / 7))   # what the pipeline sent
+
+
+def _fake_rotation(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None,
+                   checkpoint=None):
+    """Like _fake_analyze, with the tank turning: θ and the leaning lines of the tank."""
+    n = min(N_FRAMES, max_frames or N_FRAMES)
+    if viewer is not None:
+        viewer.new_video()
+    for k in range(1, n + 1):
+        th = 2.0 * np.sin(k / 6)
+        a = np.nan if k == 5 else th                   # frame 5: a dot rebuilt, no angle
+        if viewer is not None and viewer.active:
+            viewer.show(freq=run.freq, k=k, fps=60.0, roi_rgb=np.zeros((40, 60, 3), np.uint8),
+                        profile=np.full(60, 10.0), y_max=35, y_ref=10.0, mid=30, col_l=5, col_r=55,
+                        wall_l=3, wall_r=57, rest_center=30.0, dots_xy=[(10.0, 45.0), (50.0, 44.0)],
+                        cm_xy=(30.0, 20.0), cm_mm=(0.0, 0.0), tank_mm=0.0,
+                        tilt=-np.radians(th), line_row=10.0, angle_deg=a, dots_line=True)
+        progress(k, 1, n, 60.0, 0.0, 0.0, 0.0, a)
+    t = np.arange(1, n + 1) / 60.0
+    z = np.zeros(n)
+    return VideoResult(run.freq, 60.0, n, 1, n, t, z, z, z, z, z, z, z, np.zeros((3, n)), np.zeros(3),
+                       timings={"total_s": 0.1}, prev_anchor=(1.0, 2.0, 3.0, 4.0), theta_hat_deg=2.0,
+                       angle_deg=2.0 * np.sin(np.arange(1, n + 1) / 6),
+                       analyses=("x_hat", "y_hat", "rotation"))
+
+
+def test_the_angle_trace_and_the_leaning_lines_come_with_the_rotation(app, page, tmp_path, monkeypatch):
+    monkeypatch.setattr("slosh.gui.worker.analyze_video", _fake_rotation)
+    page.resize(1300, 860)
+    page.show()
+    QApplication.processEvents()
+    assert page.docks["angle"].isHidden()
+    rot = tmp_path / "rot.toml"
+    rot.write_text(CONFIG.replace('name = "test"', 'name = "test"\n[analysis]\nrotation = true'), encoding="utf-8")
+    page.load_config(rot)
+    QApplication.processEvents()
+    assert page.show_angle.isEnabled() and not page.docks["angle"].isHidden()
+    page.record_box.setChecked(True)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    t = np.asarray(page.trace_angle.t)
+    v = np.asarray(page.trace_angle.v)
+    assert t.size > 0 and np.isnan(v).sum() >= 1                       # the frame without an angle stays a gap
+    ok = np.isfinite(v)
+    assert np.allclose(v[ok], 2.0 * np.sin(np.round(t[ok] * 60) / 6))
+    rec = page.cache.recordings[0]
+    f = rec.frame(10)
+    assert f["tilt"] == pytest.approx(-np.radians(2.0 * np.sin(rec.k[10] / 6)))
+    assert f["dots_line"] and "θ = " in f["caption"]
+    assert "θ = — (a dot rebuilt)" in rec.frame(rec.index_of_k(5))["caption"]
+    page.rec_box.setCurrentIndex(0)
+    page._replay_choose(0)
+    page.replay_slider.setValue(10)
+    assert page.trace_angle.replaying
+    assert "θ̂ = 2.000°" in page.queue.jobs[0].message
+    page.show_angle.setChecked(False)                                   # the user can hide it
+    assert page.docks["angle"].isHidden()
+    page.show_angle.setChecked(True)
+    page.load_config(tmp_path / "test.toml")                            # no rotation: hidden, box kept
+    assert page.docks["angle"].isHidden() and page.show_angle.isChecked() and not page.show_angle.isEnabled()
+    page.hide()
+
+
+def test_the_overlay_leans_the_lines_of_the_tank(app):
+    """The walls lean by the angle of the tank (θ = +5°: counter-clockwise, their top goes left);
+    the centre at rest (a line of the laboratory) stays vertical."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from slosh.gui.frames import FramePayload
+    from slosh.gui.live import frame_qimage, paint_frame
+    kw = dict(freq="0950", k=3, fps=30.0, roi_rgb=np.full((100, 200, 3), 255, np.uint8), profile=np.full(200, np.nan),
+              y_max=90, y_ref=50.0, mid=100.0, col_l=60, col_r=140, wall_l=30.0, wall_r=170.0, rest_center=100.0,
+              dots_xy=[(40.0, 80.0), (160.0, 76.0)], cm_xy=(np.nan, np.nan), cm_mm=(np.nan, np.nan), tank_mm=0.0,
+              tilt=np.radians(-5.0), line_row=50.0, angle_deg=5.0, dots_line=True)
+    f = FramePayload("V_drop")(kw)
+    assert "θ = +5.00°" in f["caption"] and f["tilt"] == pytest.approx(np.radians(-5.0))
+    img = QImage(200, 100, QImage.Format_RGB32)
+    img.fill(0xFFFFFF)
+    p = QPainter(img)
+    paint_frame(p, QRectF(0, 0, 200, 100), frame_qimage(f), f)
+    p.end()
+
+    def wall_x(row):                                   # the left wall: light blue (80, 180, 255)
+        xs = [x for x in range(10, 55) if (lambda c: c.blue() > 200 and c.red() < 160 and c.green() < 215)(
+            QColor(img.pixel(x, row)))]
+        return np.mean(xs)
+    lean = np.tan(np.radians(5.0))                     # x(y) = 30 + tan 5° · (y − 50)
+    assert wall_x(5) == pytest.approx(30 + lean * (5 - 50) + 0.5, abs=1.0)
+    assert wall_x(95) == pytest.approx(30 + lean * (95 - 50) + 0.5, abs=1.0)

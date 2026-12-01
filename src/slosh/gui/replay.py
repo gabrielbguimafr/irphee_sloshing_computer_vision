@@ -36,7 +36,7 @@ LOCK_NAME = "session.lock"
 JPEG_QUALITY = 88
 MAX_CACHE_BYTES = 6 * 1024**3          # 6 GB, then the oldest recordings are deleted
 OVERLAY_SCALARS = ("scale", "liquid_alpha", "y_ref", "y_ref_slope", "y_max", "mid", "col_l", "col_r",
-                   "wall_l", "wall_r", "rest_center")
+                   "wall_l", "wall_r", "rest_center", "tilt", "line_row", "angle_deg", "dots_line")
 
 
 def cache_root() -> Path:
@@ -142,6 +142,7 @@ class Recording:
         self.cm_x: list[float] = []                # raw CM of each frame (mm), as in the live traces
         self.cm_y: list[float] = []
         self.tank: list[float] = []                # tank position of each frame (mm), as in the live trace
+        self.angle: list[float] = []               # tank angle θ of each frame (deg; NaN: not measured)
         self.overlay: list[dict] = []              # small per-frame data (profile as float32)
         self.bytes = 0
         self.finished = False
@@ -181,6 +182,8 @@ class Recording:
             self.cm_x.append(float(cx))
             self.cm_y.append(float(cy))
             self.tank.append(float(ov.get("tank_mm", np.nan)))
+            a = ov.get("angle_deg", np.nan)
+            self.angle.append(float(a) if a is not None else np.nan)
             self.k.append(k)                       # last: the frame is now readable
 
     def frame(self, i: int) -> dict | None:
@@ -208,6 +211,17 @@ class Recording:
         b = min(n, b + 1)
         return (t[a:b], np.asarray(self.cm_x[a:b]), np.asarray(self.cm_y[a:b]),
                 np.asarray(self.tank[a:b], float))
+
+    def angle_window(self, i: int, before_s: float, after_s: float):
+        """(t, θ) of the recorded frames within [t_i − before, t_i + after]."""
+        n = self.count
+        t = np.asarray(self.t[:n])
+        if not n:
+            return t, t
+        tc = t[min(max(i, 0), n - 1)]
+        a, b = np.searchsorted(t, [tc - before_s, tc + after_s], side="left")
+        b = min(n, b + 1)
+        return t[a:b], np.asarray(self.angle[a:b], float)
 
     def cm_window(self, i: int, before_s: float, after_s: float):
         """(t, cm_x, cm_y) of the recorded frames within [t_i − before, t_i + after]."""

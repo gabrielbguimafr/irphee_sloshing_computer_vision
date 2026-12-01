@@ -75,8 +75,9 @@ STATE_TEXT = {
 TRACE_X = QColor(60, 140, 230)
 TRACE_Y = QColor(230, 130, 40)
 TRACE_TANK = QColor(90, 170, 90)
-LAYOUT_VERSION = 3          # bump when the panels change (old saved layouts are then ignored)
-TRACE_KEYS = ("cm_x", "tank", "cm_y")   # the strip charts under the animation, top to bottom
+TRACE_ANGLE = QColor(160, 90, 210)
+LAYOUT_VERSION = 4          # bump when the panels change (old saved layouts are then ignored)
+TRACE_KEYS = ("cm_x", "tank", "angle", "cm_y")   # the strip charts under the animation, top to bottom
 MIN_TRACE_DOCK = 82                      # px per trace panel (title + a readable plot) when three are shown
 LAYOUT_KEY = "processing/layout"
 
@@ -285,8 +286,11 @@ class ProcessingPage(QWidget):
         self.trace_x = TracePlot("CM X — horizontal (mm)", TRACE_X)
         self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
         self.trace_tank = TracePlot("Tank — position (mm)", TRACE_TANK)
+        self.trace_angle = TracePlot("Tank — angle θ (°)", TRACE_ANGLE)
+        self._rotation = False                  # the configuration has the rotation analysis on
         self._dock("cm_x", "CM X", self.trace_x)
         self._dock("tank", "Tank", self.trace_tank)
+        self._dock("angle", "Angle θ", self.trace_angle)
         self._dock("cm_y", "CM Y", self.trace_y)
         for tr in self.traces():
             tr.seek_requested.connect(self._replay_seek_time)
@@ -549,9 +553,10 @@ class ProcessingPage(QWidget):
         h.addDockWidget(Qt.BottomDockWidgetArea, D["cm_x"])
         h.splitDockWidget(D["cm_x"], D["info"], Qt.Horizontal)
         h.splitDockWidget(D["cm_x"], D["tank"], Qt.Vertical)
-        h.splitDockWidget(D["tank"], D["cm_y"], Qt.Vertical)
-        for d in D.values():
-            d.show()
+        h.splitDockWidget(D["tank"], D["angle"], Qt.Vertical)
+        h.splitDockWidget(D["angle"], D["cm_y"], Qt.Vertical)
+        for k, d in D.items():
+            d.setVisible(k != "angle" or self._angle_wanted())
         self._default_sizes_pending = True
         if self.isVisible():
             self._default_sizes()
@@ -567,11 +572,15 @@ class ProcessingPage(QWidget):
         h.resizeDocks([D["cm_x"], D["info"]], [int(0.58 * rest), int(0.42 * rest)], Qt.Horizontal)
         shown = [D[k] for k in TRACE_KEYS if not D[k].isHidden()]
         if shown:      # room for three readable traces, so CM Y fits without taking from the animation
-            room = max(int(0.28 * H), 3 * MIN_TRACE_DOCK)
+            room = max(int(0.28 * H), max(3, len(shown)) * MIN_TRACE_DOCK)
             h.resizeDocks(shown, [room // len(shown)] * len(shown), Qt.Vertical)
 
     def traces(self):
-        return (self.trace_x, self.trace_tank, self.trace_y)
+        return (self.trace_x, self.trace_tank, self.trace_angle, self.trace_y)
+
+    def _angle_wanted(self) -> bool:
+        """The angle trace is shown with the rotation analysis on (and its box ticked)."""
+        return self._rotation and (not hasattr(self, "show_angle") or self.show_angle.isChecked())
 
     def _trace_height(self) -> int:
         return sum(self.docks[k].height() for k in TRACE_KEYS if not self.docks[k].isHidden())
@@ -630,6 +639,8 @@ class ProcessingPage(QWidget):
     def _sync_panel_options(self):
         """The CM X / Tank / CM Y tick boxes of the bottom bar follow their panels."""
         for box, key in self._trace_boxes():
+            if key == "angle" and not self._rotation:
+                continue                               # hidden for the configuration, not by the user
             # the action is updated before the panel itself is shown/hidden
             on = self.docks[key].toggleViewAction().isChecked()
             if box.isChecked() != on and self._focus_saved is None:
@@ -669,6 +680,8 @@ class ProcessingPage(QWidget):
                 self._default_sizes_pending = False
                 if all(d.isHidden() for d in self.docks.values()):
                     self._default_layout()             # a layout saved with no panel at all: start over
+        if not self._angle_wanted():
+            self.docks["angle"].hide()                 # saved with a rotation configuration
         self._sync_panel_options()
         self._layout_ready = True
 
@@ -686,10 +699,13 @@ class ProcessingPage(QWidget):
                                "and CM Y share the room the traces had: the animation keeps its size.")
         self.show_tank = QCheckBox("Tank motion")
         self.show_tank.setToolTip("Live trace of the tank position (Tank panel): the forcing, measured from the dots")
+        self.show_angle = QCheckBox("Tank angle")
+        self.show_angle.setToolTip("Live trace of the tank angle θ (Angle θ panel), from the line of the dots.\n"
+                                   "Only with the rotation analysis on ([analysis] rotation in the configuration).")
         self.show_anim = QCheckBox("Frame animation")
         self.show_anim.setToolTip("Show the detection frame by frame (like MATLAB's MOSTRAR_FRAMES).\n"
                                   "Can be switched on and off while processing.")
-        for c in (self.show_x, self.show_tank, self.show_y, self.show_anim):
+        for c in (self.show_x, self.show_tank, self.show_angle, self.show_y, self.show_anim):
             c.toggled.connect(self._options_changed)
 
         self.max_frames = QSpinBox()
@@ -758,6 +774,7 @@ class ProcessingPage(QWidget):
         h.addWidget(QLabel("Show:"))
         h.addWidget(self.show_x)
         h.addWidget(self.show_tank)
+        h.addWidget(self.show_angle)
         h.addWidget(self.show_y)
         h.addWidget(self.show_anim)
         h.addWidget(sep)
@@ -784,6 +801,7 @@ class ProcessingPage(QWidget):
         b = lambda k, d: str(s.value(k, d)).lower() in ("true", "1")  # noqa: E731
         for c, k, default in ((self.show_x, "processing/show_cm_x", True),
                               (self.show_tank, "processing/show_tank", True),
+                              (self.show_angle, "processing/show_angle", True),
                               (self.show_y, "processing/show_cm_y2", False),   # off by default (new key)
                               (self.show_anim, "processing/animation", True),
                               (self.record_box, "processing/replay", True)):
@@ -804,21 +822,24 @@ class ProcessingPage(QWidget):
         s.setValue("processing/show_cm_x", self.show_x.isChecked())
         s.setValue("processing/show_cm_y2", self.show_y.isChecked())
         s.setValue("processing/show_tank", self.show_tank.isChecked())
+        s.setValue("processing/show_angle", self.show_angle.isChecked())
         s.setValue("processing/animation", self.show_anim.isChecked())
         s.setValue("processing/replay", self.record_box.isChecked())
         self._apply_view_options()
 
     def _trace_boxes(self):
-        return ((self.show_x, "cm_x"), (self.show_tank, "tank"), (self.show_y, "cm_y"))
+        return ((self.show_x, "cm_x"), (self.show_tank, "tank"), (self.show_angle, "angle"), (self.show_y, "cm_y"))
 
     def _apply_view_options(self):
         total, changed = self._trace_height(), False
+        self.show_angle.setEnabled(self._rotation)
         for box, key in self._trace_boxes():
             d = self.docks[key]
-            if d.isHidden() == box.isChecked():
-                if self._focus_saved is not None and box.isChecked():
+            want = box.isChecked() and (key != "angle" or self._rotation)
+            if d.isHidden() == want:
+                if self._focus_saved is not None and want:
                     self.toggle_focus()                   # leaving "animation only"
-                d.setVisible(box.isChecked())
+                d.setVisible(want)
                 changed = True
         if changed and total > 0:
             QTimer.singleShot(0, lambda: self._balance_traces(total))
@@ -935,6 +956,9 @@ class ProcessingPage(QWidget):
         if override is not None:
             cfg.set_output_folder(override)
         self.cfg, self.cfg_path = cfg, path
+        if self._rotation != cfg.analysis_rotation:       # the angle trace follows the configuration
+            self._rotation = cfg.analysis_rotation
+            self._apply_view_options()
         _remember_config(path)
         self.queue = JobQueue(cfg.runs)
         self._fill_config_box(path)
@@ -1347,6 +1371,7 @@ class ProcessingPage(QWidget):
         self.trace_x.extend(p["t"], p["cm_x"])
         self.trace_y.extend(p["t"], p["cm_y"])
         self.trace_tank.extend(p["t"], p.get("tank", [float("nan")] * len(p["t"])))
+        self.trace_angle.extend(p["t"], p.get("angle", [float("nan")] * len(p["t"])))
         frac = p["done"] / max(1, p["total"])
         left = p["total"] - p["done"]
         eta = left / p["speed"] if p["speed"] > 0 else float("nan")
@@ -1484,6 +1509,8 @@ class ProcessingPage(QWidget):
         self.trace_x.show_replay(t, cx, tc)
         self.trace_y.show_replay(t, cy, tc)
         self.trace_tank.show_replay(t, tank, tc)
+        ta, angle = rec.angle_window(i, TracePlot.REPLAY_BEFORE * w, (1 - TracePlot.REPLAY_BEFORE) * w)
+        self.trace_angle.show_replay(ta, angle, tc)
 
     def _replay_seek_time(self, t: float):
         """Click on a CM trace: go to that instant of the recording shown."""

@@ -172,12 +172,13 @@ def _run_video_body(task: VideoTask):
     import numpy as np
 
     from .pipeline import analyze_video, save_video_result
-    buf = {"t": [], "x": [], "y": [], "tank": [], "last": 0.0, "t0": time.perf_counter(), "paused": 0.0}
+    buf = {"t": [], "x": [], "y": [], "tank": [], "angle": [], "last": 0.0, "t0": time.perf_counter(),
+           "paused": 0.0}
 
     def log(text):
         ev.put(("log", i, str(text)))
 
-    def progress(k, fs, fe, fps, cm_x, cm_y, tank_mm=float("nan")):
+    def progress(k, fs, fe, fps, cm_x, cm_y, tank_mm=float("nan"), angle_deg=float("nan")):
         if pause.is_set():
             t = time.perf_counter()
             while pause.is_set() and not stop.is_set():
@@ -189,6 +190,7 @@ def _run_video_body(task: VideoTask):
         buf["x"].append(float(cm_x))
         buf["y"].append(float(cm_y))
         buf["tank"].append(float(tank_mm))
+        buf["angle"].append(float(angle_deg))
         now = time.perf_counter()
         if now - buf["last"] >= PROGRESS_INTERVAL_S or k >= fe:
             buf["last"] = now
@@ -196,8 +198,9 @@ def _run_video_body(task: VideoTask):
             ev.put(("progress", i, {"k": k, "frame_start": fs, "frame_end": fe, "fps_video": fps,
                                     "done": k - fs + 1, "total": fe - fs + 1,
                                     "speed": (k - fs + 1) / elapsed, "elapsed": elapsed,
-                                    "t": buf["t"], "cm_x": buf["x"], "cm_y": buf["y"], "tank": buf["tank"]}))
-            buf["t"], buf["x"], buf["y"], buf["tank"] = [], [], [], []
+                                    "t": buf["t"], "cm_x": buf["x"], "cm_y": buf["y"], "tank": buf["tank"],
+                                    "angle": buf["angle"]}))
+            buf["t"], buf["x"], buf["y"], buf["tank"], buf["angle"] = [], [], [], [], []
 
     def checkpoint():                    # before and after opening the video (seconds for a 4K file)
         if stop.is_set():
