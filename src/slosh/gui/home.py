@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -50,6 +51,7 @@ from PySide6.QtWidgets import (
 
 from .manual import TOOLTIP as MANUAL_TOOLTIP
 from .manual import open_manual
+from .naming import Misnamed, misnamed_videos, rename_videos, series_pattern
 from .preview import PLOTTABLE_KINDS, PreviewPanel
 from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
@@ -137,6 +139,7 @@ class HomePage(QWidget):
         self._summary: FolderSummary | None = None
         self.progress_steps: list[Step] = []
         self.progress_config: Path | None = None
+        self.pattern = None                 # <prefix>{freq}<ext> of the series (naming.Pattern)
         # configuration in use elsewhere (Processing): preferred when its videos are in the folder
         self.config_source = None
         self._icons = QFileIconProvider()
@@ -262,6 +265,26 @@ class HomePage(QWidget):
         summary = QWidget()
         summary.setLayout(self.summary_box)
 
+        # videos outside <prefix>_<freq>.mp4: no configuration finds them
+        self.names_label = QLabel()
+        self.names_label.setObjectName("chip")
+        self.names_label.setProperty("state", "warn")
+        self.names_label.setTextFormat(Qt.PlainText)
+        self.names_label.setMinimumHeight(24)        # border-radius 11 px: rounded only from 22 px up
+        self.names_button = QPushButton("Rename to the pattern…")
+        self.names_button.setToolTip("Shows each video with the name proposed; nothing is renamed before you "
+                                     "confirm")
+        self.names_button.clicked.connect(lambda: self.open_rename())
+        nb = QHBoxLayout()
+        nb.setContentsMargins(0, 0, 0, 0)
+        nb.addWidget(self.names_label)
+        nb.addWidget(self.names_button)
+        nb.addStretch(1)
+        self.names_bar = QWidget()
+        self.names_bar.setLayout(nb)
+        self.names_bar.hide()
+        self.misnamed: list[Misnamed] = []
+
         # filters
         self.category_box = QComboBox()
         self.category_box.addItem("All types", "")
@@ -327,6 +350,7 @@ class HomePage(QWidget):
         lay.addLayout(bar)
         lay.addWidget(self.progress_bar)
         lay.addWidget(summary)
+        lay.addWidget(self.names_bar)
         lay.addLayout(filters)
         lay.addWidget(split, 1)
         return w
@@ -564,6 +588,11 @@ class HomePage(QWidget):
         proc.setEnabled(bool(videos) and self.process_button.isEnabled())
         proc.setToolTip(self.process_button.toolTip() if videos else "Select videos to process them")
         proc.triggered.connect(self._process_clicked)
+        bad = [m for m in (self._misnamed_of(e) for e in sel) if m is not None]
+        if bad:
+            a = m.addAction("Rename to the pattern…" if len(bad) == 1 else f"Rename {len(bad)} videos to the pattern…")
+            a.setToolTip("\n".join(f"{b.name}: {b.reason}" for b in bad))
+            a.triggered.connect(lambda: self.open_rename(bad))
 
         targets = self._result_targets(sel)
         res = m.addAction("Show in Results")
@@ -582,6 +611,68 @@ class HomePage(QWidget):
         a.triggered.connect(lambda: self.copy_paths(sel))
         m.setToolTipsVisible(True)
         return m
+
+    # ------------------------------------------------------------------ names outside the pattern
+    def _misnamed_of(self, e: Entry | None) -> Misnamed | None:
+        if e is None:
+            return None
+        return next((m for m in self.misnamed if m.path == e.path), None)
+
+    def _check_names(self):
+        """Videos whose names keep them out of every configuration (warning + Config column)."""
+        path, cfg = getattr(self, "_status", (None, None))
+        s = self._summary
+        if s is None:
+            self.misnamed = []
+        else:
+            self.pattern = series_pattern(s.videos_freq, cfg.video_pattern if cfg is not None else None,
+                                          path.name if path is not None else "")
+            found = misnamed_videos(self._items, self.pattern)
+            # no series in the folder: only the names that clearly are a frequency video
+            self.misnamed = found if self.pattern is not None else [m for m in found if m.suggestion]
+        bad = self.misnamed
+        if not bad:
+            self.names_bar.hide()
+            return
+        what = f"{self.pattern.text}" if self.pattern is not None else "<prefix>_<freq>.mp4"
+        names = ", ".join(m.name for m in bad[:3]) + (" …" if len(bad) > 3 else "")
+        self.names_label.setText(f"{len(bad)} video{'s' if len(bad) > 1 else ''} outside the pattern {what} — "
+                                 f"no configuration finds {'them' if len(bad) > 1 else 'it'}: {names}")
+        self.names_label.setToolTip("\n".join(f"{m.name}: {m.reason}" + (f"  →  {m.suggestion}" if m.suggestion
+                                                                          else f"  ({m.note})")
+                                              for m in bad))
+        self.names_button.setText("Rename to the pattern…")
+        self.names_bar.show()
+
+    def open_rename(self, only: list[Misnamed] | None = None):
+        """The dialog of the videos outside the pattern; renames what the user confirms."""
+        if self.current is None or not (only or self.misnamed):
+            return
+        from .rename_dialog import RenameDialog
+        dlg = RenameDialog(self.current, only or self.misnamed, [e.name for e in self._items],
+                           getattr(self, "pattern", None), self)
+        if not self._exec_rename_dialog(dlg):         # exec(): 1 = accepted
+            return
+        pairs = dlg.pairs()
+        if not pairs:
+            return
+        done, errors = rename_videos(self.current, pairs)
+        if done:
+            self.message.emit(f"Renamed {done[0][0]} → {done[0][1]}" if len(done) == 1 else
+                              f"Renamed {len(done)} videos to the pattern")
+        self.refresh()
+        self.folder_changed.emit(self.current)          # Processing reads the videos of the folder again
+        if done:
+            self._select_name(done[0][1])
+        if errors:
+            self._show_errors("Some videos were not renamed:\n\n" + "\n".join(errors))
+
+    @staticmethod
+    def _exec_rename_dialog(dlg) -> int:
+        return dlg.exec()                     # replaced in the tests
+
+    def _show_errors(self, text: str):
+        QMessageBox.warning(self, "Rename videos", text)
 
     def copy_paths(self, entries: list[Entry] | None = None):
         """Full paths of the selected rows to the clipboard, one per line."""
@@ -697,6 +788,8 @@ class HomePage(QWidget):
         if s is None or not (s.videos_freq or s.videos_decay):
             self.progress_steps, self.progress_config = [], None
             self._status = (None, None)
+            self._check_names()
+            self._fill_status()
             self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
             return
         path = self._folder_config(s.folder)
@@ -714,6 +807,7 @@ class HomePage(QWidget):
         self.progress_config = path
         self.progress_steps = experiment_progress(s, path, cfg, error)
         self._status = (path, cfg)
+        self._check_names()
         self._fill_status()
         for k, step in enumerate(self.progress_steps):
             if k:
@@ -747,6 +841,19 @@ class HomePage(QWidget):
             e = self.model.item(r, 0).data(ROLE_ENTRY)
             st = video_status(e, path, cfg) if e is not None else None
             c, res = self.model.item(r, COL_CONFIG), self.model.item(r, COL_RESULT)
+            bad = self._misnamed_of(e)
+            if bad is not None:
+                c.setText("name outside pattern")
+                c.setToolTip(f"{bad.reason}\n"
+                             + (f"Proposed: {bad.suggestion}" if bad.suggestion else bad.note)
+                             + "\n(right click → Rename to the pattern…)")
+                c.setData(1.5, ROLE_SORT)
+                c.setForeground(QBrush(colors[PARTIAL]))
+                res.setText("—" if st is None else st.result)
+                res.setToolTip("" if st is None else st.result_tip)
+                res.setData(None if st is None else st.result_time, ROLE_SORT)
+                res.setForeground(QBrush(colors[""]))
+                continue
             if st is None:
                 for it in (c, res):
                     it.setText("")

@@ -696,6 +696,20 @@ preview shows the first frame and the metadata of the selected video.}
         clicked selected in Explorer (Windows) or Finder (macOS); elsewhere
         its folder is opened. \menu{Copy path} (\key{Ctrl+Shift+C}) copies
         the full paths, one per line.
+  \item A video whose name does not follow \code{<prefix>\_<freq>.mp4} enters
+        no configuration (the runs are found by replacing \code{\{freq\}} in
+        the video pattern). Home flags it: a warning above the table and
+        \emph{name outside pattern} in the \menu{Config} column. Typical
+        cases: \code{exp-0970.mp4}, \code{exp\_960.mp4}, \code{exp\_0.97.mp4},
+        \code{exp\_1000D.mp4}, \code{exp\_0950 (1).mp4}, a prefix or a format
+        other than that of the series. \menu{Rename to the pattern\ldots} (also
+        in the right-click menu) lists them with a proposed name, given only
+        when it is unambiguous and free; a guess (three digits, a copy
+        \code{(1)}) is not ticked, and a name can be typed with a double
+        click. A name that is taken, invalid or still outside the pattern
+        cannot be ticked. \textbf{Nothing is renamed before \menu{Rename N
+        videos} is clicked}, and no file is ever replaced; notes or scripts
+        that use the old names will no longer find them.
   \item Chips summarise the folder: number of frequency videos and their
         $\Omega$ range, free-decay video, calibration found, result folders.
   \item The table can be filtered by type and searched by name.
