@@ -74,7 +74,13 @@ the PDF at its start and the status bar names the section to look for.
   selected videos), *Show in Results* (`.dat` files, folders, and the data
   folder of a video that has a result), *Open in file explorer* (the file
   selected in Explorer / Finder) and *Copy path* (Ctrl+Shift+C, one path per
-  line for several rows). **Process all videos of the folder →** goes straight to Processing
+  line for several rows). Videos whose names keep them out of every
+  configuration (`exp-0970.mp4`, `exp_960.mp4`, `exp_0950 (1).mp4`, another
+  prefix or format than the series…) are flagged — a warning above the table
+  and *name outside pattern* in *Config* — and *Rename to the pattern…* shows
+  each one with a proposed name (only when it is unambiguous and free;
+  editable). **Nothing is renamed before you confirm**, and a file is never
+  replaced. **Process all videos of the folder →** goes straight to Processing
   with the configuration whose videos are in that folder, every video ticked
   in the queue (also those already processed; nothing starts before *Start*).
   Select videos in the table first — Ctrl+click, Shift+click, Ctrl+A; the
@@ -1087,7 +1093,8 @@ src/slosh/
   plots.py          per-video figures and response curves
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (scan.py: Qt-free folder logic; progress.py: the steps of the
-                      experiment read from disk; reveal.py: show a file in the file manager)
+                      experiment read from disk; reveal.py: show a file in the file manager;
+                      naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4)
     configuration.py  Configuration page; config_doc.py: Qt-free editing of the .toml (tomlkit);
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
