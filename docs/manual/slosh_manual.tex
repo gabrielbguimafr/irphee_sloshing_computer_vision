@@ -1135,7 +1135,31 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
         mean $|\Delta X|$ and $|\Delta Y|$, optional error bars); time series
         per frequency (CM X, CM Y, tank, amplitude at the walls,
         crests/troughs, hysteresis loop CM $\times$ tank; \menu{Align start});
-        any other \code{.dat} (column 1 = $x$) and the tables below.
+        the free surface $\eta(x,t)$ as a space-time map; any other
+        \code{.dat} (column 1 = $x$) and the tables below.
+  \item \textbf{Free surface $\eta(x,t)$}: the profile of one video as a map,
+        position along the tank $\times$ time, coloured by $\zeta=\eta-h$
+        (red above the mean level $h$, blue below, the colour scale at the
+        99th percentile of $|\zeta|$; the background colour where the surface
+        was not detected). It is read from \code{result\_<f>.npz} (position
+        in mm, time in s) or from \code{eta\_profile\_<f>.dat} / MATLAB's
+        \code{dados\_eta\_perfil\_<f>.dat} (position as a fraction of the
+        width; the time of the CM window when it has as many frames).
+        Hovering gives $\xi$, $t$, $\zeta$ and $\eta$. One frequency at a time.
+  \item \textbf{From a point to its video}: a click on a point of a response
+        curve opens a menu for that frequency: its time series, the
+        hysteresis loop, $\eta(x,t)$, \menu{Replay in Processing} (videos
+        processed since the program was opened, whose results are in that
+        folder) and \menu{Open the video}. \menu{$\leftarrow$ back} returns to
+        the response curve.
+  \item \textbf{Difference}: with two or more entries, \menu{Difference to}
+        and a reference entry add a panel under the plot with every curve
+        minus the same curve of the reference (same frequency and sub-curve;
+        a table from elsewhere against the only curve of the reference). The
+        reference is interpolated linearly at the $x$ of the other curve,
+        never extrapolated; error bars combine as
+        $\sqrt{e_\text{ref}^2+e^2}$. Below the plot: points compared, mean,
+        rms (also relative to the rms of the reference) and $\max|\Delta|$.
   \item \textbf{Tables from elsewhere} (a paper, MATLAB, a spreadsheet,
         theory): \code{.dat}/\code{.txt} (spaces or tabs; a last comment line
         \code{\% omega X} names the columns), \code{.csv} (separator \code{,}
@@ -1166,8 +1190,17 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
   \item \textbf{Reading values}: hovering marks the nearest point and shows its
         values; \menu{Peaks} marks one maximum and one minimum per cycle and
         gives their mean, spread, semi-amplitude and period; zoom and pan;
-        \menu{Save figure\ldots} writes PNG/PDF/SVG with a white background;
-        \menu{Export data\ldots} writes the numbers (below).
+        \menu{Export data\ldots} writes the numbers.
+  \item \textbf{Save figure\ldots}: size and look first, from a preset
+        (\emph{Screen / report}; \emph{Article} one column 8.6~cm or two
+        columns 17.8~cm; \emph{Thesis} 15~cm; \emph{Slides} 16:9): width and
+        height in cm, font (sans serif, \emph{LaTeX look} with Computer
+        Modern, or Times) and size, format (PDF, SVG, EPS with the text kept
+        as text, or PNG and its resolution), title (off in the article
+        presets: the caption says it), legend, current zoom. Editing a preset
+        makes it \emph{Custom}; the last choice is remembered. The LaTeX look
+        uses Matplotlib's own fonts, so no TeX installation is needed; markers
+        and lines get thinner on a narrow figure.
 \end{itemize}
 
 \begin{figure}[H]

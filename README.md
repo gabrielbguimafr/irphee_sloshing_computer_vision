@@ -426,15 +426,42 @@ and closes itself.
   - Time series per frequency: CM X, CM Y, tank, amplitude at the walls,
     crests/troughs and the hysteresis loop. Tick the frequencies on the left.
     *Align start* starts every curve at t = 0.
+  - *Free surface η(x, t) — space-time*: the profile of one video as a map,
+    position along the tank × time, coloured by ζ = η − h (red above the mean
+    level h, blue below; white where the surface was not detected). It is
+    read from `result_<f>.npz` (position in mm, time in s), or from
+    `eta_profile_<f>.dat` / MATLAB's `dados_eta_perfil_<f>.dat` (position as a
+    fraction of the width). Hovering gives ξ, t, ζ and η. One frequency at a
+    time (the first ticked).
   - Any other `.dat`: column 1 is used as x.
+- **From a point to its video.** A click on a point of a response curve opens
+  a menu for that frequency: its CM X / CM Y / tank series, the hysteresis
+  loop, η(x, t), the *Replay in Processing* (videos processed since the program
+  was opened, with the configuration loaded there) and *Open the video* (in the
+  system player). *← back* returns to the response curve.
+- **Difference.** With two or more entries, *Difference to* + an entry adds a
+  panel under the plot: every curve minus the same curve of the reference
+  (same frequency, same sub-curve; a table from elsewhere against the only
+  curve of the reference). The reference is interpolated at the x of the
+  other curve, never extrapolated; error bars combine as √(e₁² + e₂²). Below
+  the plot: points compared, mean, rms (also as % of the reference) and max
+  |Δ|. Useful for Python × MATLAB, two depths, a repeated series or a paper.
 - **Reading values.** Move the mouse over the plot: the nearest point is
   marked and its values are shown (Ω or t, value ± error, file).
   - *Peaks* marks one maximum ▲ and one minimum ▼ per cycle. Below the plot
     it gives their count, mean, spread (σ), the semi-amplitude and the period.
   - The magnifier tool zooms into a box, and *Home* goes back to the full
     view.
-  - *Save figure…* writes a PNG/PDF/SVG with a white background, keeping
-    the current zoom.
+  - *Save figure…* asks the size and the look first. Presets:
+    *Screen / report*, *Article — one column (8.6 cm)*, *Article — two
+    columns (17.8 cm)*, *Thesis — page width (15 cm)* and *Slides — 16:9*.
+    Width and height (cm), font (sans serif, *LaTeX look* = Computer Modern,
+    or Times) and its size, format (PDF, SVG, EPS — text kept as text — or
+    PNG with its dpi), title (off for an article: the caption says it),
+    legend, and keeping the current zoom can all be changed; editing a
+    preset makes it *Custom*, and the last choice is remembered. The LaTeX
+    look needs no TeX installation (Matplotlib's own Computer Modern). Markers
+    and lines get thinner on a narrow figure.
 
 The default theme is dark; **View → Theme** switches to light or to following
 the system theme (the choice is remembered).
@@ -1200,6 +1227,8 @@ src/slosh/
                       and the taskbar progress
     results.py        Results page (Matplotlib inside Qt, hover read-out);
                       results_data.py: Qt-free loading, overlay curves and peaks;
+                      results_eta.py: η(x, t) of a video; results_compare.py: differences
+                      to a reference set; figure_export.py: size/font/format of a saved figure;
                       tables.py: .dat/.csv/.xlsx tables read and written (no Qt);
                       table_dialog.py: the columns of a table and the plot it goes on
   matlab_compat.py  exact numerical equivalents of MATLAB functions

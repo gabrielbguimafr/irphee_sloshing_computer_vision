@@ -101,6 +101,8 @@ VIEWS: list[View] = [
          "ζ / w (%)", "ζ/w", " %", (Sub(1, None, "crests"), Sub(2, None, "troughs"))),
     View("s_hysteresis", "series", "hysteresis", "Hysteresis loop: CM × tank", "Tank position (mm)",
          "CM X (mm)", "CM X", " mm"),
+    View("s_eta", "series", "eta", "Free surface η(x, t) — space-time", "Position ξ along the tank (mm)",
+         "Time (s)", "ζ", " mm"),
     View("other", "other", "", "Tables and other files (.dat, .csv, .xlsx)", "x", "y",
          "y", ""),
 ]
@@ -139,6 +141,8 @@ class ResultSet:
     def freqs(self, kind: str) -> list[str]:
         if kind == "hysteresis":
             return sorted(f for (k, f) in self.series if k == "cm_x" and ("tank", f) in self.series)
+        if kind == "eta":                 # the .dat profile, or the one inside result_<f>.npz
+            return sorted({f for (k, f) in self.series if k in ("eta", "result")})
         return sorted(f for (k, f) in self.series if k == kind)
 
     def has_view(self, view: View) -> bool:
@@ -186,7 +190,7 @@ def _add_file(rs: ResultSet, p: Path) -> None:
         # current name wins over the legacy one when both exist
         best = find_response(p.parent, kind) if rs.is_folder else p
         rs.response[kind] = best or p
-    elif kind not in ("result",):
+    else:
         best = find_series(p.parent, kind, freq) if rs.is_folder else p
         rs.series[(kind, freq)] = best or p
 
@@ -197,6 +201,10 @@ def scan_folder(folder: Path, label: str | None = None) -> ResultSet:
     rs = ResultSet(label or default_label(folder), folder)
     for p in sorted(folder.glob("*.dat")):
         if p.is_file():
+            _add_file(rs, p)
+    for p in sorted(folder.glob("*.npz")):          # result_<f>.npz: η(x, t) of the space-time plot
+        c = classify_name(p.name)
+        if p.is_file() and c is not None and c[1] == "result":
             _add_file(rs, p)
     return rs
 
@@ -364,6 +372,8 @@ def _curves_of_set(view: View, rs: ResultSet, si: int, items: list[str]) -> list
         return out
 
     if view.group == "series":
+        if view.kind == "eta":            # an image, drawn by the page (results_eta), not curves
+            return out
         for f in items:
             if view.kind == "hysteresis":
                 pc, pt = rs.series.get(("cm_x", f)), rs.series.get(("tank", f))

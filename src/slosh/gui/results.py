@@ -13,17 +13,27 @@ MATLAB, a spreadsheet) are plotted together with the results: the dialog of
 :mod:`slosh.gui.table_dialog` chooses their columns and the plot they go on.
 *Export data…* writes the curves of the plot shown to ``.csv``, ``.xlsx`` or
 ``.dat`` (to plot them elsewhere, or to edit and load them back).
+
+- A click on a point of a response curve opens that frequency: its time
+  series, the hysteresis loop, the free surface η(x, t), the replay of the
+  Processing page or the video itself (*← back* returns to the curve).
+- *Free surface η(x, t)*: space-time plot of the profile (:mod:`.results_eta`).
+- *Difference*: the curves of every set minus those of a reference set, in a
+  panel under the plot, with mean, rms and max (:mod:`.results_compare`).
+- *Save figure…*: size, font and format for a report, an article or slides
+  (:mod:`.figure_export`).
 """
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
-from PySide6.QtCore import QEvent, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -60,6 +70,9 @@ from .results_data import (
     load_table,
     scan_folder,
 )
+from .figure_export import CM, FORMATS, ExportDialog, ExportStyle, apply_text_style, figure_rc
+from .results_compare import differences
+from .results_eta import color_limit, has_eta, load_eta
 from .tables import TABLE_EXT, TableError, write_table
 
 TABLE_FILTER = ("Data and tables (*.dat *.txt *.csv *.xlsx *.xlsm);;Result files (*.dat);;"
@@ -100,13 +113,37 @@ class HoverTool:
         canvas.mpl_connect("figure_leave_event", lambda _e: self._hide())
 
     def attach(self, ax, series: list[dict], colors: dict):
-        self.ax, self.series, self._disp = ax, series, None
+        self.ax, self.series, self._disp, self.image = ax, series, None, None
         self.marker, = ax.plot([], [], "o", ms=10, mfc="none", mec=colors["text"], mew=1.6,
                                animated=True, zorder=10)
         self.annot = ax.annotate(
             "", xy=(0, 0), xytext=(14, 14), textcoords="offset points", fontsize=8.5, animated=True,
             color=colors["text"], zorder=11,
             bbox=dict(boxstyle="round,pad=0.4", fc=colors["ax"], ec=colors["text"], lw=0.6, alpha=0.95))
+
+    def attach_image(self, ax, field, colors: dict):
+        """Read-out of the space-time plot of η: the sample under the mouse."""
+        self.attach(ax, [], colors)
+        self.image = field
+
+    def nearest(self, ev):
+        """(series, index) of the data point nearest to a mouse event, within the radius."""
+        if self.ax is None or ev.inaxes is not self.ax or not self.series:
+            return None
+        best = (np.inf, None, None)
+        for si, d in enumerate(self._points()):
+            if self.series[si]["kind"] != "data":
+                continue
+            with np.errstate(invalid="ignore"):
+                r2 = (d[:, 0] - ev.x) ** 2 + (d[:, 1] - ev.y) ** 2
+            if not np.isfinite(r2).any():
+                continue
+            i = int(np.nanargmin(r2))
+            if r2[i] < best[0]:
+                best = (r2[i], si, i)
+        if best[1] is None or best[0] > HOVER_RADIUS_PX ** 2:
+            return None
+        return self.series[best[1]], best[2]
 
     def _on_draw(self, _ev):
         self._bg = self.canvas.copy_from_bbox(self.canvas.figure.bbox)
@@ -126,6 +163,9 @@ class HoverTool:
         return self._disp
 
     def _on_move(self, ev):
+        if getattr(self, "image", None) is not None:
+            self._on_move_image(ev)
+            return
         if (self.ax is None or ev.inaxes is not self.ax or self._bg is None or not self.series
                 or str(getattr(self.toolbar, "mode", ""))):
             self._hide()
@@ -168,14 +208,46 @@ class HoverTool:
         self.canvas.blit(self.canvas.figure.bbox)
         self.on_text(line)
 
+    def _on_move_image(self, ev):
+        f = self.image
+        hit = (f.value_at(ev.xdata, ev.ydata) if ev.inaxes is self.ax and ev.xdata is not None
+               and not str(getattr(self.toolbar, "mode", "")) else None)
+        if hit is None or self._bg is None:
+            self._hide()
+            return
+        i, j, z = hit
+        xs = f"ξ = {f.xi[j]:.1f} mm" if f.xi_mm else f"ξ/w = {f.xi[j]:.3f}"
+        ts = f"t = {f.t[i]:.3f} s" if f.t_s else f"frame {f.t[i]:.0f}"
+        zs = f"ζ = {z:+.2f} mm  (η = {z + f.h_mm:.2f} mm)" if np.isfinite(z) else "ζ = — (not detected)"
+        self.marker.set_data([f.xi[j]], [f.t[i]])
+        self.marker.set_visible(True)
+        self.annot.xy = (f.xi[j], f.t[i])
+        self.annot.set_text(f"{xs}\n{ts}\n{zs}")
+        self.annot.set_visible(True)
+        self.canvas.restore_region(self._bg)
+        self.ax.draw_artist(self.marker)
+        self.ax.draw_artist(self.annot)
+        self.canvas.blit(self.canvas.figure.bbox)
+        self.on_text("  ·  ".join((xs, ts, zs, f.source.name)))
+
 
 # =========================================================================
 class ResultsPage(QWidget):
     message = Signal(str)
+    replay_requested = Signal(object, str)     # result folder, frequency: the replay of the Processing page
+
+    # point of a response curve -> what it opens (view key, menu text)
+    POINT_VIEWS = (("s_cm_x", "CM X time series"), ("s_cm_y", "CM Y time series"), ("s_tank", "Tank motion"),
+                   ("s_hysteresis", "Hysteresis loop (CM × tank)"), ("s_eta", "Free surface η(x, t)"))
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sets: list[ResultSet] = []
+        # set by the main window: (folder, freq) -> index of a replay of the Processing page / the video file
+        self.replay_lookup = None
+        self.video_lookup = None
+        self._back_view: str | None = None     # response curve to go back to after a click on a point
+        self.diffs: list = []                  # differences of the plot shown (Difference mode)
         self._selected: dict[str, list[str]] = {"series": [], "other": []}   # chosen items per group
         self._filling = False
         self._dirty = False
@@ -284,8 +356,20 @@ class ResultsPage(QWidget):
                                   "different frequencies are at different times in the videos)")
         self.legend_box = QCheckBox("Legend")
         self.legend_box.setChecked(True)
-        for c in (self.errors_box, self.peaks_box, self.align_box, self.legend_box):
+        self.diff_box = QCheckBox("Difference to")
+        self.diff_box.setToolTip("A panel under the plot with every curve minus the same curve of the reference\n"
+                                 "set (same frequency, same sub-curve), with its mean, rms and maximum. The\n"
+                                 "reference is interpolated at the x of the other curve, never extrapolated.")
+        self.ref_box = QComboBox()
+        self.ref_box.setToolTip("The reference set of the difference")
+        self.ref_box.setMinimumWidth(120)
+        self.ref_box.currentIndexChanged.connect(lambda _i: self.diff_box.isChecked() and self.redraw())
+        for c in (self.errors_box, self.peaks_box, self.align_box, self.legend_box, self.diff_box):
             c.toggled.connect(lambda _on: self.redraw())
+        self.back_button = QPushButton("← back")
+        self.back_button.setToolTip("Back to the response curve")
+        self.back_button.clicked.connect(self.go_back)
+        self.back_button.hide()
 
         self.figure = Figure(figsize=(8, 5), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
@@ -293,7 +377,8 @@ class ResultsPage(QWidget):
         self.toolbar = _Toolbar(self.canvas, self)
         self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
         self.save_button = QPushButton("Save figure…")
-        self.save_button.setToolTip("PNG, PDF or SVG with a white background (for reports)")
+        self.save_button.setToolTip("PDF, SVG, EPS or PNG with a white background: presets for a report, an\n"
+                                    "article (one or two columns, LaTeX fonts) or slides")
         self.save_button.clicked.connect(self._save_figure)
         self.export_button = QPushButton("Export data…")
         self.export_button.setToolTip("The curves of this plot as columns (x, y, error of each) in .csv, .xlsx "
@@ -301,14 +386,18 @@ class ResultsPage(QWidget):
                                       "back here (Add files…)")
         self.export_button.clicked.connect(self._export_data)
         self.hover = HoverTool(self.canvas, self.toolbar, self._set_readout)
+        self.canvas.mpl_connect("button_press_event", self._on_click)
 
         bar = QHBoxLayout()
+        bar.addWidget(self.back_button)
         bar.addWidget(QLabel("Plot:"))
         bar.addWidget(self.view_box, 1)
         bar.addWidget(self.errors_box)
         bar.addWidget(self.peaks_box)
         bar.addWidget(self.align_box)
         bar.addWidget(self.legend_box)
+        bar.addWidget(self.diff_box)
+        bar.addWidget(self.ref_box)
         bar2 = QHBoxLayout()
         bar2.addWidget(self.toolbar)
         bar2.addStretch(1)
@@ -498,6 +587,7 @@ class ResultsPage(QWidget):
             it.setToolTip(f"{rs.source}\n{rs.summary()}")
             self.set_list.addItem(it)
         self._filling = False
+        self._fill_ref_box()
         has = bool(self.sets)
         self.remove_button.setEnabled(has)
         self.clear_button.setEnabled(has)
@@ -514,6 +604,7 @@ class ResultsPage(QWidget):
         if (label, visible) == (rs.label, rs.visible):
             return
         rs.label, rs.visible = label, visible
+        self._fill_ref_box()
         self._fill_views()
         self._refresh_items()
         self.redraw()
@@ -625,6 +716,9 @@ class ResultsPage(QWidget):
                 return
 
     def _view_changed(self, _i):
+        if self._back_view is not None and self.current_view().key == self._back_view:
+            self._back_view = None
+            self.back_button.hide()
         self._refresh_items()
         self.redraw()
 
@@ -634,8 +728,12 @@ class ResultsPage(QWidget):
         self.items_box.setVisible(view.group != "response")
         self.errors_box.setVisible(view.group == "response" or (view.group == "other" and any(
             s.is_table and s.visible for s in self.sets)))
-        self.peaks_box.setVisible(view.group == "series" and view.kind != "hysteresis")
-        self.align_box.setVisible(view.group == "series" and view.kind != "hysteresis")
+        self.peaks_box.setVisible(view.group == "series" and view.kind not in ("hysteresis", "eta"))
+        self.align_box.setVisible(view.group == "series" and view.kind not in ("hysteresis", "eta"))
+        self.legend_box.setVisible(view.kind != "eta")
+        can = self._can_compare()
+        self.diff_box.setVisible(can)
+        self.ref_box.setVisible(can)
         if view.group == "response":
             return
         self.items_title.setText("Frequencies" if view.group == "series" else "Files")
@@ -697,33 +795,59 @@ class ResultsPage(QWidget):
     def redraw(self):
         self._dirty = False
         self.hover.ax = None
+        self.hover.image = None
         self.peak_stats = []
         series = self._draw(self.figure, self._theme_colors())
         self.canvas.draw()          # the hover background is captured here (draw_event)
-        if series:
+        if isinstance(series, dict):
+            self.hover.attach_image(series["ax"], series["image"], self._theme_colors())
+        elif series:
             self.hover.attach(self.figure.axes[0], series, self._theme_colors())
         self.stats_label.setText("\n".join(self.peak_stats))
         self.stats_label.setVisible(bool(self.peak_stats))
         self._set_readout("")
 
-    def _draw(self, fig: Figure, colors: dict) -> list[dict] | None:
-        """Draws the current view on ``fig``. Returns the hover data (None = empty plot)."""
-        with mpl.rc_context(FONT):
-            return self._draw_inner(fig, colors)
+    def _draw(self, fig: Figure, colors: dict, style: ExportStyle | None = None):
+        """Draws the current view on ``fig``. Returns the hover data (None = empty plot; a dict
+        for the image of η). ``style``: a figure being saved (fonts, title, legend)."""
+        rc = dict(FONT)
+        if style is not None:
+            rc.update(figure_rc(style))
+        with mpl.rc_context(rc):
+            return self._draw_inner(fig, colors, style)
 
-    def _draw_inner(self, fig: Figure, colors: dict) -> list[dict] | None:
-        view = self.current_view()
-        errors: list[str] = []
-        curves = build_curves(view, self.sets, self.selected_items(), errors)
-        fig.clear()
-        fig.set_facecolor(colors["fig"])
-        ax = fig.add_subplot(111)
+    @staticmethod
+    def _style_axes(ax, colors: dict, grid: bool = True):
         ax.set_facecolor(colors["ax"])
         for sp in ax.spines.values():
             sp.set_color(colors["text"])
             sp.set_linewidth(0.6)
         ax.tick_params(colors=colors["text"], which="both", direction="in", top=True, right=True)
-        ax.grid(True, color=colors["grid"][:3], alpha=colors["grid"][3], lw=0.6)
+        if grid:
+            ax.grid(True, color=colors["grid"][:3], alpha=colors["grid"][3], lw=0.6)
+
+    def _draw_inner(self, fig: Figure, colors: dict, style: ExportStyle | None = None):
+        view = self.current_view()
+        k = style.scale if style is not None else 1.0          # font sizes of a figure being saved
+        g = self._g = style.size_scale if style is not None else 1.0   # markers and lines of a small figure
+        show_title = style is None or style.title
+        show_legend = self.legend_box.isChecked() and (style is None or style.legend)
+        self.diffs = []
+        fig.clear()
+        fig.set_facecolor(colors["fig"])
+        if view.kind == "eta":
+            return self._draw_eta(fig, colors, k, show_title)
+        errors: list[str] = []
+        curves = build_curves(view, self.sets, self.selected_items(), errors)
+        ref = self.ref_box.currentData()
+        if curves and self.diff_box.isChecked() and self._can_compare() and ref is not None:
+            self.diffs = differences(curves, ref)
+        if self.diffs:
+            ax, axd = fig.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [3, 1.35]})
+            self._style_axes(axd, colors)
+        else:
+            ax, axd = fig.add_subplot(111), None
+        self._style_axes(ax, colors)
 
         if not curves:
             if not self.sets:
@@ -756,14 +880,14 @@ class ResultsPage(QWidget):
             kw = dict(color=c.color, label=c.label or None, linestyle=c.linestyle)
             if is_resp or (c.table and c.err is not None):
                 if self.errors_box.isChecked() and c.err is not None and np.any(np.isfinite(c.err)):
-                    ax.errorbar(c.x, c.y, yerr=np.where(np.isfinite(c.err), c.err, 0.0), marker=c.marker, ms=5,
-                                lw=1.3, capsize=3, elinewidth=1.0, mfc=c.color, **kw)
+                    ax.errorbar(c.x, c.y, yerr=np.where(np.isfinite(c.err), c.err, 0.0), marker=c.marker, ms=5 * g,
+                                lw=1.3 * g, capsize=3 * g, elinewidth=1.0 * g, mfc=c.color, **kw)
                 else:
-                    ax.plot(c.x, c.y, marker=c.marker, ms=5, lw=1.3, mfc=c.color, **kw)
+                    ax.plot(c.x, c.y, marker=c.marker, ms=5 * g, lw=1.3 * g, mfc=c.color, **kw)
             elif c.table and c.marker:
-                ax.plot(c.x, c.y, marker=c.marker, ms=4.5, lw=1.1, mfc=c.color, **kw)
+                ax.plot(c.x, c.y, marker=c.marker, ms=4.5 * g, lw=1.1 * g, mfc=c.color, **kw)
             else:
-                ax.plot(c.x, c.y, lw=1.1, **kw)
+                ax.plot(c.x, c.y, lw=1.1 * g, **kw)
             hover.append({"x": c.x, "y": c.y, "err": c.err, "curve": c, "kind": "data", "fmt": fmt})
             if self.peaks_box.isChecked() and view.group == "series" and view.kind != "hysteresis" and not c.table:
                 hover += self._peaks(ax, c, view, fmt)
@@ -782,17 +906,209 @@ class ResultsPage(QWidget):
         items = sorted({c.item for c in curves if c.item})
         if view.group == "series" and len(items) == 1:
             title += f"  —  {freq_label(items[0])}"
-        ax.set_title(title, color=colors["text"], fontsize=10.5, fontweight="bold")
-        ax.set_xlabel("Time from the start of the window (s)" if align else view.xlabel, color=colors["text"])
+        if show_title:
+            ax.set_title(title, color=colors["text"], fontsize=10.5 * k, fontweight="bold")
+        xlabel = "Time from the start of the window (s)" if align else view.xlabel
         ax.set_ylabel(view.ylabel, color=colors["text"])
-        if self.legend_box.isChecked() and any(c.label for c in curves):
-            leg = ax.legend(fontsize=8.5, frameon=True, facecolor=colors["ax"], edgecolor=colors["text"],
+        if axd is not None:
+            self._draw_differences(axd, view, colors, is_resp, k)
+            axd.set_xlabel(xlabel, color=colors["text"])
+            ax.tick_params(labelbottom=False)
+        else:
+            ax.set_xlabel(xlabel, color=colors["text"])
+        if show_legend and any(c.label for c in curves):
+            leg = ax.legend(fontsize=8.5 * k, frameon=True, facecolor=colors["ax"], edgecolor=colors["text"],
                             labelcolor=colors["text"], loc="best")
             leg.get_frame().set_linewidth(0.5)
         if errors:
             self.message.emit("Some files could not be read: " + "; ".join(errors))
+        if self.diff_box.isChecked() and self._can_compare() and not self.diffs and curves:
+            self.peak_stats.append("Difference: no curve of the other sets matches one of the reference.")
         fig.tight_layout()
         return hover
+
+    # ---------------------------------------------------------------- difference to a reference set
+    def _can_compare(self) -> bool:
+        view = self.current_view()
+        return view.kind not in ("eta", "hysteresis") and sum(s.visible for s in self.sets) >= 2
+
+    def _fill_ref_box(self):
+        cur = self.ref_box.currentData()
+        self.ref_box.blockSignals(True)
+        self.ref_box.clear()
+        for i, s in enumerate(self.sets):
+            if s.visible:
+                self.ref_box.addItem(s.label, i)
+        j = self.ref_box.findData(cur) if cur is not None else -1
+        self.ref_box.setCurrentIndex(j if j >= 0 else 0)
+        self.ref_box.blockSignals(False)
+        can = self._can_compare()
+        self.diff_box.setVisible(can)
+        self.ref_box.setVisible(can)
+
+    def _draw_differences(self, axd, view: View, colors: dict, is_resp: bool, k: float = 1.0):
+        g = getattr(self, "_g", 1.0)
+        axd.axhline(0, color=colors["text"], ls="-", lw=0.7, alpha=0.6)
+        for d in self.diffs:
+            c = d.curve
+            kw = dict(color=c.color, linestyle=c.linestyle)
+            if is_resp or c.table:
+                if self.errors_box.isChecked() and d.err is not None and np.any(np.isfinite(d.err)):
+                    axd.errorbar(d.x, d.d, yerr=np.where(np.isfinite(d.err), d.err, 0.0), marker=c.marker or "o",
+                                 ms=4 * g, lw=1.1 * g, capsize=2.5 * g, elinewidth=0.9 * g, mfc=c.color, **kw)
+                else:
+                    axd.plot(d.x, d.d, marker=c.marker or "o", ms=4 * g, lw=1.1 * g, mfc=c.color, **kw)
+            else:
+                axd.plot(d.x, d.d, lw=1.0 * g, **kw)
+            self.peak_stats.append(d.describe(view.unit))
+        ref = self.ref_box.currentText()
+        axd.set_ylabel(f"Δ {view.y_short}" + (f" ({view.unit.strip()})" if view.unit.strip() else ""),
+                       color=colors["text"])
+        axd.text(0.995, 0.96, f"minus {ref}", transform=axd.transAxes, ha="right", va="top",
+                 color=colors["text"], alpha=0.7, fontsize=8 * k)
+
+    # ---------------------------------------------------------------- η(x, t)
+    def _eta_sources(self) -> list[tuple[ResultSet, str]]:
+        out = []
+        for rs in self.sets:
+            if rs.visible and not rs.is_table:
+                out += [(rs, f) for f in self.selected_items() if f in rs.freqs("eta")]
+        return out
+
+    def _draw_eta(self, fig: Figure, colors: dict, k: float, show_title: bool):
+        ax = fig.add_subplot(111)
+        self._style_axes(ax, colors, grid=False)
+        src = self._eta_sources()
+        field = None
+        if src:
+            rs, f = src[0]
+            folder = rs.source if rs.is_folder else rs.source.parent
+            try:
+                field = load_eta(folder, f)
+            except Exception as e:  # noqa: BLE001 — shown on the plot
+                self.message.emit(f"η of {f} could not be read: {e}")
+        if field is None:
+            msg = ("Tick a frequency on the left." if not self.selected_items() else
+                   "No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
+                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on).")
+            ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
+                    color=colors["text"], alpha=0.7, fontsize=10)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            fig.tight_layout()
+            return None
+        lim = color_limit(field.zeta)
+        cmap = mpl.colormaps["RdBu_r"].with_extremes(bad=colors["ax"])    # not detected: background
+        im = ax.imshow(np.ma.masked_invalid(field.zeta), origin="lower", aspect="auto", cmap=cmap,
+                       vmin=-lim, vmax=lim, interpolation="nearest",
+                       extent=(field.xi[0], field.xi[-1], field.t[0], field.t[-1]))
+        cb = fig.colorbar(im, ax=ax, pad=0.015, use_gridspec=True)
+        cb.set_label("ζ = η − h (mm)", color=colors["text"])
+        cb.ax.tick_params(colors=colors["text"], direction="in")
+        cb.outline.set_edgecolor(colors["text"])
+        cb.outline.set_linewidth(0.6)
+        ax.set_xlabel(field.xlabel, color=colors["text"])
+        ax.set_ylabel(field.tlabel, color=colors["text"])
+        if show_title:
+            ax.set_title(f"Free surface η(x, t)  —  {freq_label(f)}  ·  {rs.label}", color=colors["text"],
+                         fontsize=10.5 * k, fontweight="bold")
+        nan = 100 * float(np.mean(~np.isfinite(field.zeta)))
+        self.peak_stats.append(f"{rs.label} · {freq_label(f)}:  mean level h = {field.h_mm:.2f} mm  ·  colour "
+                               f"scale ±{lim:.2f} mm (99 % of |ζ|)  ·  {field.zeta.shape[0]} frames × "
+                               f"{field.zeta.shape[1]} positions  ·  {nan:.2f} % not detected  ·  {field.source.name}")
+        if len(src) > 1:
+            self.peak_stats.append("One frequency at a time: the first one ticked is shown ("
+                                   + ", ".join(f"{s.label} · {freq_label(x)}" for s, x in src[1:]) + " not shown).")
+        fig.tight_layout()
+        return {"ax": ax, "image": field}
+
+    # ---------------------------------------------------------------- a point of a response curve -> its video
+    def _on_click(self, ev):
+        view = self.current_view()
+        if (view.group != "response" or ev.button != 1 or ev.dblclick
+                or str(getattr(self.toolbar, "mode", ""))):
+            return
+        hit = self.hover.nearest(ev)
+        if hit is None:
+            return
+        s, i = hit
+        c = s["curve"]
+        if c.table:
+            return
+        rs = self.sets[c.set_index]
+        freq = self.freq_at(rs, float(s["x"][i]))
+        if freq is None:
+            self.message.emit(f"{rs.label}: no time series of Ω = {s['x'][i]:.3f} in this folder.")
+            return
+        h = self.canvas.height()
+        pos = self.canvas.mapToGlobal(QPoint(int(ev.x / self.canvas.devicePixelRatioF()),
+                                             int(h - ev.y / self.canvas.devicePixelRatioF())))
+        self._exec_menu(self.point_menu(rs, freq), pos)
+
+    @staticmethod
+    def freq_at(rs: ResultSet, omega: float) -> str | None:
+        """The frequency code of a result set whose Ω is ``omega`` (± 0.0015)."""
+        codes = {f for (_k, f) in rs.series if not f.endswith("d")}
+        best = None
+        for f in codes:
+            try:
+                d = abs(float(f) / 1000 - omega)
+            except ValueError:
+                continue
+            if d <= 0.0015 and (best is None or d < best[0]):
+                best = (d, f)
+        return best[1] if best else None
+
+    def point_menu(self, rs: ResultSet, freq: str) -> QMenu:
+        m = QMenu(self)
+        head = m.addAction(f"{rs.label}  ·  {freq_label(freq)}")
+        head.setEnabled(False)
+        m.addSeparator()
+        folder = rs.source if rs.is_folder else rs.source.parent
+        for key, text in self.POINT_VIEWS:
+            v = VIEW_BY_KEY[key]
+            ok = freq in rs.freqs(v.kind) and (key != "s_eta" or has_eta(folder, freq))
+            a = m.addAction(text)
+            a.setEnabled(ok)
+            a.triggered.connect(lambda _c=False, k=key: self.open_frequency(freq, k))
+        m.addSeparator()
+        idx = self.replay_lookup(folder, freq) if self.replay_lookup is not None else None
+        a = m.addAction("Replay in Processing (this session)")
+        a.setEnabled(idx is not None)
+        a.setToolTip("" if idx is not None else "Only for videos processed since the program was opened")
+        a.triggered.connect(lambda: self.replay_requested.emit(folder, freq))
+        video = self.video_lookup(folder, freq) if self.video_lookup is not None else None
+        a = m.addAction("Open the video")
+        a.setEnabled(video is not None)
+        if video is not None:
+            a.setToolTip(str(video))
+            a.triggered.connect(lambda: self._open_url(QUrl.fromLocalFile(str(video))))
+        return m
+
+    @staticmethod
+    def _exec_menu(menu: QMenu, pos):
+        menu.exec(pos)                        # replaced in the tests
+
+    @staticmethod
+    def _open_url(url: QUrl):
+        QDesktopServices.openUrl(url)         # replaced in the tests
+
+    def open_frequency(self, freq: str, view_key: str):
+        """Shows one frequency on a time-series view; '← back' returns to the response curve."""
+        back = self.current_view().key
+        v = VIEW_BY_KEY[view_key]
+        self._selected[v.group] = [freq]
+        self._select_view(view_key)
+        if VIEW_BY_KEY[back].group == "response":
+            self._back_view = back
+            self.back_button.setText(f"← {VIEW_BY_KEY[back].title.split('  ')[0]}")
+            self.back_button.show()
+        self._refresh_items()
+        self.redraw()
+
+    def go_back(self):
+        if self._back_view is not None:
+            self._select_view(self._back_view)
 
     def _peaks(self, ax, c: Curve, view: View, fmt) -> list[dict]:
         pk = find_peaks_auto(c.x, c.y)
@@ -892,18 +1208,41 @@ class ResultsPage(QWidget):
             self.export_data(path)
 
     def _save_figure(self):
-        start = str((self.last_dir or Path.home()) / (self.current_view().key + ".png"))
-        path, _ = QFileDialog.getSaveFileName(self, "Save figure", start,
-                                              "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)")
-        if not path:
+        dlg = ExportDialog(self, zoomed=True)
+        if not self._exec_export_dialog(dlg):
             return
-        fig = Figure(figsize=(7, 4.6), dpi=150)
-        stats, self.peak_stats = self.peak_stats, []   # the export must not touch the shown stats
-        self._draw(fig, LIGHT)
-        self.peak_stats = stats
-        # keep the current zoom
-        if self.figure.axes and fig.axes:
-            fig.axes[0].set_xlim(self.figure.axes[0].get_xlim())
-            fig.axes[0].set_ylim(self.figure.axes[0].get_ylim())
-        fig.savefig(path, facecolor="white")
+        dlg.remember()
+        st = dlg.style()
+        start = str((self.last_dir or Path.home()) / f"{self.current_view().key}.{st.fmt}")
+        path, _ = QFileDialog.getSaveFileName(self, "Save figure", start, f"{FORMATS[st.fmt]} (*.{st.fmt})")
+        if path:
+            self.save_figure(path, st)
+
+    @staticmethod
+    def _exec_export_dialog(dlg) -> int:
+        return dlg.exec()                     # replaced in the tests
+
+    def save_figure(self, path, style: ExportStyle | None = None) -> Path:
+        """The plot shown, on a white background, with the size / font / format of ``style``."""
+        style = style or ExportStyle()
+        path = Path(path)
+        if path.suffix.lower().lstrip(".") not in FORMATS:
+            path = path.with_suffix("." + style.fmt)
+        fig = Figure(figsize=(style.width_cm * CM, style.height_cm * CM), dpi=style.dpi)
+        stats, diffs = self.peak_stats, self.diffs      # the export must not touch what is shown
+        self.peak_stats = []
+        rc = dict(FONT)
+        rc.update(figure_rc(style))
+        with mpl.rc_context(rc):
+            with warnings.catch_warnings():       # LaTeX look: the texts are made mathtext just below
+                warnings.filterwarnings("ignore", message="Glyph .* missing from font")
+                self._draw(fig, LIGHT, style)
+            if style.keep_zoom and self.figure.axes and fig.axes:
+                fig.axes[0].set_xlim(self.figure.axes[0].get_xlim())
+                fig.axes[0].set_ylim(self.figure.axes[0].get_ylim())
+            apply_text_style(fig, style)
+            fig.tight_layout()                       # again: the texts changed size (LaTeX look)
+            fig.savefig(path, facecolor="white", dpi=style.dpi)
+        self.peak_stats, self.diffs = stats, diffs
         self.message.emit(f"Figure saved: {path}")
+        return path

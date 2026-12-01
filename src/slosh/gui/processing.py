@@ -1625,6 +1625,45 @@ class ProcessingPage(QWidget):
         self._set_slider(max(0, rec.count - 1), rec.count - 1)
         self._replay_show(max(0, rec.count - 1))
 
+    # ---- from the Results page: a point of a response curve
+    def _same_output(self, folder) -> bool:
+        if self.cfg is None:
+            return False
+        try:
+            return Path(folder).resolve() == Path(self.cfg.output_data).resolve()
+        except OSError:
+            return False
+
+    def replay_index(self, folder, freq: str) -> int | None:
+        """Index of the last complete recording of ``freq`` whose results are in ``folder``."""
+        if not self._same_output(folder):
+            return None
+        label = f"{self.cfg.name} · {freq}"
+        for i in reversed(range(len(self._recs))):
+            r = self._recs[i]
+            if r.label == label and not getattr(r, "partial", False) and r.count and not r.deleted:
+                return i
+        return None
+
+    def show_replay(self, folder, freq: str) -> bool:
+        """Shows that recording in the replay (from its first frame)."""
+        i = self.replay_index(folder, freq)
+        if i is None:
+            return False
+        self._set_live(False)
+        self.rec_box.setCurrentIndex(i)
+        rec = self._recs[i]
+        self._set_slider(0, rec.count - 1)
+        self._replay_show(0)
+        return True
+
+    def video_of(self, folder, freq: str) -> Path | None:
+        """The video file of ``freq`` when ``folder`` holds the results of the configuration loaded."""
+        if not self._same_output(folder):
+            return None
+        run = next((r for r in self.cfg.runs if r.freq == freq), None)
+        return run.video if run is not None and Path(run.video).is_file() else None
+
     # ---- playback
     def _replay_play_clicked(self, on: bool):
         if not on:

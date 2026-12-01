@@ -654,3 +654,18 @@ def test_a_stopped_queue_does_not_pop_up_the_summary(app, page, monkeypatch):
     assert page.summary_dialog is None
     assert told and "stopped" in told[0][0]
     assert page.summary_button.isEnabled()                      # the stopped video is in it
+
+
+def test_results_find_the_replay_and_the_video_of_a_frequency(app, page, tmp_path):
+    """Item 48: a point of a response curve in Results -> the recording / video of that frequency."""
+    data = tmp_path / "out" / "data"
+    page.record_box.setChecked(True)
+    page.queue.set_checked(0, True)
+    page.start()
+    _wait(app, page)
+    assert page.replay_index(data, "0900") is not None
+    assert page.replay_index(data, "0950") is None                        # not processed in this session
+    assert page.replay_index(tmp_path / "elsewhere", "0900") is None      # results of another folder
+    assert page.show_replay(data, "0900") and page.replay_slider.value() == 0 and not page._live
+    assert page.video_of(data, "0900") == tmp_path / "videos" / "exp_0900.mp4"
+    assert page.video_of(data, "1000") is None                            # the file does not exist

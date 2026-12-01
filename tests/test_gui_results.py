@@ -116,7 +116,10 @@ def test_folder_without_dat_adds_its_subfolders(page, tmp_path):
 def test_save_figure_white(page, tmp_path, monkeypatch):
     page.add_folder(_results(tmp_path / "A"))
     target = tmp_path / "fig.png"
+    ini = str(tmp_path / "s.ini")
+    monkeypatch.setattr("slosh.gui.figure_export._settings", lambda: QSettings(ini, QSettings.IniFormat))
     monkeypatch.setattr("slosh.gui.results.QFileDialog.getSaveFileName", lambda *a, **k: (str(target), ""))
+    monkeypatch.setattr(page, "_exec_export_dialog", lambda dlg: 1)        # Save with the preset shown
     page._save_figure()
     assert target.is_file() and target.stat().st_size > 5000
 

@@ -82,6 +82,10 @@ class MainWindow(QMainWindow):
         self.processing.results_saved.connect(
             lambda folder, name, freq: self.results.reload_folder(folder, f"{name} ({Path(folder).name})", freq))
         self.processing.show_results_requested.connect(lambda: self.show_step("Results"))
+        # a point of a response curve -> the replay / the video of that frequency
+        self.results.replay_lookup = self.processing.replay_index
+        self.results.video_lookup = self.processing.video_of
+        self.results.replay_requested.connect(self._show_replay)
         self.home.show_in_results.connect(self._show_in_results)
         self.home.process_requested.connect(self.process_folder)
         self.home.decay_requested.connect(self.process_decay)
@@ -350,6 +354,12 @@ class MainWindow(QMainWindow):
         self.configuration.open(path)
 
     # ------------------------------------------------------------------ steps
+    def _show_replay(self, folder, freq: str):
+        if self.processing.show_replay(folder, freq):
+            self.show_step("Processing")
+        else:
+            self.statusBar().showMessage(f"No recording of {freq} in this session.", 8000)
+
     def show_step(self, name: str):
         """Selects a workflow step by name ("Home", "Processing"…)."""
         for row, (n, _tip, _key) in enumerate(STEPS):
