@@ -1079,11 +1079,39 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
         mean $|\Delta X|$ and $|\Delta Y|$, optional error bars); time series
         per frequency (CM X, CM Y, tank, amplitude at the walls,
         crests/troughs, hysteresis loop CM $\times$ tank; \menu{Align start});
-        any other \code{.dat} (column 1 = $x$).
+        any other \code{.dat} (column 1 = $x$) and the tables below.
+  \item \textbf{Tables from elsewhere} (a paper, MATLAB, a spreadsheet,
+        theory): \code{.dat}/\code{.txt} (spaces or tabs; a last comment line
+        \code{\% omega X} names the columns), \code{.csv} (separator \code{,}
+        \code{;} or tab detected; a decimal comma is read, as Excel writes it
+        in Portuguese) and Excel \code{.xlsx}/\code{.xlsm}, every sheet with
+        numbers (read with the standard library; formulas give the value
+        Excel saved; the old \code{.xls}: save as \code{.xlsx} or
+        \code{.csv}). Title rows are skipped: the row above the first numbers
+        names the columns (Excel letters for a sheet, \code{B: X (\%)}).
+        Adding or dropping one opens a dialog with its first rows and a first
+        guess of the curves: a column named like \code{Omega}, \code{f/f1},
+        \code{freq} or \code{time} is an $x$ and takes the columns on its
+        right (side-by-side blocks of different lengths become one curve
+        each); one named \code{err}, \code{std} or $\sigma$ is the error bar.
+        Per curve: X, Y, error bar, legend. For the table: \menu{Plot on} its
+        own plot or a slosh response curve or time series (the plot shown on
+        the page is proposed, to compare with it), markers or line, and
+        factors for the units ($x\times$, $y\times$, e.g. mm $\to$ \% of a
+        500~mm tank: $y \times 0.2$). \menu{Apply} draws it behind the
+        dialog; \menu{Cancel} puts back what there was. Right click on the
+        entry $\to$ \menu{Columns and plot\ldots} changes it later; its
+        name on the left is the legend unless one is typed.
+  \item \textbf{Export data\ldots} writes the curves of the plot shown,
+        $x$, $y$ (and error) of each side by side, to \code{.csv} (comma,
+        decimal point, UTF-8), \code{.xlsx} or \code{.dat} (\code{NaN} where a
+        curve is shorter): to plot them in another program, or to edit them
+        and load them back.
   \item \textbf{Reading values}: hovering marks the nearest point and shows its
         values; \menu{Peaks} marks one maximum and one minimum per cycle and
         gives their mean, spread, semi-amplitude and period; zoom and pan;
-        \menu{Save figure\ldots} writes PNG/PDF/SVG with a white background.
+        \menu{Save figure\ldots} writes PNG/PDF/SVG with a white background;
+        \menu{Export data\ldots} writes the numbers (below).
 \end{itemize}
 
 \begin{figure}[H]
@@ -1878,6 +1906,7 @@ Module & Responsibility \\
 \code{gui/replay.py} & temporary frame cache (\code{SessionCache}, \code{Recording}) \\
 \code{gui/export.py}, \code{export\_dialog.py} & replay export (rendering + PyAV encoding) and its dialog \\
 \code{gui/results.py}, \code{results\_data.py} & Results page; loading, views, peaks (no Qt) \\
+\code{gui/tables.py}, \code{table\_dialog.py} & tables from elsewhere (\code{.dat}, \code{.csv}, \code{.xlsx}) read and written (no Qt); their columns and plot \\
 \code{gui/theme.py} & dark/light/system themes (QSS) \\
 \bottomrule
 \end{longtable}

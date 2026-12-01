@@ -110,7 +110,17 @@ the PDF at its start and the status bar names the section to look for.
   the still-water surface, and writes `calibration.json` (details below).
 - **Processing** runs one or more videos with live feedback (details below).
 - **Results** plots the `.dat` files interactively, with overlay of several
-  folders/files (details below).
+  folders/files (details below). **Tables from elsewhere** — `.dat`, `.txt`,
+  `.csv` (also `;` and decimal comma, as Excel saves them in Portuguese) or
+  Excel `.xlsx` (no extra package) — go on the same plots: add or drop the
+  file (or *Show in Results* on Home) and a dialog shows its first rows and
+  proposes the curves (x columns such as *Omega*, *f/f1*, *time* each take
+  the columns on their right; *err*/*std* is the error bar). Choose X, Y,
+  error and legend per curve, the plot — its own, or a slosh response curve /
+  time series to compare with (the one shown is proposed) — markers or line,
+  and factors for the units. Right click on the entry → *Columns and plot…*
+  changes it later. **Export data…** writes the curves of the plot shown to
+  `.csv`, `.xlsx` or `.dat` (to plot them elsewhere, or edit and load back).
 
 ### Configuration library
 
@@ -1109,7 +1119,9 @@ src/slosh/
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue, live.py the animation/traces
     results.py        Results page (Matplotlib inside Qt, hover read-out);
-                      results_data.py: Qt-free loading, overlay curves and peaks
+                      results_data.py: Qt-free loading, overlay curves and peaks;
+                      tables.py: .dat/.csv/.xlsx tables read and written (no Qt);
+                      table_dialog.py: the columns of a table and the plot it goes on
   matlab_compat.py  exact numerical equivalents of MATLAB functions
   analysis/         analyses on the .dat files, without video
 tests/              tests with synthetic images
