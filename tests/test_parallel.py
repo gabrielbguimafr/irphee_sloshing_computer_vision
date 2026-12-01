@@ -27,20 +27,27 @@ def _res(logical=8, physical=4, perf=None, eff=0, mem=(16000, 8000), system="Win
 
 
 def test_plan_follows_the_cores_and_the_memory():
-    assert plan_jobs(18, "auto", _res()).jobs == 2                         # 4 physical cores / 2
-    assert plan_jobs(18, "auto", _res(16, 8, mem=(32000, 20000))).jobs == 4
-    p = plan_jobs(18, "auto", _res(16, 8, mem=(8000, 2600)))                # little free memory
-    assert p.jobs == 1 and any("memory" in r for r in p.reasons)
+    assert plan_jobs(18, "auto", _res()).jobs == 3                         # 4 physical cores, 1 left
+    assert plan_jobs(18, "auto", _res(16, 8, mem=(32000, 20000))).jobs == 7
+    p = plan_jobs(18, "auto", _res(16, 8, mem=(8000, 1600)))                # little free memory
+    assert p.jobs == 2 and any("memory" in r and "close other programs" in r for r in p.reasons)
+    assert plan_jobs(18, "auto", _res(mem=(16000, 900))).jobs == 1          # almost nothing free
     assert plan_jobs(1, "auto", _res(16, 8, mem=(32000, 20000))).jobs == 1   # one video: one process
     assert plan_jobs(18, "auto", _res(2, 2)).jobs == 1                     # small computer
+
+
+def test_a_busy_laptop_still_processes_in_parallel():
+    # 4 cores / 8 threads, 16 GB with a browser open: 1.9 GB "available" (it gave 1 video before)
+    p = plan_jobs(18, "auto", _res(8, 4, mem=(16167, 1995)))
+    assert p.jobs == 2 and "1.9 GB free" in p.describe()
 
 
 def test_apple_silicon_counts_the_performance_cores():
     m = _res(10, 10, perf=4, eff=6, system="Darwin", machine="arm64")      # e.g. M-series 4P + 6E
     assert m.apple_silicon
     p = plan_jobs(18, "auto", m)
-    assert p.jobs == 2 and "performance" in p.reasons[0]
-    assert p.threads == 5                                                   # 10 logical / 2 videos
+    assert p.jobs == 3 and "performance" in p.reasons[0]                   # 4 performance cores, 1 left
+    assert p.threads == 3                                                   # 10 logical / 3 videos
 
 
 def test_requested_number_and_threads():
@@ -203,7 +210,7 @@ def test_interface_parallel_queue(experiment, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("jobs", ["1", "2"])
-def test_cli_keeps_the_other_frequencies(experiment, tmp_path, jobs):
+def test_cli_keeps_the_other_frequencies(experiment, tmp_path, jobs, capsys):
     """`slosh run --freq` merges the response files (sequential and parallel);
     --replace-summary starts them over."""
     from slosh.cli import main
@@ -211,6 +218,8 @@ def test_cli_keeps_the_other_frequencies(experiment, tmp_path, jobs):
     rows = lambda: np.loadtxt(out / "data" / "response_phase.dat", ndmin=2)  # noqa: E731
     base = [str(experiment / "c.toml"), "--output", str(out), "--no-figures", "--jobs", jobs]
     assert main(["run", *base]) == 0
+    said = capsys.readouterr().out                    # what was chosen is always said, also one at a time
+    assert ("One after the other: 1 video at a time" if jobs == "1" else "Parallel: 2 videos at the same time") in said
     full = rows()
     assert full.shape[0] == 3
     assert main(["run", *base, "--freq", "0950"]) == 0

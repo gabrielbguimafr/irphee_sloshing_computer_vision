@@ -1739,11 +1739,19 @@ the interface; \code{auto} is chosen by \code{parallel.plan\_jobs} from what
   \item \textbf{Apple Silicon}: only the \emph{performance} cores
         (\code{sysctl hw.perflevel0.physicalcpu}). A video on a slow
         efficiency core would hold the whole queue back.
-  \item About \textbf{2 cores per video} (decoding + analysis).
-  \item \textbf{Free memory}: about 700~MB per video (measured peak
-        360--480~MB) plus 1.5~GB kept for the system and the interface
-        (Windows \code{GlobalMemoryStatusEx}, Linux \code{MemAvailable}, macOS
-        \code{vm\_stat}).
+  \item \textbf{One video per core}, with one core left to the interface and
+        the parent (4 cores $\to$ 3 videos). Hyper-Threading lets a video use
+        more than its share of a core: on a 4-core / 8-thread laptop,
+        \code{slosh bench} measured 13.5, 15.5, 19.2 and 20.8~frames/s with
+        1, 2, 3 and 4 videos.
+  \item \textbf{Free memory}: about 550~MB per video (measured peak
+        290--480~MB) plus 500~MB kept free (Windows
+        \code{GlobalMemoryStatusEx}, Linux \code{MemAvailable}, macOS
+        \code{vm\_stat}; the file cache counts as free, since the system gives
+        it back). A computer with many programs open processes fewer videos at
+        once.
+  \item The log of the processing always says what was chosen and why,
+        also when it is one video at a time.
 \end{itemize}
 
 No extra dependency is needed; a probe that fails falls back to fewer videos.
