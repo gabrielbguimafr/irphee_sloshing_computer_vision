@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 from .. import readiness
 from ..calibration import load_for_config
 from ..config import Config, load_config
-from ..filenames import find_series
+from ..filenames import find_processed
 from ..paths import configs_dir, example_configs_dir, prepare_output
 from ..pipeline import omega_nondim
 from ..surface import describe_mode
@@ -950,7 +950,7 @@ class ProcessingPage(QWidget):
                      + "\n    ".join(cfg.legacy_keys))
 
     def _has_results(self, freq: str) -> bool:
-        return self.cfg is not None and find_series(self.cfg.output_data, "cm_x", freq) is not None
+        return self.cfg is not None and find_processed(self.cfg.output_data, freq) is not None
 
     def _chip(self, text, state="", tip="") -> QLabel:
         c = QLabel(text)

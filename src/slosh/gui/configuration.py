@@ -420,6 +420,35 @@ class ConfigurationPage(QWidget):
         self.description_edit.setToolTip("What this configuration is: shown in the configuration library")
         f.addRow("Description", self.description_edit)
 
+        # what the processing computes ([analysis])
+        self.analysis_boxes = {
+            "x_hat": QCheckBox("X̂  horizontal CM"),
+            "y_hat": QCheckBox("Ŷ  vertical CM"),
+            "rotation": QCheckBox("Rotation θ of the tank"),
+        }
+        self.analysis_boxes["x_hat"].setToolTip(
+            "Horizontal centre of mass of the liquid: X̂, the phase lag relative to the tank, crests and troughs, η")
+        self.analysis_boxes["y_hat"].setToolTip("Vertical centre of mass of the liquid: Ŷ")
+        self.analysis_boxes["rotation"].setToolTip(
+            "Angle θ(t) of the tank from the line of the two dots, relative to its angle at rest: θ̂ and the phase "
+            "lag of the CM relative to θ.\nOff: the angle is only checked (a warning in the log when the tank "
+            "turns more than 0.1°).")
+        arow = QWidget()
+        ah = QHBoxLayout(arow)
+        ah.setContentsMargins(0, 0, 0, 0)
+        for b in self.analysis_boxes.values():
+            ah.addWidget(b)
+            b.toggled.connect(self._analysis_toggled)
+        ah.addStretch(1)
+        self.analysis_note = QLabel()
+        self.analysis_note.setObjectName("mutedText")
+        self.analysis_note.setWordWrap(True)
+        self.analysis_note.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)   # the width of the form
+        self.analysis_note.setMinimumWidth(380)
+        f.addRow("Analyses", arow)
+        f.addRow("", self.analysis_note)
+        self._analysis_toggled()
+
         self.video_edit = QLineEdit()
         self.video_edit.setPlaceholderText("../videos/064_4000_{freq}.mp4")
         self.video_edit.setToolTip("Video file of each run; {freq} is replaced by the frequency code (0900, 0905…)")
@@ -468,9 +497,28 @@ class ConfigurationPage(QWidget):
         self.calib_edit.setPlaceholderText("default: <data>/calibration.json")
         f.addRow("Calibration file", self._path_row(self.calib_edit, False, "calibration.json written by "
                                                                              "`slosh calibrate` (optional)"))
-        self._watch(self.name_edit, self.description_edit, self.video_edit, self.data_edit, self.figures_edit, self.calib_edit)
+        self._watch(self.name_edit, self.description_edit, self.video_edit, self.data_edit, self.figures_edit, self.calib_edit,
+                    *self.analysis_boxes.values())
         self.video_edit.textChanged.connect(self._videos_changed)
         return g
+
+    def _analysis_toggled(self, *_):
+        """At least one analysis stays on; the note says what is computed."""
+        on = {k for k, b in self.analysis_boxes.items() if b.isChecked()}
+        if not on:
+            b = self.sender() if self.sender() in self.analysis_boxes.values() else self.analysis_boxes["x_hat"]
+            b.blockSignals(True)
+            b.setChecked(True)                    # the last one cannot be switched off
+            b.blockSignals(False)
+            on = {k for k, x in self.analysis_boxes.items() if x.isChecked()}
+        if not on & {"x_hat", "y_hat"}:
+            text = "Only the dots are tracked: the free surface is not detected (much faster)."
+        elif "rotation" in on:
+            text = "The angle of the tank is measured from the line of the two dots, relative to its angle at rest."
+        else:
+            text = ""
+        self.analysis_note.setText(text)
+        self.analysis_note.setVisible(bool(text))
 
     def _build_tank_rois(self):
         g = QGroupBox("Tank and regions (pixels, 1-based, inclusive)")
@@ -1219,6 +1267,9 @@ class ConfigurationPage(QWidget):
         try:
             self.name_edit.setText(str(v[""]["name"]))
             self.description_edit.setText(str(v[""].get("description", "")))
+            for k, b in self.analysis_boxes.items():
+                b.setChecked(bool(v.get("analysis", {}).get(k, k != "rotation")))
+            self._analysis_toggled()
             p = v["paths"]
             self.video_edit.setText(str(p["video"]))
             self.data_edit.setText(str(p["output_data"]))
@@ -1311,6 +1362,7 @@ class ConfigurationPage(QWidget):
         v = self.doc.values()
         v[""]["name"] = self.name_edit.text().strip()
         v[""]["description"] = self.description_edit.text().strip()
+        v["analysis"] = {k: b.isChecked() for k, b in self.analysis_boxes.items()}
         p = v["paths"]
         p["video"] = self.video_edit.text().strip()
         p["output_data"] = self.data_edit.text().strip()

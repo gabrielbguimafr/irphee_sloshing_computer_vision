@@ -646,8 +646,8 @@ class HomePage(QWidget):
             if e.kind in PLOTTABLE_KINDS:
                 out.append(e.path)
             elif e.kind in ("video_freq", "video_decay") and cfg is not None and e.freq:
-                from ..filenames import find_series
-                found = find_series(cfg.output_data, "cm_x", e.freq)
+                from ..filenames import find_processed
+                found = find_processed(cfg.output_data, e.freq)
                 if found is not None:
                     out.append(found.parent)
         return list(dict.fromkeys(out))
