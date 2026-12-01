@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QFileInfo,
     QFileSystemWatcher,
     QSettings,
+    QSize,
     QSortFilterProxyModel,
     Qt,
     QTimer,
@@ -20,7 +21,10 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QDesktopServices,
+    QFont,
+    QFontMetrics,
     QGuiApplication,
+    QIcon,
     QKeySequence,
     QPalette,
     QShortcut,
@@ -29,6 +33,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFileIconProvider,
@@ -44,6 +49,8 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -54,10 +61,12 @@ from .manual import open_manual
 from .naming import Misnamed, misnamed_videos, rename_videos, series_pattern
 from .preview import PLOTTABLE_KINDS, PreviewPanel
 from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
+from .recent import FolderDigest, digest_of, digest_text, digest_tip, dump_digests, load_digests
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
 ROLE_SORT = Qt.UserRole + 1     # raw value used for sorting
+ROLE_DIGEST = Qt.UserRole + 2   # recent folders: the line under the folder
 MAX_RECENT = 8
 COLUMNS = ["Name", "Type", "Ω", "Config", "Result", "Size", "Modified"]
 COL_CONFIG, COL_RESULT = 3, 4   # videos: in the configuration of the folder? already a result (its date)?
@@ -79,6 +88,71 @@ def recent_folders() -> list[str]:
 def _remember_folder(p: Path) -> None:
     lst = [str(p)] + [q for q in recent_folders() if Path(q) != p]
     _settings().setValue("recent_folders", lst[:MAX_RECENT])
+    import time
+    d = folder_digests().get(str(p)) or FolderDigest()
+    d.opened = time.time()
+    _save_digest(str(p), d)
+
+
+def folder_digests() -> dict[str, FolderDigest]:
+    """Summary of each recent folder, as Home last read it (see recent.py)."""
+    return load_digests(_settings().value("recent_info", ""))
+
+
+def _save_digest(path: str, d: FolderDigest) -> None:
+    keep = [q for q in (_settings().value("recent_folders") or [])]
+    keep = [keep] if isinstance(keep, str) else keep
+    all_ = folder_digests()
+    all_[path] = d
+    _settings().setValue("recent_info", dump_digests(all_, keep))
+
+
+class _RecentDelegate(QStyledItemDelegate):
+    """Two lines per recent folder: name — path, and its summary (muted)."""
+
+    PAD = 7
+
+    def sizeHint(self, option, index):  # noqa: N802 (Qt API)
+        fm = QFontMetrics(option.font)
+        return QSize(200, 2 * fm.height() + 2 * self.PAD + 3)
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        widget = opt.widget
+        style = widget.style() if widget else QApplication.style()
+        text, opt.text = opt.text, ""
+        icon = QIcon(opt.icon)              # a copy: opt.icon is the option's own field in PySide
+        opt.icon = QIcon()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)     # background, selection, focus
+        r = opt.rect.adjusted(8, self.PAD, -8, -self.PAD)
+        size = opt.decorationSize
+        if size.width() <= 0 or size.height() <= 0:            # the list sets no icon size: the style's
+            n = style.pixelMetric(QStyle.PM_SmallIconSize, opt, widget)
+            size = QSize(n, n)
+        if not icon.isNull():
+            icon.paint(painter, r.left(), r.top() + (r.height() - size.height()) // 2, size.width(), size.height())
+            r.setLeft(r.left() + size.width() + 8)
+        selected = bool(opt.state & QStyle.State_Selected)
+        pal = opt.palette
+        color = pal.color(QPalette.HighlightedText if selected else QPalette.Text)
+        muted = QColor(color)
+        muted.setAlphaF(0.85 if selected else 0.6)
+        fm = QFontMetrics(opt.font)
+        h = fm.height()
+        painter.save()
+        painter.setPen(color)
+        painter.setFont(opt.font)
+        painter.drawText(r.left(), r.top(), r.width(), h, Qt.AlignLeft | Qt.AlignVCenter,
+                         fm.elidedText(text, Qt.ElideMiddle, r.width()))
+        small = QFont(opt.font)
+        painter.setFont(small)
+        painter.setPen(muted)
+        line = index.data(ROLE_DIGEST) or ""
+        painter.drawText(r.left(), r.top() + h + 3, r.width(), h, Qt.AlignLeft | Qt.AlignVCenter,
+                         QFontMetrics(small).elidedText(line, Qt.ElideRight, r.width()))
+        painter.restore()
+
 
 
 # =========================================================================
@@ -194,6 +268,7 @@ class HomePage(QWidget):
         self.recent_list.setObjectName("recentList")
         self.recent_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.recent_list.setTextElideMode(Qt.ElideMiddle)   # C:\Users\…\1465
+        self.recent_list.setItemDelegate(_RecentDelegate(self.recent_list))   # + videos, processed, opened
         self.recent_list.itemActivated.connect(lambda it: self.open_folder(it.data(Qt.UserRole)))
         c.addWidget(t)
         c.addWidget(s)
@@ -790,6 +865,7 @@ class HomePage(QWidget):
             self._status = (None, None)
             self._check_names()
             self._fill_status()
+            self._store_digest()
             self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
             return
         path = self._folder_config(s.folder)
@@ -809,6 +885,7 @@ class HomePage(QWidget):
         self._status = (path, cfg)
         self._check_names()
         self._fill_status()
+        self._store_digest()
         for k, step in enumerate(self.progress_steps):
             if k:
                 arrow = QLabel("→")
@@ -887,13 +964,24 @@ class HomePage(QWidget):
                 if isinstance(self.progress_box.itemAt(i).widget(), QPushButton)]
 
     # ------------------------------------------------------------------ recent
+    def _store_digest(self):
+        """Videos and processed runs of the folder shown, for the recent list (only
+        for a folder of that list: not for the sub-folders browsed)."""
+        if self.current is None or self._summary is None or str(self.current) not in recent_folders():
+            return
+        old = folder_digests().get(str(self.current))
+        _save_digest(str(self.current), digest_of(self._summary, self.progress_steps, self.progress_config,
+                                                  opened=old.opened if old else None))
+
     def _fill_recent(self):
         self.recent_list.clear()
         rec = recent_folders()
+        digests = folder_digests()
         for p in rec:
             it = QListWidgetItem(self._icons.icon(QFileIconProvider.IconType.Folder), f"{Path(p).name}    —    {p}")
             it.setData(Qt.UserRole, p)
-            it.setToolTip(p)
+            it.setData(ROLE_DIGEST, digest_text(digests.get(p)))
+            it.setToolTip(digest_tip(p, digests.get(p)))
             self.recent_list.addItem(it)
         self.recent_label.setVisible(bool(rec))
         self.recent_list.setVisible(bool(rec))
