@@ -86,3 +86,25 @@ def profile_in_tank(profile: np.ndarray, pose: TankPose, x0: int, y0: int, col_l
     keep = (cols >= xr[0] - EDGE_HOLD_PX) & (cols <= xr[-1] + EDGE_HOLD_PX)
     out[cols[keep]] = np.interp(cols[keep], xr, yr)
     return out
+
+
+def tank_drawing(pose: TankPose, x0: int, y0: int, w: int, y_ref, mid_t: float, mid_ti: int, shift: float,
+                 offset_l: int, offset_r: int) -> dict:
+    """The lines of the animation that belong to the tank, where they are now (ROI
+    coordinates of the image): the still-water line of the calibration turned with
+    the tank (``y_ref`` at the ROI centre and its slope) and the centre line and
+    walls, given by their column at ``line_row``; they lean by the angle of the
+    tank (``DotTracker.phi``, drawn as ``tilt``)."""
+    c = (w - 1) / 2
+    xa, ya = pose.to_image(x0, y0 + row_at(y_ref, 0))
+    xb, yb = pose.to_image(x0 + w - 1, y0 + row_at(y_ref, w - 1))
+    slope = (yb - ya) / (xb - xa) if xb != xa else 0.0
+    row_c = ya + slope * (x0 + c - xa) - y0
+    lean = pose.s / pose.c if pose.c else 0.0      # tan φ: x of a tank-vertical line = x0 − tan φ · (y − y0)
+
+    def col(ct):
+        x, y = pose.to_image(x0 + ct, y0 + row_at(y_ref, ct))
+        return float(x - x0 - lean * (row_c - (y - y0)))
+
+    return {"y_ref": float(row_c), "y_ref_slope": float(slope), "line_row": float(row_c),
+            "mid": col(mid_t + shift), "wall_l": col(mid_ti + offset_l), "wall_r": col(mid_ti + offset_r)}

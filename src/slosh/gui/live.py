@@ -133,18 +133,25 @@ def _paint_overlay(p, target, ox, oy, s, iw, f):
     p.fillPath(liquid, color)
     p.setRenderHint(QPainter.Antialiasing, True)
 
-    def vline(x, color, style=Qt.SolidLine, width=1.2):
+    # rotation analysis: the lines of the tank lean with it (x = x0 − tan φ · (y − line_row))
+    lean = float(np.tan(f.get("tilt", 0.0) or 0.0))
+    row = f.get("line_row", f["y_ref"])
+    row = row if row is not None and np.isfinite(row) else 0.0
+    y_top, y_bot = -0.5, target.height() / k - 0.5          # ROI rows at the top / bottom of the image
+
+    def vline(x, color, style=Qt.SolidLine, width=1.2, tank=True):
         if x is None or not np.isfinite(x):
             return
         p.setPen(QPen(color, width, style))
-        p.drawLine(QPointF(X(x), target.top()), QPointF(X(x), target.bottom()))
+        d = lean if tank else 0.0
+        p.drawLine(QPointF(X(x - d * (y_top - row)), Y(y_top)), QPointF(X(x - d * (y_bot - row)), Y(y_bot)))
 
     vline(f["wall_l"], WALL_BLUE)
     vline(f["wall_r"], WALL_BLUE)
     vline(f["col_l"], CYAN)
     vline(f["col_r"], CYAN)
-    vline(iw / f.get("scale", 1.0) / 2, ROI_MID, Qt.DotLine, 1)
-    vline(f["rest_center"], MAGENTA, Qt.DotLine, 1.8)
+    vline(iw / f.get("scale", 1.0) / 2, ROI_MID, Qt.DotLine, 1, tank=False)
+    vline(f["rest_center"], MAGENTA, Qt.DotLine, 1.8, tank=False)     # the centre at rest: laboratory
     vline(f["mid"], GREEN, Qt.DashLine, 1.5)
 
     if np.isfinite(f["y_ref"]):                  # (no calibration yet: no still-water line)
@@ -169,9 +176,18 @@ def _paint_overlay(p, target, ox, oy, s, iw, f):
     p.setBrush(Qt.NoBrush)
     p.drawPath(path)
 
+    dots = f["dots"]
+    if f.get("dots_line") and len(dots) == 2 and dots[0][0] != dots[1][0]:
+        # the "invisible line" of the dots: its angle relative to rest is θ
+        (xa, ya), (xb, yb) = dots
+        sl = (yb - ya) / (xb - xa)
+        x0, x1 = -0.5, target.width() / k - 0.5
+        p.setPen(QPen(GREEN, 1.2, Qt.DashLine))
+        p.drawLine(QPointF(X(x0), Y(ya + sl * (x0 - xa))), QPointF(X(x1), Y(ya + sl * (x1 - xa))))
+
     r = max(3.0, 6 * k)
     p.setPen(QPen(GREEN, 2))
-    for x, y in f["dots"]:
+    for x, y in dots:
         p.drawEllipse(QPointF(X(x), Y(y)), r, r)
     cx, cy = f["cm"]
     if np.isfinite(cx) and np.isfinite(cy):

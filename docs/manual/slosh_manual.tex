@@ -1021,6 +1021,18 @@ frame as a PNG.
         nothing behind.
 \end{itemize}
 
+\paragraph{Rotation analysis.}\label{sec:rotation-anim} With \code{[analysis] rotation} on, the
+animation draws the tank where it is: the walls, the detection limits and the
+tank centre lean by the angle of the tank (the last angle measured), the
+still-water line of the calibration turns with it, the line of the dots is
+dashed (its angle relative to rest is $\theta$) and the caption gives
+$\theta$, or ``$\theta$ = ---'' in a frame where a dot was rebuilt. The dotted
+magenta line, the tank centre at rest, belongs to the laboratory and stays
+vertical. A panel \menu{Angle $\theta$} (tick box \menu{Tank angle}) follows
+$\theta$ live and in the replay, with the same gaps as
+\code{angle\_<f>.dat}; it is offered only for a configuration with the rotation
+analysis on. The queue shows $\hat\theta$ with the other results of a video.
+
 \paragraph{Bottom bar.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.
 Turning CM Y on makes room by reducing CM X and Tank: the three share the
@@ -1480,7 +1492,8 @@ otherwise the one that moved more since the last frame is rebuilt from the
 other. A dot lost with its neighbour is searched around its last position
 rather than the mean of the first period. The tank position used for the phase
 lag CM $\times$ tank is still the horizontal motion of the mid-point of the
-dots.
+dots. The animation of the Processing page draws the tank in this frame
+(\S\ref{sec:rotation-anim}).
 
 \subsection{PART 2 --- surface detection}\label{sec:detect}
 

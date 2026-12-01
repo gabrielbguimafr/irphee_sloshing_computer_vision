@@ -11,6 +11,9 @@ Draws over the surface ROI the same elements as PART 5 of COD_IRPHE_V12.m:
 - the tank centre in this frame (dashed green), the ROI middle (dotted grey)
   and the calibrated rest centre (dotted magenta);
 - the tracked dots (green circles);
+- rotation analysis: the walls, the detection limits and the tank centre lean
+  with the tank, the still-water line turns with it, the line of the dots is
+  dashed and the title gives the angle θ;
 - the liquid centre of mass (blue dot): x from the horizontal CM, y from the
   vertical CM, so the point moves in both directions.
 
@@ -130,6 +133,7 @@ class FrameViewer:
         a["roi_mid"] = ax.axvline(w / 2, color=(0, 0, 0), alpha=0.3, ls=":", lw=0.8)   # faint: not the tank centre
         a["rest_center"] = ax.axvline(0, color=(0.9, 0, 0.9), ls=":", lw=1.6)
         a["dots"], = ax.plot([], [], "o", mfc="none", mec=(0, 1, 0), ms=6, mew=2)
+        a["dots_line"], = ax.plot([], [], color=(0, 1, 0), ls="--", lw=1)
         a["cm"], = ax.plot([], [], "o", color="b", mfc="b", ms=7)
         ax.set_xlim(-0.5, w - 0.5)
         ax.set_ylim(img.shape[0] - 0.5, -0.5)
@@ -143,12 +147,16 @@ class FrameViewer:
             self.ax.set_title(self._title + ("    [PAUSED]" if self.paused else ""), fontsize=10)
 
     @staticmethod
-    def _vx(line, x):
-        line.set_xdata([x, x])
+    def _vx(line, x, h=0.0, lean=0.0, row=0.0):
+        """Vertical line at column ``x`` (taken at ``row``), leaning by ``lean`` =
+        tan φ (a line of the tank turned with it). The line spans the axes height:
+        y data are axes fractions, 0 = bottom (row h − 0.5), 1 = top (row −0.5)."""
+        line.set_xdata([x - lean * (h - 0.5 - row), x - lean * (-0.5 - row)])
 
     # ------------------------------------------------------------------ frame
     def show(self, *, freq, k, fps, roi_rgb, profile, y_max, y_ref, mid, col_l, col_r,
-             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm, y_ref_slope=0.0, tank_mm=None):
+             wall_l, wall_r, rest_center, dots_xy, cm_xy, cm_mm, y_ref_slope=0.0, tank_mm=None,
+             tilt=0.0, line_row=None, angle_deg=None, dots_line=False):
         """Draws one frame. Coordinates in 0-based px of the surface ROI."""
         if not self.active:
             return
@@ -165,10 +173,19 @@ class FrameViewer:
         a["profile"].set_ydata(profile)
         half = y_ref_slope * w / 2                   # tilted still water: inclined line
         a["yref"].set_ydata([y_ref - half, y_ref + half])
+        h = img.shape[0]
+        lean, row = float(np.tan(tilt or 0.0)), (y_ref if line_row is None else line_row)
         for name, x in (("wall_l", wall_l), ("wall_r", wall_r), ("det_l", col_l),
-                        ("det_r", col_r), ("mid", mid), ("rest_center", rest_center)):
-            self._vx(a[name], x)
+                        ("det_r", col_r), ("mid", mid)):
+            self._vx(a[name], x, h, lean, row)
+        self._vx(a["rest_center"], rest_center)        # the centre at rest: a line of the laboratory
         a["dots"].set_data([p[0] for p in dots_xy], [p[1] for p in dots_xy])
+        if dots_line and len(dots_xy) == 2 and dots_xy[1][0] != dots_xy[0][0]:
+            (xa, ya), (xb, yb) = dots_xy
+            sl = (yb - ya) / (xb - xa)
+            a["dots_line"].set_data([-0.5, w - 0.5], [ya + sl * (-0.5 - xa), ya + sl * (w - 0.5 - xa)])
+        else:
+            a["dots_line"].set_data([], [])
         if np.all(np.isfinite(cm_xy)):
             a["cm"].set_data([cm_xy[0]], [cm_xy[1]])
         else:
@@ -179,6 +196,8 @@ class FrameViewer:
             f"{freq} | frame {k} | t = {k / fps:.2f} s | y_ref = {y_ref + 1:.0f} | "
             f"L = {col_l + 1} R = {col_r + 1} | {self.mode}\n"
             f"CM: x = {cm_mm[0]:+.2f} mm   y = {cm_mm[1]:+.2f} mm"
+            + ((f"   θ = {angle_deg:+.2f}°" if np.isfinite(angle_deg) else "   θ = —")
+               if dots_line and angle_deg is not None else "")
         )
         self._update_title()
         self.fig.canvas.draw_idle()

@@ -291,11 +291,18 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    A finished video leaves the queue (tick it again to redo it). The *Log*
    panel shows the same messages as `slosh run`.
 3. **Animation** (centre): the frame animation (same drawing as MATLAB's
-   `MOSTRAR_FRAMES`).
-4. **Panels** around the animation: *Queue*, *Log*, *CM X*, *Tank* and *CM Y*
-   (live traces of the horizontal centre of mass, of the tank position — the
-   forcing, measured from the dots — and of the vertical centre of mass; CM Y
-   is off by default) and *Information* (current file, frame and
+   `MOSTRAR_FRAMES`). With the rotation analysis on, the lines of the tank
+   turn with it: the walls, the detection limits and the tank centre lean by
+   the angle of the tank, the still-water line of the calibration turns with
+   it, the line of the dots is drawn dashed (its angle relative to rest is θ)
+   and the caption gives θ (*θ = —* in a frame where a dot was rebuilt). The
+   dotted magenta line (centre at rest) stays vertical: it belongs to the
+   laboratory.
+4. **Panels** around the animation: *Queue*, *Log*, *CM X*, *Tank*, *Angle θ*
+   and *CM Y* (live traces of the horizontal centre of mass, of the tank
+   position — the forcing, measured from the dots —, of the tank angle and of
+   the vertical centre of mass; CM Y is off by default, Angle θ is shown only
+   for a configuration with the rotation analysis on) and *Information* (current file, frame and
    frames left, speed, estimated time, position in the queue, last result,
    progress bars).
    - Drag a border between panels to make them bigger or smaller.
@@ -314,7 +321,7 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    - The list on the left chooses the video (stopped and failed videos are
      kept too, named *· stopped (partial)* / *· failed (partial)*: useful to
      see where the detection went wrong).
-   - The *CM X*, *Tank* and *CM Y* panels follow the slider: they show the 10 s
+   - The *CM X*, *Tank*, *Angle θ* and *CM Y* panels follow the slider: they show the 10 s
      around the replayed frame, with a cursor on it (the part after the
      cursor is fainter). Clicking or dragging on a CM plot jumps the video to
      that instant.
@@ -329,7 +336,8 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    - *Replay* in the bottom bar switches the recording off (it costs ~3 ms
      per frame).
 6. **Bar** (bottom):
-   - *CM X motion*, *Tank motion*, *CM Y motion* (= their panels) and *Frame
+   - *CM X motion*, *Tank motion*, *Tank angle* (only with the rotation
+     analysis), *CM Y motion* (= their panels) and *Frame
      animation* choose what is shown, and can be changed while processing. They do not change the
      results: everything is always computed and saved. Turning *CM Y* on makes
      room by reducing CM X and Tank (the three share the same height; the
@@ -1016,7 +1024,9 @@ without the tank frame is 3.7 mm off (more than half the signal). With the
 tank only translating, both give the same X̂. The tracker then checks that the
 dots keep their distance of rest (±4 px) instead of the ±20 px from rest of V12,
 which a far pivot exceeds. The tank position (phase lag CM × tank) is still the
-horizontal motion of the mid-point of the dots. The animation is not tilted yet.
+horizontal motion of the mid-point of the dots. The animation draws the walls
+and the centre line leaning with the tank, and the *Angle θ* panel of the
+Processing page follows θ live (see *Processing page* above).
 
 **Profile η(x, t)** — recorded in the tank frame of reference, as if the tank
 were still:

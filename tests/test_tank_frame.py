@@ -226,3 +226,58 @@ def test_a_far_pivot_does_not_break_the_tracking(experiment, tmp_path):
     a = r.angle_deg[r.frame_start - 1: r.frame_end]
     assert np.isfinite(a).mean() > 0.95
     assert "reconstruction: L=0% R=0%" in log
+
+
+# ---------------------------------------------------------------- what the animation gets (stage 3)
+class _Viewer:
+    active = True
+
+    def __init__(self):
+        self.frames = []
+
+    def new_video(self):
+        pass
+
+    def show(self, **kw):
+        self.frames.append({k: v for k, v in kw.items() if k not in ("roi_rgb", "profile")})
+
+
+def _true_image(freq, k, xr, yr):
+    """Where the point (xr, yr) of the tank at rest is in frame k of the synthetic video (global px)."""
+    th, x_shift, _beta = MOTIONS[freq]((k - 1) / FPS)
+    phi = -math.radians(th)
+    c, s = math.cos(phi), math.sin(phi)
+    dx, dy = xr - PIVOT[0], yr - PIVOT[1]
+    return PIVOT[0] + x_shift + c * dx - s * dy, PIVOT[1] + s * dx + c * dy, phi
+
+
+@pytest.mark.parametrize("freq", ["0950", "1000"])
+def test_the_animation_draws_the_tank_where_it_is(experiment, tmp_path, freq):
+    text = CONFIG.replace('name = "tank frame"', 'name = "tank frame"\n[analysis]\nrotation = true')
+    p = experiment / "c_anim.toml"
+    p.write_text(text, encoding="utf-8")
+    cfg = load_config(p)
+    cal = load_for_config(cfg, log=lambda *_: None)
+    cfg.set_output_folder(tmp_path / "out")
+    view, angles = _Viewer(), []
+    run = next(x for x in cfg.runs if x.freq == freq)
+    r = analyze_video(cfg, cal, run, log=lambda *_: None, viewer=view,
+                      progress=lambda *a: angles.append(a[7]))
+    x0, y0 = cfg.roi.x0, cfg.roi.y0
+    mid = round(cal.rest_center_x - x0)
+    for f in view.frames:
+        k = f["k"]
+        assert f["dots_line"]
+        if np.isfinite(f["angle_deg"]):                 # measured in this frame: the lines lean by it
+            assert f["tilt"] == pytest.approx(-math.radians(f["angle_deg"]))
+        # the left wall and the centre: the points of the tank at rest, carried by the true motion
+        for key, col in (("wall_l", mid + cal.offset_l), ("mid", cal.rest_center_x - x0)):
+            gx, gy, phi = _true_image(freq, k, x0 + col, y0 + cal.y_ref)
+            want = gx - x0 - math.tan(phi) * (f["line_row"] - (gy - y0))
+            assert f[key] == pytest.approx(want, abs=0.35), (key, k)
+        assert f["tilt"] == pytest.approx(_true_image(freq, k, 0, 0)[2], abs=math.radians(0.05))
+        # the still-water line of the calibration turned with the tank
+        assert math.atan(f["y_ref_slope"]) == pytest.approx(_true_image(freq, k, 0, 0)[2], abs=math.radians(0.05))
+    # the angle of the traces is the angle of the file
+    a = np.asarray(angles)
+    np.testing.assert_array_equal(a, r.angle_deg[r.frame_start - 1: r.frame_end])
