@@ -204,6 +204,7 @@ class HomePage(QWidget):
     process_requested = Signal(object, object)  # folder, codes of the selected videos (empty = whole folder)
     decay_requested = Signal(object, object)    # folder, Paths of the free-decay videos (Damping page)
     step_requested = Signal(str, object)        # progress strip: step name, configuration of the folder (or None)
+    progress_changed = Signal(list)             # the steps of the strip (progress.Step), [] without videos
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -841,8 +842,8 @@ class HomePage(QWidget):
 
     def update_progress(self):
         """Something was saved elsewhere (results, calibration, configuration): read the
-        steps again now if Home is shown, else when it is shown next."""
-        if self.isVisible():
+        steps again (the sidebar of the window shows them on every page)."""
+        if self._summary is not None:
             self._fill_progress()
         else:
             self._progress_stale = True
@@ -867,6 +868,7 @@ class HomePage(QWidget):
             self._fill_status()
             self._store_digest()
             self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
+            self.progress_changed.emit([])
             return
         path = self._folder_config(s.folder)
         cfg, error = None, ""
@@ -882,6 +884,7 @@ class HomePage(QWidget):
                 cfg, error = None, f"{type(e).__name__}: {e}"
         self.progress_config = path
         self.progress_steps = experiment_progress(s, path, cfg, error)
+        self.progress_changed.emit(list(self.progress_steps))
         self._status = (path, cfg)
         self._check_names()
         self._fill_status()

@@ -615,10 +615,42 @@ prints which keys to rename and the Configuration page rewrites them on save.
 \section{The graphical interface}\label{sec:gui}
 
 The interface has a sidebar with the steps \menu{Home}, \menu{Configuration},
-\menu{Calibration}, \menu{Processing} and
-\menu{Results}. \menu{View $\rightarrow$ Theme} switches between dark (default),
+\menu{Calibration}, \menu{Processing}, \menu{Results}, \menu{Damping} and
+\menu{Duffing} (\key{Ctrl+1} \ldots\ \key{Ctrl+7}). \menu{View $\rightarrow$ Theme} switches between dark (default),
 light and the system theme. Unexpected errors are shown in a dialog with the
 details; the program stays open.
+
+\paragraph{The steps of the folder in the sidebar.} With an experiment folder
+open, each step of the sidebar shows where it stands, as the progress strip of
+Home: \checkmark\ done, a warning sign when something is to finish,
+$\circ$ to do, a dash and grey when not possible yet; on hover, what is missing
+(\emph{Processing 12/18} also counts the videos). It is read again whenever a
+result, a calibration or a configuration is saved. A grey step can still be
+opened: its page says what it needs.
+
+\paragraph{Command palette.} \key{Ctrl+K} (\menu{Go $\rightarrow$ Go to\ldots})
+opens a search box over everything the window can do: the pages, the menus,
+Start / Stop, the selection buttons of the queue, the plots of Results, and
+for every video of the configuration loaded (type its code, \code{0960}): its
+line in the queue, its CM X series, its $\eta(x,t)$, its replay, the video
+file. Also the recent folders and the configurations. Accents and case do not
+matter, and Portuguese and French words find the pages (\emph{calibração},
+\emph{amortecimento}, \emph{résultats}). Enter runs the first line (or the one
+chosen with the arrows), Esc closes.
+
+\paragraph{Where you left off.} Closing the program remembers the page shown,
+the folder open on Home and the Results page (the entries loaded with their
+names, colours and columns, the plot, the frequencies ticked, the options);
+the next start reopens them (not when a folder is given on the command line or
+dropped on the launcher). What no longer exists is left out and named in the
+status bar.
+
+\paragraph{Keyboard shortcuts.} \menu{Help $\rightarrow$ Keyboard shortcuts}
+(\key{Ctrl+/}) lists them by page, with a filter. Among them: \key{Ctrl+O}
+open a folder, \key{F5} refresh, \key{Ctrl+L} library, \key{Ctrl+E} export the
+replay, \key{F1} / \key{Shift+F1} manual, \key{Ctrl+Q} quit; \key{Ctrl+S},
+\key{Ctrl+Z}, \key{Ctrl+Y} on Configuration; \key{F}, \key{Esc}, \key{Ctrl+Z} on
+Calibration; \key{F11} and $\leftarrow$ / $\rightarrow$ on Processing.
 
 \subsection{Set-up guide}\label{sec:gui-guide}
 

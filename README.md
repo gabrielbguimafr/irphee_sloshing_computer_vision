@@ -512,6 +512,29 @@ and closes itself.
     look needs no TeX installation (Matplotlib's own Computer Modern). Markers
     and lines get thinner on a narrow figure.
 
+**Moving around.**
+
+- **Sidebar with the steps of the folder.** With an experiment folder open,
+  each step shows where it stands, as the strip of Home: ✓ done, ⚠ to finish,
+  ○ to do, – grey when not possible yet (what is missing on hover;
+  *Processing 12/18* counts the videos). It follows every result,
+  calibration or configuration saved. A grey step can still be opened: its
+  page says what it needs. **Ctrl+1 … Ctrl+7** go to the seven pages.
+- **Command palette** (**Ctrl+K**, *Go → Go to…*): a search over the pages,
+  the menus, Start / Stop, the selection buttons, the plots of Results, and
+  for every video of the configuration (type `0960`) its line in the queue,
+  CM X series, η(x, t), replay and video file; also the recent folders and the
+  configurations. Accents and case do not matter; Portuguese and French words
+  find the pages (*calibração*, *amortecimento*, *résultats*). Enter runs, Esc
+  closes.
+- **Where you left off.** Closing remembers the page, the folder of Home and
+  the Results page (entries with names, colours and table columns, plot,
+  frequencies ticked, options); the next start reopens them, unless a folder
+  is given on the command line or dropped on the launcher. What no longer
+  exists is left out and named in the status bar.
+- **Keyboard shortcuts**: *Help → Keyboard shortcuts* (**Ctrl+/**) lists them
+  by page, with a filter.
+
 The default theme is dark; **View → Theme** switches to light or to following
 the system theme (the choice is remembered).
 
@@ -1274,6 +1297,7 @@ src/slosh/
                       from one already set up;
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
+    commands.py       command palette (Ctrl+K); shortcuts.py: the list of keyboard shortcuts (Ctrl+/)
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue and its time left, live.py the animation/traces,
                       summary.py the summary at the end of the queue, notify.py the notification

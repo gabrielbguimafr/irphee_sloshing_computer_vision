@@ -168,17 +168,20 @@ def test_the_strip_on_home_leads_to_each_page(window, tmp_path):
     assert window.pages.currentWidget() is window.duffing
 
 
-def test_new_results_update_the_strip_when_home_is_shown_again(window, tmp_path):
+def test_new_results_update_the_strip_and_the_sidebar_right_away(window, tmp_path):
+    """The sidebar shows the steps on every page (item 57): a result saved while Processing is shown
+    updates the strip of Home and the sidebar at once."""
     v, p = _folder(tmp_path)
     window.home.open_folder(v)
     window.show_step("Processing")
+    assert window.sidebar_state("Processing") == "todo"
     _dat(tmp_path / "out" / "data" / "cm_x_0900.dat")
     window.processing.results_saved.emit(str(tmp_path / "out" / "data"), "exp_0900", "0900")
-    assert window.home.progress_buttons()[2].text() == "Processed 0/2"     # Home hidden: read when shown
-    from PySide6.QtGui import QShowEvent
-    window.show_step("Home")
-    window.home.showEvent(QShowEvent())               # the window itself is never shown in the tests
     assert window.home.progress_buttons()[2].text() == "Processed 1/2"
+    row = window.sidebar.item(3)
+    assert row.text() == "Processing 1/2  ⚠" and window.sidebar_state("Processing") == "partial"
+    assert "Not processed yet: 0950" in row.toolTip()
+    assert window.sidebar.item(0).text() == "Home" and window.sidebar_state("Home") is None
 
 
 def test_without_configuration_the_first_step_starts_the_guide(window, tmp_path, monkeypatch):

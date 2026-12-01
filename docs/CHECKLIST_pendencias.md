@@ -61,10 +61,10 @@ Marque com `[x]` ao concluir.
 - [x] **55. Predefinições por série** — "nova profundidade a partir da 4000": copia ROIs e filtros e pede só o que muda. — Configuração nova ainda não salva: barra *Start from an existing series* (série + profundidade + *Copy its settings*). Copia tanque, ROIs, detecção, leitura, saídas e escolhas de calibração; mantém nome, vídeos e pasta de resultados; runs = frequências dos vídeos novos com as janelas da base (novas listadas, ausentes relatadas); nunca copia a calibração. Ctrl+Z desfaz. `gui/new_series.py`.
 
 ### Navegação e fluidez
-- [ ] **56. Paleta de comandos** (Ctrl+K) — digitar "0960", "damping" ou "calibrar" e ir direto ao lugar.
-- [ ] **57. Barra lateral como guia de etapas** — ✓/⚠/○ em cada etapa (mesma informação da faixa de progresso da Home); o que ainda não é possível fica desabilitado, com explicação.
-- [ ] **58. Lembrar onde parou** — reabrir na última pasta e página, e Results com os mesmos gráficos.
-- [ ] **59. Lista de atalhos** (Ctrl+/).
+- [x] **56. Paleta de comandos** (Ctrl+K) — digitar "0960", "damping" ou "calibrar" e ir direto ao lugar. — `gui/commands.py`: páginas, menus, Start/Stop, botões de seleção, gráficos da Results e, para cada vídeo da configuração, fila / série CM X / η(x, t) / replay / vídeo; pastas recentes e configurações. Sem acento nem caixa, palavras em português e francês. Menu *Go*.
+- [x] **57. Barra lateral como guia de etapas** — ✓/⚠/○ em cada etapa (mesma informação da faixa de progresso da Home); o que ainda não é possível fica desabilitado, com explicação. — ✓ / ⚠ / ○ / – com cores e o motivo na dica (*Processing 12/18*); relido a cada resultado, calibração ou configuração salvos, em qualquer página. **Decisão:** o passo impossível fica cinza mas ainda clicável (a página explica o que falta; desabilitar quebraria *Create a configuration* da Processing). Ctrl+1…7 vão às páginas.
+- [x] **58. Lembrar onde parou** — reabrir na última pasta e página, e Results com os mesmos gráficos. — Ao fechar: página, pasta da Home e Results (entradas com nome, cor e colunas de tabela, gráfico, frequências marcadas, opções). Reabertos no início (não quando uma pasta é passada na linha de comando); o que não existe mais é citado na barra de status.
+- [x] **59. Lista de atalhos** (Ctrl+/). — *Help → Keyboard shortcuts*, por página, com filtro (`gui/shortcuts.py`); um teste confere a lista contra os atalhos definidos. Ctrl+Q passa a sair também no Windows (o padrão do Qt lá é vazio).
 
 ### Erros e confiança
 - [ ] **60. Mensagens de erro com ação** — em vez de só traceback no Log: "vídeo 1110 não abriu — [abrir no explorador] [tentar outro decoder] [pular]".

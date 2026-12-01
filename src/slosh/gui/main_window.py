@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+import json
+
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -31,6 +33,24 @@ from .setup_guide import SetupGuide
 from .results import ResultsPage
 from .scan import drop_target
 from .theme import THEMES, apply_theme, save_theme, saved_theme
+
+# the words that also find a page in the command palette (Portuguese, French, synonyms)
+PAGE_WORDS = {
+    "Home": "inicio pasta dossier accueil folder videos",
+    "Configuration": "configuracao config toml parametros parametres settings",
+    "Calibration": "calibrar calibracao etalonnage walls paredes dots",
+    "Processing": "processar processamento traitement queue fila run",
+    "Results": "resultados resultats plots graficos courbes",
+    "Damping": "amortecimento amortissement decay decaimento",
+    "Duffing": "nonlinearity nao linearidade epsilon ajuste fit",
+}
+# the steps of the sidebar the progress of the folder (progress.Step.name) speaks for
+STEP_MARK = {"done": "✓", "partial": "⚠", "todo": "○", "off": "–"}
+
+
+def _settings() -> QSettings:
+    return QSettings("slosh", "slosh-gui")
+
 
 # Workflow steps: (name, tooltip, page key or None). Steps without a page are
 # shown disabled to make the direction of the integration visible.
@@ -90,6 +110,7 @@ class MainWindow(QMainWindow):
         self.home.process_requested.connect(self.process_folder)
         self.home.decay_requested.connect(self.process_decay)
         self.home.step_requested.connect(self._progress_step)
+        self.home.progress_changed.connect(self._update_sidebar)
         self.home.config_source = lambda: self.processing.cfg_path
         for sig in (self.processing.results_saved, self.calibration.calibration_saved,
                     self.configuration.config_saved):
@@ -176,6 +197,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(center)
 
         self._menus()
+        self.remember_session = False    # app.main(): the page, the folder and Results are reopened next time
+        self._progress: list = []
         self._folder_changed(None)
         self.setAcceptDrops(True)        # a folder (or a file of it) dropped on the window opens it
         self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
@@ -215,7 +238,20 @@ class MainWindow(QMainWindow):
         m.addAction(QAction("Configuration &library…", self, shortcut="Ctrl+L", triggered=self.show_library))
         m.addAction(QAction("&Export replay…", self, shortcut="Ctrl+E", triggered=self._export_replay))
         m.addSeparator()
-        m.addAction(QAction("&Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))
+        m.addAction(QAction("&Quit", self, shortcut=QKeySequence("Ctrl+Q"), triggered=self.close))   # (none on Windows)
+
+        g = self.menuBar().addMenu("&Go")
+        self.palette_action = QAction("&Go to… (command palette)", self, shortcut=QKeySequence("Ctrl+K"),
+                                      triggered=self.show_palette)
+        self.palette_action.setShortcutContext(Qt.ApplicationShortcut)
+        g.addAction(self.palette_action)
+        g.addSeparator()
+        for i, (name, _tip, key) in enumerate(STEPS):
+            if key is not None:
+                a = QAction(name, self, shortcut=QKeySequence(f"Ctrl+{i + 1}"))
+                a.setShortcutContext(Qt.ApplicationShortcut)
+                a.triggered.connect(lambda _c=False, n=name: self.show_step(n))
+                g.addAction(a)
 
         v = self.menuBar().addMenu("&View")
         mt = v.addMenu("&Theme")
@@ -242,6 +278,10 @@ class MainWindow(QMainWindow):
                                         triggered=self.show_page_help)
         self.page_help_action.setShortcutContext(Qt.ApplicationShortcut)
         hm.addAction(self.page_help_action)
+        self.shortcuts_action = QAction("&Keyboard shortcuts", self, shortcut=QKeySequence("Ctrl+/"),
+                                        triggered=self.show_shortcuts)
+        self.shortcuts_action.setShortcutContext(Qt.ApplicationShortcut)
+        hm.addAction(self.shortcuts_action)
         hm.addSeparator()
         hm.addAction(QAction("&Check installation…", self, triggered=self.check_installation))
         hm.addSeparator()
@@ -295,6 +335,7 @@ class MainWindow(QMainWindow):
         finally:
             self._applying_theme = False
         self.statusBar().showMessage(f"Theme: {THEMES[theme]}" + (f" ({effective})" if theme == "system" else ""), 4000)
+        self._update_sidebar(self._progress)
 
     def _system_theme_changed(self, *_):
         if getattr(self, "_applying_theme", False) or saved_theme() != "system":
@@ -305,8 +346,190 @@ class MainWindow(QMainWindow):
         finally:
             self._applying_theme = False
 
+    # ------------------------------------------------------------------ sidebar = the steps of the folder
+    def _update_sidebar(self, steps: list):
+        """✓ / ⚠ / ○ / – after each step of the sidebar, as on the progress strip of Home, with the
+        reason on hover; a step not possible yet is greyed (its page says what it needs)."""
+        self._progress = list(steps or [])
+        by_name = {s.name: s for s in self._progress}
+        dark = self.palette().color(QPalette.Window).lightness() < 128
+        colors = {"done": QColor("#6cc070" if dark else "#1e7d32"), "partial": QColor("#e0a030" if dark else "#9a6400")}
+        text = self.palette().color(QPalette.WindowText)
+        muted = QColor(text)
+        muted.setAlphaF(0.45)
+        for row, (name, tip, key) in enumerate(STEPS):
+            it = self.sidebar.item(row)
+            s = by_name.get(name)
+            if s is None:
+                it.setText(name)
+                it.setToolTip(tip)
+                it.setData(Qt.ForegroundRole, None)
+                it.setData(Qt.UserRole, None)
+                continue
+            extra = ""
+            if name == "Processing" and "/" in s.text:
+                extra = " " + s.text.split()[-2 if s.text.endswith("✓") else -1]
+            it.setText(f"{name}{extra}  {STEP_MARK.get(s.state, '')}")
+            it.setToolTip(f"{s.text}\n\n{s.tip}" if s.tip else s.text)
+            it.setData(Qt.UserRole, s.state)
+            it.setForeground(colors.get(s.state, muted if s.state == "off" else text))
+
+    def sidebar_state(self, name: str) -> str | None:
+        row = next(i for i, (n, *_r) in enumerate(STEPS) if n == name)
+        return self.sidebar.item(row).data(Qt.UserRole)
+
+    # ------------------------------------------------------------------ command palette and shortcuts
+    def show_shortcuts(self):
+        from .shortcuts import ShortcutsDialog
+        ShortcutsDialog(self).exec()
+
+    def show_palette(self):
+        from .commands import CommandPalette
+        dlg = CommandPalette(self.commands(), self)
+        if self._exec_palette(dlg) and dlg.chosen is not None:
+            dlg.chosen.run()
+
+    @staticmethod
+    def _exec_palette(dlg) -> int:
+        return dlg.exec()                         # replaced in the tests
+
+    def commands(self) -> list:
+        """Everything the palette offers, from what is loaded now."""
+        from .commands import Command
+        out: list[Command] = []
+        for i, (name, tip, key) in enumerate(STEPS):
+            if key is not None:
+                out.append(Command(f"Go to {name}", lambda n=name: self.show_step(n), "Page",
+                                   PAGE_WORDS.get(name, ""), f"Ctrl+{i + 1}", tip=tip))
+        # the menus (File, View → Theme, Help)
+        def walk(menu, path):
+            for a in menu.actions():
+                if a.menu() is not None:
+                    walk(a.menu(), f"{path} › {a.menu().title().replace('&', '')}")
+                elif not a.isSeparator() and a.text() and a is not self.palette_action and path != "Go":
+                    label = a.text().replace("&", "")
+                    out.append(Command(label, a.trigger, path, path, a.shortcut().toString(),
+                                       enabled=a.isEnabled()))
+        for top in self.menuBar().actions():
+            if top.menu() is not None:
+                walk(top.menu(), top.menu().title().replace("&", ""))
+        p, r = self.processing, self.results
+        on = lambda f: (lambda: (self.show_step("Processing"), f()))  # noqa: E731
+        out += [
+            Command("Start processing (the ticked videos)", on(p.start), "Processing", "processar iniciar start run",
+                    enabled=p.start_button.isEnabled()),
+            Command("Stop processing", on(p.stop), "Processing", "parar stop", enabled=p.stop_button.isEnabled()),
+            Command("Tick every video", on(p.all_button.click), "Processing", "selecionar todos all"),
+            Command("Tick the videos not processed", on(p.new_button.click), "Processing", "nao processados new"),
+            Command("Tick the outdated videos", on(p.tick_outdated), "Processing", "desatualizados outdated stale",
+                    enabled=bool(p._outdated)),
+            Command("Summary of the last run", on(p.show_summary), "Processing", "resumo summary",
+                    enabled=p.summary_button.isEnabled()),
+            Command("Save the configuration", lambda: (self.show_step("Configuration"), self.configuration.save()),
+                    "Configuration", "salvar save", "Ctrl+S", enabled=self.configuration.doc is not None),
+            Command("New configuration…", lambda: (self.show_step("Configuration"), self.configuration.new()),
+                    "Configuration", "nova novo new"),
+        ]
+        from .results_data import VIEWS
+        for v in VIEWS:
+            out.append(Command(f"Plot: {v.title}", lambda k=v.key: (self.show_step("Results"), r.select_view(k)),
+                               "Results", f"grafico plot {v.key} {v.y_short}"))
+        # the videos of the configuration of Processing
+        cfg = p.cfg
+        if cfg is not None:
+            from ..filenames import find_processed
+            from ..pipeline import omega_nondim
+            from .results_eta import has_eta
+            for run in cfg.runs:
+                f = run.freq
+                om = omega_nondim(f)
+                head = f"{f} · Ω {om:.3f}" if om == om else f
+                words = f"{f} {om:.3f} omega frequencia frequence video"
+                has = find_processed(cfg.output_data, f) is not None
+                out.append(Command(f"{head} — in the queue", lambda f=f: self._queue_row(f), "Video", words))
+                out.append(Command(f"{head} — CM X series", lambda f=f: self._results_frequency(f, "s_cm_x"),
+                                   "Video", words + " serie temporal cm", enabled=has))
+                out.append(Command(f"{head} — free surface η(x, t)", lambda f=f: self._results_frequency(f, "s_eta"),
+                                   "Video", words + " eta superficie surface espaco tempo",
+                                   enabled=has and has_eta(cfg.output_data, f)))
+                if p.replay_index(cfg.output_data, f) is not None:
+                    out.append(Command(f"{head} — replay", lambda f=f: self._show_replay(cfg.output_data, f),
+                                       "Video", words + " replay animacao"))
+                video = p.video_of(cfg.output_data, f)
+                if video is not None:
+                    from PySide6.QtCore import QUrl
+                    from PySide6.QtGui import QDesktopServices
+                    out.append(Command(f"{head} — open the video", lambda v=video: QDesktopServices.openUrl(
+                        QUrl.fromLocalFile(str(v))), "Video", words + " abrir player"))
+        # recent folders and configurations
+        from .home import recent_folders
+        for folder in recent_folders()[:10]:
+            out.append(Command(f"Open folder {Path(folder).name}  —  {folder}",
+                               lambda d=folder: (self.show_step("Home"), self.home.open_folder(Path(d))),
+                               "Folder", "abrir pasta recent recente", enabled=Path(folder).is_dir()))
+        for c in p._config_paths()[:20]:
+            out.append(Command(f"Use configuration {Path(c).stem}", lambda c=c: self._library_use(c),
+                               "Configuration", f"usar usar config {Path(c).parent.name}"))
+        return out
+
+    def _queue_row(self, freq: str):
+        self.show_step("Processing")
+        t = self.processing.tree
+        for i in range(t.topLevelItemCount()):
+            if self.processing.queue.jobs[t.topLevelItem(i).data(0, Qt.UserRole)].freq == freq:
+                t.setCurrentItem(t.topLevelItem(i))
+                t.scrollToItem(t.topLevelItem(i))
+                t.setFocus()
+                return
+
+    def _results_frequency(self, freq: str, view_key: str):
+        cfg = self.processing.cfg
+        if cfg is None:
+            return
+        folder = Path(cfg.output_data)
+        if self.results.find_set(folder) is None:
+            self.results.add_folder(folder, f"{cfg.name} ({folder.name})", quiet=True)
+        self.show_step("Results")
+        self.results.open_frequency(freq, view_key)
+
+    # ------------------------------------------------------------------ where the user left off
+    def save_session(self):
+        s = _settings()
+        s.setValue("session/page", self.current_page_key() or "home")
+        s.setValue("session/folder", str(self.home.current) if self.home.current else "")
+        try:
+            s.setValue("session/results", json.dumps(self.results.session_state()))
+        except (TypeError, ValueError):
+            pass
+
+    def restore_session(self) -> list[str]:
+        """The folder, the plots of Results and the page of the last session; returns what was not found."""
+        s = _settings()
+        missing = []
+        folder = str(s.value("session/folder", "") or "")
+        if folder and Path(folder).is_dir():
+            self.home.open_folder(Path(folder))
+        elif folder:
+            missing.append(folder)
+        try:
+            st = json.loads(str(s.value("session/results", "") or "{}"))
+        except ValueError:
+            st = {}
+        if st:
+            missing += self.results.restore_state(st)
+        page = str(s.value("session/page", "home") or "home")
+        name = next((n for n, _t, k in STEPS if k == page), None)
+        if name is not None:
+            self.show_step(name)
+        if missing:
+            self.statusBar().showMessage("Not found since the last session: " + "; ".join(missing[:3])
+                                         + (" …" if len(missing) > 3 else ""), 12000)
+        return missing
+
     def _folder_changed(self, folder: Path | None):
         self.setWindowTitle(f"slosh — {folder}" if folder else "slosh")
+        if folder is None:
+            self._update_sidebar([])
         if folder:
             self.statusBar().showMessage(str(folder))
         self.processing.set_folder(folder)
@@ -676,6 +899,8 @@ class MainWindow(QMainWindow):
             return
         self._close_timer.stop()
         self.processing.save_layout()
+        if self.remember_session:
+            self.save_session()
         self.processing.shutdown()                    # deletes the temporary replay cache
         super().closeEvent(ev)
 

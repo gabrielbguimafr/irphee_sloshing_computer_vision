@@ -1161,6 +1161,74 @@ class ResultsPage(QWidget):
         self.readout.setText(text or "Move the mouse over the plot to read the values of the nearest point. "
                                      "Zoom: magnifier tool (drag a box); Home: back to the full view.")
 
+    # ================================================================ session (what is reopened next time)
+    def session_state(self) -> dict:
+        """The loaded entries (source, name, colour, shown, columns of a table), the plot, the
+        frequencies / files ticked and the options."""
+        from dataclasses import asdict
+        sets = []
+        for rs in self.sets:
+            d = {"source": str(rs.source), "label": rs.label, "color": rs.color, "visible": rs.visible,
+                 "table": rs.is_table}
+            if rs.is_table:
+                d["plots"] = [asdict(pl) for pl in rs.plots]
+            sets.append(d)
+        ref = self.ref_box.currentData()
+        return {"sets": sets, "view": self.current_view().key, "selected": dict(self._selected),
+                "options": {k: b.isChecked() for k, b in self._option_boxes().items()},
+                "reference": str(self.sets[ref].source) if ref is not None and ref < len(self.sets) else None}
+
+    def _option_boxes(self) -> dict:
+        return {"errors": self.errors_box, "peaks": self.peaks_box, "align": self.align_box,
+                "legend": self.legend_box, "difference": self.diff_box}
+
+    def restore_state(self, st: dict) -> list[str]:
+        """Loads the entries of :meth:`session_state` again; returns those no longer found."""
+        from .tables import CurveSpec, TablePlot
+        missing = []
+        for d in st.get("sets", []):
+            p = Path(d.get("source", ""))
+            if not p.exists() or self.find_set(p) is not None:
+                if not p.exists():
+                    missing.append(str(p))
+                continue
+            try:
+                if p.is_dir():
+                    rs = scan_folder(p, d.get("label"))
+                elif d.get("table"):
+                    rs = load_table(p, d.get("label"))
+                    if d.get("plots"):
+                        rs.plots = [TablePlot(**{**pl, "curves": [CurveSpec(**c) for c in pl.get("curves", [])]})
+                                    for pl in d["plots"]][:len(rs.tables)]
+                else:
+                    rs = load_file(p, d.get("label"))
+            except Exception:  # noqa: BLE001 — a file that changed: left out
+                missing.append(str(p))
+                continue
+            rs.color = d.get("color") or self._next_color()
+            rs.visible = bool(d.get("visible", True))
+            self.sets.append(rs)
+        sel = st.get("selected") or {}
+        self._selected = {"series": list(sel.get("series", [])), "other": list(sel.get("other", []))}
+        for k, b in self._option_boxes().items():
+            if k in st.get("options", {}):
+                b.blockSignals(True)
+                b.setChecked(bool(st["options"][k]))
+                b.blockSignals(False)
+        self._fill_set_list()
+        self._fill_views()
+        if st.get("view") in VIEW_BY_KEY:
+            self._select_view(st["view"])
+        ref = st.get("reference")
+        if ref:
+            i = next((k for k, s in enumerate(self.sets) if str(s.source) == ref), None)
+            j = self.ref_box.findData(i) if i is not None else -1
+            if j >= 0:
+                self.ref_box.setCurrentIndex(j)
+        self._refresh_items()
+        self.redraw()
+        return missing
+
     # ================================================================ export
     def plotted_curves(self) -> list[Curve]:
         """The curves of the plot shown, as drawn (time aligned if asked)."""

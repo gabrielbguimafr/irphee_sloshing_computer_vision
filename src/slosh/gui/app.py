@@ -52,10 +52,13 @@ def main(argv=None) -> int:
     # folder given on the command line or dropped on the launcher;
     # if it is a file (e.g. a video), open the folder that contains it
     target = next((a for a in argv[1:] if not a.startswith("-")), None)
+    window.remember_session = True            # the page, the folder and the plots are reopened next time
     if target:
         p = Path(target)
         window.home.open_folder(p.parent if p.is_file() else p)
     window.show()
+    if not target:
+        window.restore_session()              # where the last session left off
     if ws.problems:
         QMessageBox.warning(
             window, "slosh — folders",
