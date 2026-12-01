@@ -26,6 +26,7 @@ from ..calibration import load_for_config
 from ..config import Config
 from ..physics import natural_frequency
 from ..pipeline import analyze_video, merge_summary, omega_nondim, save_video_result
+from ..quality import Quality, warnings_of
 from .frames import DISPLAY_MAX_WIDTH, FramePayload  # noqa: F401 (re-exported)
 from .jobs import JobQueue
 
@@ -39,6 +40,17 @@ def mark_partial(rec, why: str) -> None:
     if rec is not None and not getattr(rec, "partial", False):
         rec.partial = True
         rec.label = f"{rec.label} · {why}"
+
+
+def job_result(r) -> dict:
+    """The numbers of a finished video kept with its job (summary at the end of the queue)."""
+    keys = ("x_hat_pct", "err_x_hat_pct", "y_hat_pct", "err_y_hat_pct", "phase_deg", "err_phase_deg",
+            "crest_pct", "theta_hat_deg", "err_theta_hat_deg")
+    out = {k: float(getattr(r, k, np.nan)) for k in keys}
+    out["time_s"] = float(r.timings.get("total_s", np.nan))
+    out["analyses"] = tuple(r.analyses)
+    out["quality"] = dict(getattr(r, "quality", {}) or {})
+    return out
 
 
 class Stopped(Exception):
@@ -256,6 +268,9 @@ class ProcessingWorker(QThread):
             return
         if cfg.save_figures:
             self._figures(r, f1_hz)
+        warn = warnings_of(r.quality)
+        for w in warn:
+            self.log.emit(f"  WARNING ({job.freq}): {w}")
         msg = "  ·  ".join([
             _pm("Δφ", r.phase_deg, r.err_phase_deg, "°", 1),
             _pm("X̂", r.x_hat_pct, r.err_x_hat_pct, " %", 2),
@@ -264,7 +279,7 @@ class ProcessingWorker(QThread):
             *([_pm("θ̂", r.theta_hat_deg, r.err_theta_hat_deg, "°", 3)] if "rotation" in r.analyses else []),
             f"{r.timings['total_s']:.0f} s",
         ])
-        self.queue.finish(i, "done", msg)
+        self.queue.finish(i, "done", msg, result=job_result(r), warnings=warn)
         self.job_finished.emit(i, "done", msg)
 
     # ----------------------------------------------------------------- parallel mode
@@ -417,8 +432,9 @@ class ProcessingWorker(QThread):
         self._last_progress = 0.0
         self._buf_t, self._buf_x, self._buf_y, self._buf_tank, self._buf_angle = [], [], [], [], []
         self._last = None
+        self._quality = Quality()
 
-    def _on_frame(self, k, fs, fe, fps, cm_x_mm, cm_y_mm, tank_mm=np.nan, angle_deg=np.nan):
+    def _on_frame(self, k, fs, fe, fps, cm_x_mm, cm_y_mm, tank_mm=np.nan, angle_deg=np.nan, flags=0):
         if self.stop_requested:
             raise Stopped
         self._buf_t.append(k / fps)
@@ -426,6 +442,7 @@ class ProcessingWorker(QThread):
         self._buf_y.append(float(cm_y_mm))
         self._buf_tank.append(float(tank_mm))
         self._buf_angle.append(float(angle_deg))
+        self._quality.add(int(flags))
         self._last = (k, fs, fe, fps)
         now = time.perf_counter()
         if now - self._last_progress >= PROGRESS_INTERVAL_S:
@@ -454,6 +471,6 @@ class ProcessingWorker(QThread):
             "done": done, "total": fe - fs + 1, "speed": done / elapsed, "elapsed": elapsed,
             "f_exc": self._f_exc, "paused": paused, "final": final,
             "t": self._buf_t, "cm_x": self._buf_x, "cm_y": self._buf_y, "tank": self._buf_tank,
-            "angle": self._buf_angle,
+            "angle": self._buf_angle, "quality": self._quality.as_dict(),
         })
         self._buf_t, self._buf_x, self._buf_y, self._buf_tank, self._buf_angle = [], [], [], [], []

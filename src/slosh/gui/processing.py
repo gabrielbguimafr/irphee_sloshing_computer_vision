@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, QUrl, Signal
@@ -54,11 +55,14 @@ from ..config import Config, load_config
 from ..filenames import find_processed
 from ..paths import configs_dir, example_configs_dir, prepare_output
 from ..pipeline import omega_nondim
+from ..quality import warnings_of
 from ..surface import describe_mode
 from ..video import decoder_info
-from .jobs import JobQueue
+from .jobs import JobQueue, queue_time_left
 from .live import FrameView, TracePlot
+from .notify import TaskbarProgress, finished_text, notify_finished
 from .replay import SessionCache
+from .summary import QueueSummaryDialog
 from .worker import ProcessingWorker
 
 MAX_RECENT_CONFIGS = 8
@@ -222,6 +226,15 @@ def jobs_tooltip() -> str:
             "`slosh bench <config>` measures the best number for this computer." + here)
 
 
+def quality_text(q: dict) -> str:
+    """Information panel: 'ok' or the warnings of the video being processed."""
+    warn = warnings_of(q)
+    if warn:
+        return "⚠ " + "; ".join(warn)
+    n = int(q.get("frames", 0))
+    return "ok so far" if n >= 60 else "…"
+
+
 def _hms(s: float) -> str:
     s = max(0, int(round(s)))
     m, s = divmod(s, 60)
@@ -257,6 +270,11 @@ class ProcessingPage(QWidget):
         self._filling = False
         self._job_info: dict = {}
         self._pcts: dict = {}                  # queue index -> % of every running video
+        self._speeds: dict = {}                # queue index -> (frames done, frames, frames/s) of every running video
+        self._fps = float("nan")               # frame rate of the videos (time left of the waiting ones)
+        self._failures = False                 # a video failed in this run (red taskbar progress)
+        self.taskbar = TaskbarProgress(self)
+        self.summary_dialog: QueueSummaryDialog | None = None
         self._problems: list = []              # what the configuration still misses (slosh.readiness)
 
         lay = QVBoxLayout(self)
@@ -500,7 +518,8 @@ class ProcessingPage(QWidget):
                  ("frequency", "Frequency", 2, 1, True),
                  ("frames", "Frame", 3, 1, True),
                  ("remaining", "Remaining", 4, 1, False), ("speed", "Speed", 4, 3, False),
-                 ("last", "Last result", 5, 1, True)]
+                 ("quality", "Quality", 5, 1, True),
+                 ("last", "Last result", 6, 1, True)]
         for key, name, r, c, span in cells:
             k = QLabel(name)
             k.setObjectName("mutedText")
@@ -518,8 +537,12 @@ class ProcessingPage(QWidget):
         self.queue_bar = QProgressBar()
         self.queue_bar.setRange(0, 1000)
         self.queue_bar.setFormat("Queue: %p%")
-        g.addWidget(self.video_bar, 6, 0, 1, 2)
-        g.addWidget(self.queue_bar, 6, 2, 1, 2)
+        self.info["quality"].setWordWrap(True)
+        self.info["quality"].setToolTip(
+            "Frames of this video where a dot was rebuilt from the other, no dot was found, the surface\n"
+            "was lost or the previous profile was kept. Above the limits the video is marked ⚠ in the queue.")
+        g.addWidget(self.video_bar, 7, 0, 1, 2)
+        g.addWidget(self.queue_bar, 7, 2, 1, 2)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
         # in a scroll area: the panel can be made smaller than its contents
@@ -744,6 +767,15 @@ class ProcessingPage(QWidget):
         self.results_button.setToolTip("Open the Results page (it is updated after every finished video)")
         self.results_button.clicked.connect(self.show_results_requested.emit)
         self.results_button.setEnabled(False)
+        self.summary_button = QPushButton("Summary")
+        self.summary_button.setToolTip("The summary of the last run: results, quality warnings and failures "
+                                       "of every video")
+        self.summary_button.clicked.connect(lambda: self.show_summary())
+        self.summary_button.setEnabled(False)
+        self.notify_box = QCheckBox("Notify")
+        self.notify_box.setToolTip("When the queue ends and the window is not in front: a Windows notification\n"
+                                   "and the taskbar button flashes. The taskbar button always shows the progress.")
+        self.notify_box.toggled.connect(self._options_changed)
 
         # Panels menu: open/close each panel, animation only, default layout
         self.panels_button = QToolButton()
@@ -787,7 +819,9 @@ class ProcessingPage(QWidget):
         par_label.setToolTip(self.jobs_spin.toolTip())
         h.addWidget(par_label)
         h.addWidget(self.jobs_spin)
+        h.addWidget(self.notify_box)
         h.addStretch(1)
+        h.addWidget(self.summary_button)
         h.addWidget(self.results_button)
         h.addWidget(self.start_button)
         h.addWidget(self.pause_button)
@@ -804,7 +838,8 @@ class ProcessingPage(QWidget):
                               (self.show_angle, "processing/show_angle", True),
                               (self.show_y, "processing/show_cm_y2", False),   # off by default (new key)
                               (self.show_anim, "processing/animation", True),
-                              (self.record_box, "processing/replay", True)):
+                              (self.record_box, "processing/replay", True),
+                              (self.notify_box, "processing/notify", True)):
             c.blockSignals(True)
             c.setChecked(b(k, default))
             c.blockSignals(False)
@@ -825,6 +860,7 @@ class ProcessingPage(QWidget):
         s.setValue("processing/show_angle", self.show_angle.isChecked())
         s.setValue("processing/animation", self.show_anim.isChecked())
         s.setValue("processing/replay", self.record_box.isChecked())
+        s.setValue("processing/notify", self.notify_box.isChecked())
         self._apply_view_options()
 
     def _trace_boxes(self):
@@ -1123,7 +1159,8 @@ class ProcessingPage(QWidget):
         muted = QColor(text)
         muted.setAlphaF(0.55)
         return {"idle": muted, "waiting": text, "running": self.palette().color(QPalette.Highlight),
-                "done": QColor(ok), "failed": QColor(err), "stopped": QColor(warn), "missing": QColor(warn)}
+                "done": QColor(ok), "failed": QColor(err), "stopped": QColor(warn), "missing": QColor(warn),
+                "warning": QColor(warn)}
 
     def _refresh_tree(self, running_pct: float | None = None):
         colors = self._status_colors()
@@ -1150,14 +1187,19 @@ class ProcessingPage(QWidget):
                     text += "  ◉"                 # the one shown in the animation
             elif j.state == "idle" and self._has_results(j.freq):
                 text = "Not selected · has results"
+            warn = j.state in ("running", "done") and bool(j.warnings)
+            if warn:
+                text += "  ⚠"
             it.setText(2, text)
-            it.setForeground(2, colors[j.state])
+            it.setForeground(2, colors["warning"] if warn else colors[j.state])
             f = it.font(0)
             f.setBold(j.state == "running")
             for c in range(3):
                 it.setFont(c, f)
             tip = (f"{j.run.video}\nTime window: {j.run.t_start:g}–{j.run.t_end:g} s"
-                   + (f"\n\n{j.message}" if j.message else ""))
+                   + (f"\n\n{j.message}" if j.message else "")
+                   + ("\n\n⚠ Quality:\n" + "\n".join(f"  • {w}" for w in j.warnings)
+                      if j.warnings and j.state in ("running", "done") else ""))
             for c in range(3):
                 it.setToolTip(c, tip)
         self._filling = False
@@ -1177,6 +1219,9 @@ class ProcessingPage(QWidget):
             n = q.count(state)
             if n:
                 parts.append(f"{n} {name}")
+        left = self._time_left() if self.is_running() else float("nan")
+        if left == left:
+            parts.append(f"about {_hms(left)} left")
         self.count_label.setText(" · ".join(parts) if parts else f"{len(q)} videos, none selected")
         self._update_buttons()
 
@@ -1247,7 +1292,8 @@ class ProcessingPage(QWidget):
             return
         for d in made:
             self.log(f"Created the result folder {d}")
-        self.queue.finished_this_session = 0
+        self.queue.new_session()
+        self._speeds, self._fps, self._failures = {}, float("nan"), False
         self._replay_pause()
         self._live = True                         # a new run follows the processing
         self.live_button.setChecked(True)
@@ -1271,6 +1317,7 @@ class ProcessingPage(QWidget):
                  + (f" (limited to {self.max_frames.value()} frames each)" if self.max_frames.value() else ""))
         self.pause_button.setChecked(False)
         w.start()
+        self.taskbar.set(0.0)
         self.info["state"].setText("Starting…")
         self._update_buttons()
         self.running_changed.emit(True)
@@ -1301,6 +1348,7 @@ class ProcessingPage(QWidget):
         self.pause_button.setText("Resume" if on else "Pause")
         if self.is_running():
             self.info["state"].setText("Paused" if on else "Running")
+            self.taskbar.set(self.queue_bar.value() / 1000, self._taskbar_state())
         self._update_buttons()
 
     def _update_buttons(self):
@@ -1354,7 +1402,7 @@ class ProcessingPage(QWidget):
         self.info["video"].setText(j.name)
         self.info["video"].setToolTip(str(j.run.video))
         self.info["frequency"].setText(f"Ω = {omega_nondim(j.freq):.3f}  ·  window {j.run.t_start:g}–{j.run.t_end:g} s")
-        for k in ("frames", "remaining", "speed"):
+        for k in ("frames", "remaining", "speed", "quality"):
             self.info[k].setText("…")
         self.video_bar.setValue(0)
         self._update_queue_info(0.0)
@@ -1364,7 +1412,14 @@ class ProcessingPage(QWidget):
     def _progress(self, p: dict):
         i = p.get("index")
         self._pcts[i] = 100 * p["done"] / max(1, p["total"])
+        self._speeds[i] = (p["done"], p["total"], p["speed"])
+        if p.get("fps_video"):
+            self._fps = float(p["fps_video"])
+        q = p.get("quality")
+        if q is not None and i is not None and self.queue.jobs[i].state == "running":
+            self.queue.jobs[i].warnings = warnings_of(q)        # live: ⚠ in the queue
         if i is not None and i != self._followed():
+            self._update_queue_info(None)
             self._refresh_tree()                  # only its % in the queue
             return
         self._job_info["progress"] = p
@@ -1384,27 +1439,48 @@ class ProcessingPage(QWidget):
                                     f"(frames {p['frame_start']:,}–{p['frame_end']:,}, {p['fps_video']:.0f} fps)")
         self.info["remaining"].setText(f"{left:,} frames  ·  about {_hms(eta) if eta == eta else '—'}")
         self.info["speed"].setText(f"{p['speed']:.1f} frames/s  ·  elapsed {_hms(p['elapsed'])}")
+        if q is not None:
+            self.info["quality"].setText(quality_text(q))
         if p["paused"]:
             self.info["state"].setText(f"Paused at frame {p['k']:,}")
         self.video_bar.setValue(int(1000 * frac))
         self._update_queue_info(frac)
         self._refresh_tree(100 * frac)
 
-    def _update_queue_info(self, frac: float):
+    def _time_left(self) -> float:
+        """Seconds until the queue ends (NaN before the first speed is known)."""
         q = self.queue
+        running = {i: s for i, s in self._speeds.items() if q.jobs[i].state == "running"}
+        waiting = [j for j in q.jobs if j.state in ("waiting", "stopped")]
+        return queue_time_left(running, waiting, self._fps, self.max_frames.value() or None)
+
+    def _taskbar_state(self) -> str:
+        return "paused" if self.pause_button.isChecked() else "error" if self._failures else "normal"
+
+    def _update_queue_info(self, frac: float | None):
+        q = self.queue
+        left = self._time_left()
+        tail = ""
+        if left == left:
+            ends = time.strftime("%H:%M", time.localtime(time.time() + left))
+            tail = f"  ·  queue: about {_hms(left)} left (ends ~{ends})"
         if self.worker is not None and self.worker.parallel:
             running, after = q.count("running"), q.remaining()
             done = q.finished_this_session
             total = done + running + after
             share = sum(self._pcts.get(i, 0.0) for i, j in enumerate(q.jobs) if j.state == "running") / 100
-            self.info["queue"].setText(f"{running} running at once  ·  {done} done  ·  {after} waiting")
+            self.info["queue"].setText(f"{running} running at once  ·  {done} done  ·  {after} waiting" + tail)
             self.queue_bar.setValue(int(1000 * (done + share) / max(1, total)))
-            return
-        before = q.finished_this_session
-        after = q.remaining()
-        total = before + 1 + after
-        self.info["queue"].setText(f"video {before + 1} of {total}  ·  {after} after this one")
-        self.queue_bar.setValue(int(1000 * (before + frac) / max(1, total)))
+        else:
+            if frac is None:
+                frac = self._pcts.get(self._followed(), 0.0) / 100
+            before = q.finished_this_session
+            after = q.remaining()
+            total = before + 1 + after
+            self.info["queue"].setText(f"video {before + 1} of {total}  ·  {after} after this one" + tail)
+            self.queue_bar.setValue(int(1000 * (before + frac) / max(1, total)))
+        self.queue_bar.setFormat(f"Queue: %p%  ·  {_hms(left)} left" if left == left else "Queue: %p%")
+        self.taskbar.set(self.queue_bar.value() / 1000, self._taskbar_state())
 
     def _frame(self, f: dict):
         if f.get("index", self._followed()) != self._followed():
@@ -1636,7 +1712,9 @@ class ProcessingPage(QWidget):
                 self.results_saved.emit(self.cfg.output_data, self.cfg.name, j.freq)
         elif state == "failed":
             self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
+            self._failures = True
         self._pcts.pop(i, None)
+        self._speeds.pop(i, None)
         if self._followed() == i:
             self._job_info = {}
             w = self.worker
@@ -1659,13 +1737,52 @@ class ProcessingPage(QWidget):
             text = f"Queue finished: {done} done" + (f", {failed} failed (see the log)" if failed else "")
         self.log(f"=== {text}")
         self.message.emit(text)
+        self._speeds = {}
         self._show_idle_info(text)
         self._refresh_tree()
+        self.taskbar.clear()
+        self.queue_bar.setFormat("Queue: %p%")
+        stopped = w is not None and w.stop_reason == "stopped"
+        error = w is not None and w.stop_reason == "error"
+        self._summary_title = ("Processing stopped" if stopped else "Processing ended with an error (see the log)"
+                               if error else "Queue finished")
+        self.summary_button.setEnabled(bool(q.session))
+        if q.session:
+            if self.notify_box.isChecked():
+                title, body = finished_text(done, failed, stopped, error)
+                warn = sum(q.jobs[i].state == "done" and bool(q.jobs[i].warnings) for i in q.session)
+                if warn:
+                    body += f" · {warn} with quality warnings"
+                self._notify(title, body, failed=bool(failed or error))
+            if not stopped and self._summary_wanted():
+                self.show_summary()
         self.running_changed.emit(False)
+
+    # ---------------------------------------------------------------- end of the queue
+    def _notify(self, title: str, text: str, failed: bool = False):
+        notify_finished(self.window(), title, text, failed=failed)
+
+    @staticmethod
+    def _summary_wanted() -> bool:
+        return str(_settings().value("processing/summary", True)).lower() in ("true", "1")
+
+    def show_summary(self):
+        """The summary of the last run (results, quality warnings, failures); not modal."""
+        if not self.queue.session:
+            return
+        if self.summary_dialog is not None:
+            self.summary_dialog.close()
+            self.summary_dialog.deleteLater()
+        d = QueueSummaryDialog(self.queue, getattr(self, "_summary_title", "Last run"), self,
+                               show_again=self._summary_wanted())
+        d.show_results.connect(self.show_results_requested.emit)
+        d.again.toggled.connect(lambda on: _settings().setValue("processing/summary", on))
+        self.summary_dialog = d
+        d.show()
 
     def _show_idle_info(self, state: str = "Idle — tick videos in the queue and press Start"):
         self.info["state"].setText(state)
-        for k in ("video", "frequency", "frames", "remaining", "speed", "queue"):
+        for k in ("video", "frequency", "frames", "remaining", "speed", "queue", "quality"):
             self.info[k].setText("—")
         self.video_bar.setValue(0)
         self.queue_bar.setValue(1000 if state.startswith("Queue finished") else 0)

@@ -18,8 +18,9 @@ States of a job::
 
 from __future__ import annotations
 
+import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..config import Run
 
@@ -32,6 +33,8 @@ class Job:
     run: Run
     state: str = "idle"
     message: str = ""        # result summary, error text…
+    result: dict | None = None    # numbers of the last run that finished (worker.job_result)
+    warnings: list = field(default_factory=list)   # quality warnings (slosh.quality), live and at the end
 
     @property
     def name(self) -> str:
@@ -51,6 +54,13 @@ class JobQueue:
         self._lock = threading.Lock()
         self.jobs: list[Job] = [Job(r, "idle" if r.video.is_file() else "missing") for r in runs]
         self.finished_this_session = 0   # jobs finished (any outcome) since the last Start
+        self.session: list[int] = []      # their indices, in the order they finished
+
+    def new_session(self) -> None:
+        """Start pressed: the counts and the summary start over."""
+        with self._lock:
+            self.finished_this_session = 0
+            self.session = []
 
     def __len__(self):
         return len(self.jobs)
@@ -81,17 +91,25 @@ class JobQueue:
         with self._lock:
             for i, j in enumerate(self.jobs):
                 if j.state in RUNNABLE:
-                    j.state, j.message = "running", ""
+                    j.state, j.message, j.result, j.warnings = "running", "", None, []
                     return i
             return None
 
-    def finish(self, i: int, state: str, message: str = "") -> None:
+    def finish(self, i: int, state: str, message: str = "", result: dict | None = None,
+               warnings: list | tuple | None = None) -> None:
         if state not in STATES:
             raise ValueError(state)
         with self._lock:
-            self.jobs[i].state, self.jobs[i].message = state, message
+            j = self.jobs[i]
+            j.state, j.message = state, message
+            if result is not None:
+                j.result = result
+            if warnings is not None:
+                j.warnings = list(warnings)
             if state != "stopped":
                 self.finished_this_session += 1
+            if state in ("done", "failed", "stopped") and i not in self.session:
+                self.session.append(i)
 
     def release_running(self, state: str, message: str = "") -> list[int]:
         """Puts every job still ``running`` into ``state`` (when the processing
@@ -115,3 +133,30 @@ class JobQueue:
     def running_index(self) -> int | None:
         with self._lock:
             return next((i for i, j in enumerate(self.jobs) if j.state == "running"), None)
+
+
+# ----------------------------------------------------------------- time left
+def window_frames(job: Job, fps: float, max_frames: int | None = None) -> int:
+    """Frames of the time window of a job at ``fps`` (as analyze_video counts them, without
+    knowing the length of the file), limited to ``max_frames``."""
+    if not fps or fps <= 0 or not math.isfinite(fps):
+        return 0
+    fs = max(1, round(job.run.t_start * fps))
+    n = max(0, round(job.run.t_end * fps) - fs + 1)
+    return min(n, max_frames) if max_frames else n
+
+
+def queue_time_left(running: dict, waiting: list[Job], fps: float, max_frames: int | None = None) -> float:
+    """Seconds until the queue ends (NaN when there is no speed yet).
+
+    ``running``: index -> (frames done, frames of the window, frames/s) of each video being
+    processed. All the frames still to do (the rest of the running videos and the windows of
+    the waiting ones, at the frame rate of the videos seen) are divided by the frames per
+    second of the whole processing: the sum of the speeds of the running videos (several at
+    once in parallel mode)."""
+    speed = sum(s for _d, _t, s in running.values() if s and s > 0 and math.isfinite(s))
+    if speed <= 0:
+        return float("nan")
+    left = sum(max(0, t - d) for d, t, _s in running.values())
+    left += sum(window_frames(j, fps, max_frames) for j in waiting)
+    return left / speed

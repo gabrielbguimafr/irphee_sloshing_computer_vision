@@ -553,3 +553,104 @@ def test_the_overlay_leans_the_lines_of_the_tank(app):
     lean = np.tan(np.radians(5.0))                     # x(y) = 30 + tan 5° · (y − 50)
     assert wall_x(5) == pytest.approx(30 + lean * (5 - 50) + 0.5, abs=1.0)
     assert wall_x(95) == pytest.approx(30 + lean * (95 - 50) + 0.5, abs=1.0)
+
+
+def _fake_with_quality(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None,
+                       checkpoint=None):
+    """80 frames; in 0950 a dot is rebuilt in every frame (quality warning), 0900 is clean."""
+    from slosh.quality import DOT_REBUILT, Quality
+    n, q = 80, Quality()
+    bad = run.freq == "0950"
+    for k in range(1, n + 1):
+        f = DOT_REBUILT if bad else 0
+        q.add(f)
+        progress(k, 1, n, 60.0, 0.0, 0.0, 0.0, np.nan, f)
+        time.sleep(SLOW["sleep"])
+    t = np.arange(1, n + 1) / 60.0
+    z = np.zeros(n)
+    return VideoResult(run.freq, 60.0, n, 1, n, t, z, z, z, z, z, z, z, np.zeros((3, n)), np.zeros(3),
+                       phase_deg=-90.0, x_hat_pct=1.5, err_x_hat_pct=0.1, timings={"total_s": 1.3},
+                       prev_anchor=(1.0, 2.0, 3.0, 4.0), quality=q.as_dict())
+
+
+def test_the_end_of_the_queue_warns_notifies_and_sums_up(app, page, monkeypatch):
+    """Items 44–47: time left of the queue, ⚠ on a video with bad frames (live and at the end),
+    a notification, the taskbar progress and the summary of the run."""
+    monkeypatch.setattr("slosh.gui.worker.analyze_video", _fake_with_quality)
+    told = []
+    monkeypatch.setattr(page, "_notify", lambda title, text, failed=False: told.append((title, text, failed)))
+    page.all_button.click()
+    SLOW["sleep"] = 0.004
+    seen = {"left": False, "warn_live": False, "taskbar": False, "quality": set()}
+    try:
+        page.start()
+        t0 = time.time()
+        while page.worker is not None and time.time() - t0 < 20:
+            app.processEvents()
+            seen["left"] |= " left" in page.count_label.text() and " left" in page.info["queue"].text()
+            seen["taskbar"] |= page.taskbar.value is not None and page.taskbar.value > 0
+            seen["quality"].add(page.info["quality"].text())
+            it = page.tree.topLevelItem(1)
+            seen["warn_live"] |= it.text(2).startswith("Running") and "⚠" in it.text(2)
+            time.sleep(0.005)
+    finally:
+        SLOW["sleep"] = 0.0
+    assert page.worker is None
+    assert seen["left"] and seen["taskbar"] and seen["warn_live"]
+    assert "ok so far" in seen["quality"] and any(s.startswith("⚠ a dot rebuilt") for s in seen["quality"])
+    q = page.queue
+    assert page.tree.topLevelItem(0).text(2) == "Done"
+    assert page.tree.topLevelItem(1).text(2) == "Done  ⚠"
+    assert "a dot rebuilt from the other in 100.0 %" in page.tree.topLevelItem(1).toolTip(2)
+    assert q.jobs[1].result["x_hat_pct"] == 1.5 and q.session == [0, 1]
+    assert page.taskbar.value is None                          # cleared at the end
+    assert told == [("slosh — queue finished", "2 videos processed · 1 with quality warnings", False)]
+
+    d = page.summary_dialog
+    assert d is not None and d.isVisible() and page.summary_button.isEnabled()
+    rows = d.rows
+    assert [r["freq"] for r in rows] == ["0900", "0950"]
+    assert rows[0]["notes"] == [] and rows[1]["notes"][0].startswith("a dot rebuilt")
+    assert rows[1]["x_hat"] == "1.50 ± 0.10" and rows[1]["time"] == "1"
+    assert d.tree.isColumnHidden(6)                             # no θ̂ without the rotation analysis
+    text = d.table_text().splitlines()
+    assert text[0].startswith("Video\tΩ\tStatus\tX̂ (%)") and "θ̂" not in text[0] and len(text) == 3
+    shown = []
+    d.show_results.connect(lambda: shown.append(1))
+    page.show_results_requested.connect(lambda: shown.append(2))
+    d.again.setChecked(False)                                   # not again at the end of the next queue
+    d.results_button.click()
+    assert sorted(shown) == [1, 2] and not d.isVisible()
+
+    page.queue.set_checked(0, True)
+    page.start()
+    _wait(app, page)
+    assert not page.summary_dialog.isVisible() and len(told) == 2     # notified, summary not shown
+    page.show_summary()                                         # the Summary button still opens it
+    assert page.summary_dialog.isVisible() and [r["freq"] for r in page.summary_dialog.rows] == ["0900"]
+    page.summary_dialog.close()
+
+    page.notify_box.setChecked(False)
+    page.queue.set_checked(0, True)
+    page.start()
+    _wait(app, page)
+    assert len(told) == 2
+
+
+def test_a_stopped_queue_does_not_pop_up_the_summary(app, page, monkeypatch):
+    told = []
+    monkeypatch.setattr(page, "_notify", lambda *a, **k: told.append(a))
+    SLOW["sleep"] = 0.01
+    try:
+        page.queue.set_checked(0, True)
+        page.start()
+        t0 = time.time()
+        while page.queue.jobs[0].state != "running" and time.time() - t0 < 5:
+            app.processEvents()
+        page.stop()
+        _wait(app, page)
+    finally:
+        SLOW["sleep"] = 0.0
+    assert page.summary_dialog is None
+    assert told and "stopped" in told[0][0]
+    assert page.summary_button.isEnabled()                      # the stopped video is in it

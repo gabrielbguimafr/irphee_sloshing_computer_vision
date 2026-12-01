@@ -281,3 +281,33 @@ def test_the_animation_draws_the_tank_where_it_is(experiment, tmp_path, freq):
     # the angle of the traces is the angle of the file
     a = np.asarray(angles)
     np.testing.assert_array_equal(a, r.angle_deg[r.frame_start - 1: r.frame_end])
+
+
+def test_the_frames_with_a_dot_rebuilt_are_counted(experiment, tmp_path):
+    """Quality flags (slosh.quality): a dot hidden in 30 frames is rebuilt from the other in those
+    frames; the flags given to progress() add up to VideoResult.quality, and the video is warned."""
+    from slosh.config import Run
+    from slosh.quality import DOT_REBUILT, warnings_of
+
+    path = tmp_path / "hidden.avi"
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), FPS, (W_IMG, H_IMG))
+    for k in range(N):
+        f = tank_scene()
+        if 30 <= k < 60:                                  # the right dot is covered (a wave, a hand…)
+            x, y = DOTS[1]
+            f[int(y) - 10:int(y) + 11, int(x) - 10:int(x) + 11] = (120, 140, 100)
+        w.write(f[..., ::-1].copy())
+    w.release()
+    cfg = load_config(experiment / "c.toml")
+    cal = load_for_config(cfg, log=lambda *_: None)
+    flags = []
+    r = analyze_video(cfg, cal, Run("0950", 0.1, 2.9, path), log=lambda *_: None,
+                      progress=lambda *a: flags.append(a[8]))
+    q = r.quality
+    assert q["frames"] == len(flags) == r.frame_end - r.frame_start + 1
+    assert sum(bool(f & DOT_REBUILT) for f in flags) == q["dot_rebuilt"]
+    assert 28 <= q["dot_rebuilt"] <= 32 and q["position_held"] == 0
+    assert any(w.startswith("a dot rebuilt from the other") for w in warnings_of(q))
+
+    clean, *_ = _analyse(experiment, tmp_path, "0950", True)
+    assert clean.quality["frames"] > 0 and warnings_of(clean.quality) == []

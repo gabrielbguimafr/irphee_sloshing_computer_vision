@@ -24,6 +24,7 @@ from .physics import (
     phase_segment_deviations,
     semi_amplitude_samples,
 )
+from .quality import Quality, frame_flags
 from .stats import error_bar, peaks_per_cycle
 from .surface import SurfaceParams, TemporalCheck, detect_surface, filter_profile
 from .tankframe import TankPose, profile_in_tank, row_at, tank_drawing
@@ -99,6 +100,7 @@ class VideoResult:
     phase_angle_deg: float = np.nan      # phase lag of the CM relative to θ
     err_phase_angle_deg: float = np.nan
     analyses: tuple = ("x_hat", "y_hat")   # what was computed (Config.analyses)
+    quality: dict = field(default_factory=dict)   # slosh.quality: frames rebuilt / lost (Quality.as_dict)
 
     @property
     def surface(self) -> bool:
@@ -121,10 +123,11 @@ def analyze_video(
     shows the detection frame by frame, like V12's MOSTRAR_FRAMES.
 
     ``progress`` (optional) is called after every frame as
-    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm, tank_mm, angle_deg)``
+    ``progress(k, frame_start, frame_end, fps, cm_x_mm, cm_y_mm, tank_mm, angle_deg, flags)``
     with the raw CM and tank position of that frame (before the DC removal;
-    tank = centre of the dots − centre at rest, in mm) and the tank angle θ
-    (deg, NaN when not measured in that frame). An exception raised by it
+    tank = centre of the dots − centre at rest, in mm), the tank angle θ
+    (deg, NaN when not measured in that frame) and the quality flags of the
+    frame (:mod:`slosh.quality`: a dot rebuilt, no dot, surface lost or kept). An exception raised by it
     stops the processing of the video and is passed on to the caller (the
     interface uses this for its Stop button); the video file is closed anyway.
 
@@ -218,6 +221,7 @@ def analyze_video(
                 "with the line of the dots")
     prev_profile = np.full(w, np.nan)
     check = TemporalCheck(cfg.temporal_check)
+    quality = Quality()
     first_shift = False
     t_read = t_dots = t_surf = t_post = t_vis = 0.0
     if viewer is not None:
@@ -232,6 +236,7 @@ def analyze_video(
 
             # --- PART 1: dots / tank position ---
             roi_d = enhance_dot(cfg.roi_dots.crop(frame)[..., ::-1], cfg.dot_enhance, cfg.dot_enhance_method)
+            n_rebuilt, n_held, n_kept = sum(tracker.n_recon), tracker.n_held, check.n_held
             cxL, cyL, cxR, cyR, okL, okR = tracker.update(roi_d, run.freq)
             angle[i] = tracker.angle_deg
             center, center_y = prev_center, prev_center_y
@@ -328,11 +333,14 @@ def analyze_video(
                 )
                 now_ = time.perf_counter(); t_vis += now_ - tick; tick = now_
 
+            flags = frame_flags(sum(tracker.n_recon) > n_rebuilt, tracker.n_held > n_held,
+                                do_surface and not np.isfinite(m.cm_x_mm), check.n_held > n_kept)
+            quality.add(flags)
             if (k - fs) % 300 == 0:
                 el = time.perf_counter() - t0
                 log(f"    frame {k} ({k - fs + 1}/{fe - fs + 1}) — {(k - fs + 1) / el:.1f} frames/s")
             if progress is not None:
-                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm, (center - cal.rest_center_x) * px, angle[i])
+                progress(k, fs, fe, fps, m.cm_x_mm, m.cm_y_mm, (center - cal.rest_center_x) * px, angle[i], flags)
                 tick = time.perf_counter()   # a pause in the interface is not reading time
     finally:
         vs.close()
@@ -387,7 +395,7 @@ def analyze_video(
         amp_left=amp_l - _mean(amp_l), amp_right=amp_r - _mean(amp_r),
         crest_series_pct=np.empty(0), trough_series_pct=np.empty(0), eta=eta, xi_mm=xi_mm,
         timings=timings, prev_anchor=tuple(tracker.prev_anchor), angle_deg=angle,
-        analyses=cfg.analyses,
+        analyses=cfg.analyses, quality=quality.as_dict(),
     )
 
     kind = cfg.error_type

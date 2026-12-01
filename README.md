@@ -289,7 +289,11 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    the beginning* (it stays ticked; nothing of the interrupted run is kept),
    *Video not found*. Videos can be ticked or unticked while the queue runs.
    A finished video leaves the queue (tick it again to redo it). The *Log*
-   panel shows the same messages as `slosh run`.
+   panel shows the same messages as `slosh run`. While the queue runs, the
+   line above the list gives the **time left of the whole queue** (*about
+   12:30 left*). A video whose frames go wrong is marked **⚠** — live, while
+   it is processed, and after it is done (*Done ⚠*) — with the reasons on
+   hover; see *Quality* below.
 3. **Animation** (centre): the frame animation (same drawing as MATLAB's
    `MOSTRAR_FRAMES`). With the rotation analysis on, the lines of the tank
    turn with it: the walls, the detection limits and the tank centre lean by
@@ -303,7 +307,8 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    position — the forcing, measured from the dots —, of the tank angle and of
    the vertical centre of mass; CM Y is off by default, Angle θ is shown only
    for a configuration with the rotation analysis on) and *Information* (current file, frame and
-   frames left, speed, estimated time, position in the queue, last result,
+   frames left, speed, estimated time of the video and of the queue — with
+   the clock time it ends —, position in the queue, quality, last result,
    progress bars).
    - Drag a border between panels to make them bigger or smaller.
    - Drag a panel by its title to another side, or onto another panel to
@@ -350,7 +355,32 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
      each one; the animation, the CM traces and *Information* follow the one
      marked ◉ — **double-click** another running video to follow it. Pause and
      Stop act on all of them; *Next frame* is for one video at a time.
+   - *Notify*: when the queue ends and the window is not in front, a Windows
+     notification (*2 videos processed · 1 with quality warnings*; a click
+     brings the window back) and the taskbar button flashes. The taskbar
+     button always shows the progress of the queue (yellow when paused, red
+     after a failure).
+   - *Summary* opens again the summary of the last run (below).
    - *Start*, *Pause*/*Resume*, *Next frame* (while paused) and *Stop*.
+
+**Quality.** Every frame says what had to be rebuilt or was lost in it: a dot
+rebuilt from the other, no dot at all (tank position held), the surface lost
+(no CM) or the previous profile kept by the temporal check. Counted over the
+video, they give the *Quality* line of *Information* (*ok so far*, or the
+warnings) and the ⚠ of the queue when a count goes over its limit: a dot
+rebuilt in more than 5 % of the frames, no dot in more than 1 %, the surface
+lost or kept in more than 5 % (nothing is said before 60 frames). The
+warnings are also written in the *Log* at the end of the video. They do not
+change the results: they say which videos to look at (replay) or to record
+again.
+
+**Summary at the end of the queue.** When the queue ends, a window lists the
+videos of the run: Ω, status, X̂, Δφ, Ŷ (and θ̂ with the rotation analysis),
+processing time and the quality warnings or the error. Videos with a warning
+or a failure come out coloured. *Show in Results* opens the Results page;
+*Copy table* copies it (tab separated) for a spreadsheet. It does not pop up
+after *Stop*, and can be switched off (tick box in the window); *Summary* in
+the bottom bar opens it again.
 
 The files written are the same as with `slosh run`. When only some
 frequencies are processed, the rows of the response curves
@@ -1146,6 +1176,7 @@ src/slosh/
   filter_rank.py    slosh filters: ranking of the filters and decoders on a video
   physics.py        natural frequency, CM, amplitudes and phase lag
   stats.py          error bars and per-cycle peaks
+  quality.py        quality flags of every frame (dot rebuilt, no dot, surface lost/kept) and warnings
   pipeline.py       processing of each video and writing of the outputs
   parallel.py       several videos at once (processes, thread budget, slosh bench)
   library.py        configuration library: list, summary, duplicate
@@ -1164,7 +1195,9 @@ src/slosh/
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
     processing.py     Processing page; worker.py runs the pipeline in a thread,
-                      jobs.py is the (Qt-free) queue, live.py the animation/traces
+                      jobs.py is the (Qt-free) queue and its time left, live.py the animation/traces,
+                      summary.py the summary at the end of the queue, notify.py the notification
+                      and the taskbar progress
     results.py        Results page (Matplotlib inside Qt, hover read-out);
                       results_data.py: Qt-free loading, overlay curves and peaks;
                       tables.py: .dat/.csv/.xlsx tables read and written (no Qt);

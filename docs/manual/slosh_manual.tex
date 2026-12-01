@@ -933,7 +933,12 @@ folders of the configuration file} undoes it).
 \emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- restarts from
 the beginning} (it stays ticked; nothing of the interrupted run is kept),
 \emph{Video not found}. \menu{All}, \menu{None} and \menu{Not processed} help
-ticking. Videos can be ticked or unticked while the queue runs.
+ticking. Videos can be ticked or unticked while the queue runs. While it runs,
+the line above the list gives the time left of the whole queue: the frames
+still to do (the rest of the running videos and the time windows of the
+waiting ones) divided by the frames per second of the processing (the sum of
+the speeds of the running videos). A video with too many bad frames gets a
+warning sign after its state, live and after it is done (\S\ref{sec:quality}).
 
 \paragraph{Animation.} The same drawing as MATLAB's \code{MOSTRAR\_FRAMES}:
 
@@ -1032,6 +1037,39 @@ vertical. A panel \menu{Angle $\theta$} (tick box \menu{Tank angle}) follows
 $\theta$ live and in the replay, with the same gaps as
 \code{angle\_<f>.dat}; it is offered only for a configuration with the rotation
 analysis on. The queue shows $\hat\theta$ with the other results of a video.
+
+\paragraph{Quality.}\label{sec:quality} Every frame says what had to be
+rebuilt or was lost in it. Counted over the video, the Information panel
+gives \emph{ok so far} or the warnings, and the queue puts a warning sign
+after the state of the video (reasons on hover) when a count goes over its limit; nothing is said
+before 60 frames. The warnings are written in the \menu{Log} at the end of the
+video; they never change the results.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Check & In a frame & Limit \\
+\midrule
+a dot rebuilt & one dot not found (or breaking the rigidity gate), rebuilt from the other & 5\,\% \\
+no dot found & both lost: the tank position of the previous frame is kept & 1\,\% \\
+surface lost & surface analysed but no CM & 5\,\% \\
+previous profile kept & the temporal check kept the profile of the previous frame & 5\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{End of the queue.} With \menu{Notify} ticked (bottom bar), when the
+queue ends and the window is not in front, a system notification says how
+many videos were processed, failed or have quality warnings (a click brings
+the window back) and the taskbar button flashes. On Windows the taskbar button
+always shows the progress of the queue (yellow when paused, red after a
+failure). A \emph{summary} window then lists the videos of the run: $\Omega$,
+status, $\hat X$, $\Delta\varphi$, $\hat Y$ (and $\hat\theta$ with the rotation
+analysis), processing time and the warnings or the error, coloured when
+something went wrong. \menu{Show in Results} opens the Results page and
+\menu{Copy table} copies it, tab separated, for a spreadsheet. It does not pop
+up after \menu{Stop}, can be switched off in the window, and \menu{Summary}
+(bottom bar) opens it again.
 
 \paragraph{Bottom bar.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.

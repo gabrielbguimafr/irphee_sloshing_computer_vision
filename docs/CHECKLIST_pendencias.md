@@ -37,3 +37,40 @@ Marque com `[x]` ao concluir.
 - [x] **40. Pastas recentes com resumo** — nº de vídeos, processados x/y, última abertura. — Segunda linha em cada pasta do cartão de boas-vindas (*18 videos + free decay · processed 18/18 ✓ · opened today 14:02*), gravada nas configurações quando a Home mostra a pasta (e quando um resultado é salvo com ela aberta); o cartão não varre as pastas, abre na hora; dica com a configuração e quando foi lido. Subpastas navegadas não entram.
 - [ ] **41. Estimativa de tempo** — para os vídeos selecionados, tempo previsto de processamento (a partir do `slosh bench`) e espaço em disco.
 - [x] **42. Nomes fora do padrão** — avisar sobre vídeos que não seguem `<prefixo>_<freq>.mp4` (não entram em nenhuma config). Renomear só com confirmação, porque mexe nos arquivos do usuário. — Aviso acima da tabela e *name outside pattern* na coluna Config (sem código, código mal escrito `exp-0970`/`exp_960`/`exp_0.97`/`1000D`, sufixo `_2`/` (1)`, outro prefixo ou formato que o da série — padrão da config da pasta, senão o dos outros vídeos). *Rename to the pattern…* (botão e menu do botão direito): nome proposto só quando é inequívoco e livre, palpites desmarcados, editável; nome ocupado/inválido/fora do padrão não pode ser marcado; nada é renomeado antes de *Rename N videos*, nunca substitui arquivo.
+
+## Análise de rotação
+- [ ] **43. Posição do tanque para a defasagem CM × tanque** — hoje é o movimento horizontal do ponto médio dos dots. Decidir se deve ser a translação do pivô (ou do centro do tanque), o que importa para a matriz de acoplamento com rotação + translação. Exigiria a posição do pivô na configuração (ex.: opção `pivot_mm`). Pode ficar para uma próxima etapa.
+
+## UI/UX (brainstorm de 01/12/2026, ainda não decidido)
+### Enquanto processa
+- [x] **44. Aviso ao terminar** — notificação do Windows ("18 vídeos processados, 1 falhou") e progresso no ícone da barra de tarefas. — Caixa *Notify* na barra de baixo: com a janela fora de foco, notificação do sistema (título conforme terminou / falhou / parou / erro; "N videos processed, M failed · K with quality warnings"; clique traz a janela) e o botão da barra de tarefas pisca. Progresso da fila no botão da barra de tarefas (ITaskbarList3 via ctypes, sem pacote novo; amarelo pausado, vermelho após falha; nada fora do Windows). `gui/notify.py`.
+- [x] **45. Tempo restante da fila inteira** — não só do vídeo atual. — Frames que faltam (resto dos vídeos rodando + janelas dos que esperam, no fps dos vídeos) ÷ soma das velocidades dos vídeos rodando (vale para o modo paralelo). Na linha acima da fila (*about 12:30 left*), em *Information → Queue* (com a hora prevista do fim) e na barra *Queue*. `jobs.queue_time_left`. **A estimativa antes de começar (Home, item 41) continua pendente.**
+- [x] **46. Resumo ao fim da fila** — cartão com X̂ por frequência, vídeos com aviso (dots reconstruídos, NaN no η, frames rejeitados) e botão *Ver em Results*. — Janela não modal ao fim da fila: vídeo, Ω, status, X̂, Δφ, Ŷ (θ̂ com rotação), tempo, avisos ou erro (linhas coloridas); *Show in Results*, *Copy table* (TSV para planilha). Não abre após *Stop*; pode ser desligada na própria janela; botão *Summary* na barra reabre. `gui/summary.py`.
+- [x] **47. Avisos de qualidade durante o processamento** — selo amarelo na fila quando, por exemplo, mais de 5 % dos frames têm dot reconstruído ou a superfície se perde. — Flags por frame no pipeline (`slosh/quality.py`): dot reconstruído (limite 5 %), nenhum dot/posição mantida (1 %), superfície perdida (5 %), perfil anterior mantido pelo temporal check (5 %); nada antes de 60 frames. ⚠ na fila ao vivo e depois (*Done ⚠*, motivos na dica), linha *Quality* em *Information*, avisos no Log e em `VideoResult.quality`. Não muda os resultados.
+
+### Ler os resultados
+- [ ] **48. Da curva de resposta para o vídeo** — clicar num ponto de X̂ × Ω abre aquela frequência: série temporal, replay e η.
+- [ ] **49. Gráfico espaço-tempo do η** em Results, a partir do `eta_profile_<f>.dat` / `.npz` (combina com a feature dos etas).
+- [ ] **50. Comparar duas séries lado a lado** (ex.: 146,5 × 150 mm, Python × MATLAB), com a diferença calculada, não só sobreposta.
+- [ ] **51. Exportar figura com predefinição de publicação** — tamanho de coluna de artigo, fontes LaTeX, PDF/SVG.
+
+### Configuração e calibração
+- [ ] **52. Validação visual da calibração** — paredes, dots, linha d'água e escala sobre o primeiro frame, com selo "ok / suspeito" (ex.: calibração vinda do MATLAB, item 28).
+- [ ] **53. Desfazer/refazer** (Ctrl+Z) na Configuração e na Calibração.
+- [ ] **54. O que mudou desde o último processamento** — ao alterar um parâmetro, mostrar os vídeos desatualizados e oferecer *reprocessar só esses*.
+- [ ] **55. Predefinições por série** — "nova profundidade a partir da 4000": copia ROIs e filtros e pede só o que muda.
+
+### Navegação e fluidez
+- [ ] **56. Paleta de comandos** (Ctrl+K) — digitar "0960", "damping" ou "calibrar" e ir direto ao lugar.
+- [ ] **57. Barra lateral como guia de etapas** — ✓/⚠/○ em cada etapa (mesma informação da faixa de progresso da Home); o que ainda não é possível fica desabilitado, com explicação.
+- [ ] **58. Lembrar onde parou** — reabrir na última pasta e página, e Results com os mesmos gráficos.
+- [ ] **59. Lista de atalhos** (Ctrl+/).
+
+### Erros e confiança
+- [ ] **60. Mensagens de erro com ação** — em vez de só traceback no Log: "vídeo 1110 não abriu — [abrir no explorador] [tentar outro decoder] [pular]".
+- [ ] **61. Histórico de processamentos** — quem rodou o quê, quando, com qual configuração e versão do slosh (reprodutibilidade de artigo).
+- [ ] **62. Selo "comparado com o MATLAB"** em Results quando houver dados do MATLAB na pasta, com a diferença rms.
+
+### Acessibilidade e alcance
+- [ ] **63. Interface em português e francês** (`QTranslator`); hoje só inglês.
+- [ ] **64. Tamanho de fonte ajustável** e paleta amigável para daltonismo nos gráficos de sobreposição.
