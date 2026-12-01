@@ -589,14 +589,18 @@ after the other (checked file by file):
    - the **physical** cores (Hyper-Threading adds little to video decoding),
      or, on a Mac with an **M chip**, the **performance** cores only (a video
      on an efficiency core would hold the queue back);
-   - about 2 cores per video (decoding + analysis);
-   - the **free memory**: ~700 MB per video (measured: ~360–480 MB peak);
+   - one video per core, but one core left to the interface (4 cores → 3
+     videos);
+   - the **free memory**: ~550 MB per video (measured: ~290–480 MB peak) and
+     500 MB kept free;
    - inside a container, its CPU quota.
 
    Each process gets its share of threads (decoder, OpenCV, NumPy), so N
    videos do not each start one thread per core. Processes are started the
    same way on Windows, macOS and Linux (`spawn`), and only the parent writes
-   the response files and figures. `slosh bench <config>` measures 1, 2, 3…
+   the response files and figures. The log always says what was chosen and
+   why (*Parallel: 3 videos at the same time …* or *One after the other: …
+   memory: 0.9 GB free …*). `slosh bench <config>` measures 1, 2, 3…
    videos at once on *this* computer and recommends a number. Measured on a
    4-core / 8-thread Windows laptop: 1 → 17.9, 2 → 27.3, 3 → 29.9,
    4 → 30.5 frames/s (about **2×** the original speed with both layers).

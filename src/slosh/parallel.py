@@ -9,10 +9,11 @@ How it is organised:
 
 * :func:`plan_jobs` chooses how many videos run at once (``jobs``) and how
   many decoder threads each one gets, from what the computer offers
-  (:mod:`slosh.resources`): the physical cores (the performance cores on
-  Apple Silicon), about :data:`CORES_PER_JOB` per video (decoding + analysis),
-  and the free memory (:data:`MEMORY_PER_JOB_MB` per video). ``jobs`` can also
-  be given (``slosh run --jobs N``, ``[processing] jobs``, the interface).
+  (:mod:`slosh.resources`): one video per physical core (the performance
+  cores on Apple Silicon) but :data:`CORES_LEFT` core left to the interface and
+  the parent, and the free memory (:data:`MEMORY_PER_JOB_MB` per video).
+  ``jobs`` can also be given (``slosh run --jobs N``, ``[processing] jobs``,
+  the interface).
 * Threads are budgeted: every process gets ``cores / jobs`` threads for the
   decoder, OpenCV and the BLAS of NumPy, so N processes do not each start
   one thread per core (oversubscription makes everything slower).
@@ -47,9 +48,14 @@ from dataclasses import dataclass, field
 
 from .resources import Resources, detect
 
-CORES_PER_JOB = 2            # one video keeps ~2 cores busy: decoding (thread) + analysis
-MEMORY_PER_JOB_MB = 700      # measured: ~480 MB peak for one 4K video (+ margin)
-MEMORY_RESERVE_MB = 1500     # left to the system, the interface and the parent
+# `slosh bench` on a 4-core / 8-thread Windows laptop, IRPHE 4K videos (frames/s):
+#   1 → 17.9, 2 → 27.3, 3 → 29.9, 4 → 30.5   and   1 → 13.5, 2 → 15.5, 3 → 19.2, 4 → 20.8
+# Hyper-Threading lets a video use more than its share of a core, so one per physical
+# core still gains; one core is left to the interface (animation) and the parent.
+CORES_LEFT = 1
+MEMORY_PER_JOB_MB = 550      # measured peak of one child: ~290 MB (300 frames), ~480 MB (a whole 4K video)
+MEMORY_RESERVE_MB = 500      # left free on top: "available" memory on Windows/Linux already
+                             # counts the file cache, which the system gives back
 PROGRESS_INTERVAL_S = 0.25   # progress events of a child: at most 4 per second
 THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
               "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
@@ -80,13 +86,15 @@ def plan_jobs(n_videos: int, requested="auto", res: Resources | None = None,
         reasons.append("set by the user" + (f", limited to {n_videos} videos" if int(requested) > n_videos else ""))
     else:
         cores = res.performance if res.efficiency else res.physical
-        jobs = max(1, cores // CORES_PER_JOB)
-        reasons.append(f"{cores} {'performance' if res.efficiency else 'physical'} cores / {CORES_PER_JOB} per video")
+        jobs = max(1, cores - CORES_LEFT)
+        reasons.append(f"{cores} {'performance' if res.efficiency else 'physical'} cores, "
+                       f"{CORES_LEFT} left to the interface")
         if res.memory_available_mb:
             by_mem = max(1, (res.memory_available_mb - MEMORY_RESERVE_MB) // mem_per_job)
             if by_mem < jobs:
                 jobs = int(by_mem)
-                reasons.append(f"memory: {res.memory_available_mb / 1024:.1f} GB free, ~{mem_per_job} MB per video")
+                reasons.append(f"memory: {res.memory_available_mb / 1024:.1f} GB free, ~{mem_per_job} MB per video "
+                               f"+ {MEMORY_RESERVE_MB} MB kept free — close other programs to process more")
         if n_videos < jobs:
             jobs = n_videos
             reasons.append(f"{n_videos} video(s) to process")

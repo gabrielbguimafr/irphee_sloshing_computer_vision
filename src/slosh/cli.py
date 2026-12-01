@@ -260,10 +260,10 @@ def main(argv=None) -> int:
         if viewer is not None and plan.jobs > 1:
             print("--show-frames shows one video at a time: processing one after the other.")
             plan.jobs = 1
+        print(f"{'Parallel' if plan.jobs > 1 else 'One after the other'}: {plan.describe()}")
+        print(f"  {plan.resources.describe()}")
         try:
             if plan.jobs > 1:
-                print(f"Parallel: {plan.describe()}")
-                print(f"  {plan.resources.describe()}")
                 run_batch_parallel(cfg, cal, runs, plan, max_frames=a.max_frames)
             else:
                 run_batch(cfg, cal, freqs=a.freq, max_frames=a.max_frames, viewer=viewer)

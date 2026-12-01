@@ -202,8 +202,10 @@ class ProcessingWorker(QThread):
 
         from ..parallel import plan_jobs
         self.plan = plan_jobs(self.queue.remaining(), self.jobs)
+        # always said, also one video at a time: why the videos do (not) run together
+        self.log.emit(f"{'Parallel' if self.plan.jobs > 1 else 'One after the other'}: {self.plan.describe()}  —  "
+                      f"{self.plan.resources.describe()}")
         if self.plan.jobs > 1:
-            self.log.emit(f"Parallel: {self.plan.describe()}  —  {self.plan.resources.describe()}")
             self._run_parallel(cal, f1_hz)
             return
         if self.cache is not None and not self.keep_recordings:
