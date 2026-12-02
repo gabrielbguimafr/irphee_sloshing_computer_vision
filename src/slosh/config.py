@@ -241,6 +241,7 @@ class Config:
     show_frames: bool = False     # frame-by-frame detection window (V12 MOSTRAR_FRAMES)
     display_step: int = 1         # draw 1 out of N frames (all frames are processed)
     legacy_keys: list[str] = field(default_factory=list)  # old names found in the file
+    source: Path | None = field(default=None, compare=False)   # the .toml read (history; not compared)
 
     def set_output_folder(self, folder: str | Path) -> None:
         """Saves the results in ``folder/data`` and ``folder/figures`` instead of
@@ -474,6 +475,7 @@ def load_config(path: str | Path) -> Config:
     )
     if errors:
         raise ConfigError(errors)
+    cfg.source = path.resolve()
     return cfg
 
 def video_path(pattern: str, freq: str) -> str:

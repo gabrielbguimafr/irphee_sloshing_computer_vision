@@ -53,6 +53,7 @@ def main(argv=None) -> int:
     # if it is a file (e.g. a video), open the folder that contains it
     target = next((a for a in argv[1:] if not a.startswith("-")), None)
     window.remember_session = True            # the page, the folder and the plots are reopened next time
+    os.environ["SLOSH_INTERFACE"] = "1"       # processing history: "interface" (also in parallel processes)
     if target:
         p = Path(target)
         window.home.open_folder(p.parent if p.is_file() else p)

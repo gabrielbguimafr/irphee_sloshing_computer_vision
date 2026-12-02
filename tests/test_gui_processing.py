@@ -696,3 +696,59 @@ def test_videos_processed_with_other_settings_are_outdated(app, page, tmp_path):
     assert list(page._outdated) == ["0950"] and page.outdated_button.text() == "Outdated (1)"
     page.load_config(tmp_path / "test.toml")
     assert list(page._outdated) == ["0950"]
+
+
+
+def _fake_unreadable(cfg, cal, run, prev_anchor=None, max_frames=None, log=print, viewer=None, progress=None,
+                     checkpoint=None):
+    if run.freq == "0950" and cfg.decoder == "opencv":
+        raise FileNotFoundError(f"Could not open the video: {run.video}")
+    return _fake_analyze(cfg, cal, run, prev_anchor, max_frames, log, viewer, progress, checkpoint)
+
+
+def test_a_failure_is_explained_and_another_decoder_fixes_it(app, page, tmp_path, monkeypatch):
+    """Items 60 and 61: the error of 0950, explained with its buttons; another decoder for that video
+    only; both runs in the processing history."""
+    from slosh import runlog
+    monkeypatch.setattr("slosh.gui.worker.analyze_video", _fake_unreadable)
+    monkeypatch.setattr(page, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(page, "_summary_wanted", lambda: False)
+    page.all_button.click()
+    page.start()
+    _wait(app, page)
+    assert [j.state for j in page.queue.jobs[:2]] == ["done", "failed"]
+    row, adv = page.error_panel.rows["0950"]
+    assert page.error_panel.isVisibleTo(page) and adv.title == "The video could not be read"   # the file is there
+    assert set(row.buttons) >= {"reveal", "decoder", "skip", "log", "copy"}
+    assert "→ exp_0950.mp4: The video could not be read" in page.log_view.toPlainText()
+    fixes = []
+    page.fix_requested.connect(lambda p, step: fixes.append(step))
+    page._error_action("runs", "0950")
+    assert fixes == ["runs"]
+    page._error_action("decoder", "0950", "auto")
+    assert page.queue.jobs[1].decoder == "auto" and page.queue.jobs[1].state == "waiting"
+    assert "0950" not in page.error_panel.rows
+    assert "Decoder auto for this video" in page.tree.topLevelItem(1).toolTip(2)
+    page.start()
+    _wait(app, page)
+    assert page.queue.jobs[1].state == "done" and not page.error_panel.isVisibleTo(page)
+    h = runlog.read(tmp_path / "out" / "data")
+    assert [(e["freq"], e["state"]) for e in h] == [("0900", "done"), ("0950", "failed"), ("0950", "done")]
+    assert h[1]["settings"]["decoder"] == "opencv" and h[2]["settings"]["decoder"] == "auto"
+    from slosh.gui.history_dialog import HistoryDialog
+    d = HistoryDialog(tmp_path / "out" / "data", "test", page)
+    assert d.rows() == 3 and d.tree.topLevelItem(0).text(3) == "0950" and d.tree.topLevelItem(0).text(4) == "done"
+    d.filter.setText("failed")
+    assert d.rows() == 1
+    assert d.table_text().splitlines()[0].startswith("When\tWho\tComputer\tVideo\tState")
+
+
+def test_a_set_up_that_fails_is_explained(app, page, monkeypatch):
+    def no_calibration(*a, **k):
+        raise FileNotFoundError("No calibration found: out/data/calibration.json does not exist")
+    monkeypatch.setattr("slosh.gui.worker.load_for_config", no_calibration)
+    page.queue.set_checked(0, True)
+    page.start()
+    _wait(app, page)
+    _row, adv = page.error_panel.rows["setup"]
+    assert adv.title == "The calibration cannot be used" and adv.actions[0] == "calibration"

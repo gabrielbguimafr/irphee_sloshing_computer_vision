@@ -196,6 +196,24 @@ class ProcessingWorker(QThread):
             elif error is not None:
                 self.stop_reason = "error"
 
+    def cfg_for(self, job):
+        """The configuration of one video: the decoder chosen for it after a failure, else the series'."""
+        if not getattr(job, "decoder", None) or job.decoder == self.cfg.decoder:
+            return self.cfg
+        import copy
+        c = copy.copy(self.cfg)
+        c.decoder = job.decoder
+        return c
+
+    def _record_failure(self, i: int, err):
+        """The processing history (slosh.runlog) keeps the failures too."""
+        try:
+            from ..runlog import record_failed
+            job = self.queue.jobs[i]
+            record_failed(self.cfg_for(job), job.freq, err)
+        except Exception as e:  # noqa: BLE001 — never hides the error itself
+            self.log.emit(f"  (processing history not written: {e})")
+
     def _checkpoint(self):
         """Called by analyze_video before and after opening the video."""
         if self.stop_requested:
@@ -233,8 +251,11 @@ class ProcessingWorker(QThread):
             self.followed = i
             self.job_started.emit(i)
             self._start_recording(job)
+            cfg_job = self.cfg_for(job)
+            if cfg_job is not cfg:
+                self.log.emit(f"  {job.freq}: decoder {cfg_job.decoder} for this video (chosen after a failure)")
             try:
-                r = analyze_video(cfg, cal, job.run, anchor, max_frames=self.max_frames,
+                r = analyze_video(cfg_job, cal, job.run, anchor, max_frames=self.max_frames,
                                   log=self.log.emit, viewer=self.sink, progress=self._on_frame,
                                   checkpoint=self._checkpoint)
             except Stopped:
@@ -246,6 +267,7 @@ class ProcessingWorker(QThread):
             except Exception as e:  # noqa: BLE001 — one bad video does not stop the queue
                 mark_partial(self.sink.recorder, "failed (partial)")
                 self.log.emit(f"ERROR in {job.name}:\n{traceback.format_exc()}")
+                self._record_failure(i, e)
                 self.queue.finish(i, "failed", f"{type(e).__name__}: {e}")
                 self.job_finished.emit(i, "failed", self.queue.jobs[i].message)
                 continue
@@ -256,7 +278,8 @@ class ProcessingWorker(QThread):
 
     def _video_done(self, i: int, r, f1_hz: float, save_series: bool):
         """Files, response curves (merged), figures and the queue state of a finished video."""
-        cfg, job = self.cfg, self.queue.jobs[i]
+        job = self.queue.jobs[i]
+        cfg = self.cfg_for(job)
         try:
             if save_series:                      # (parallel mode: written by the child process)
                 save_video_result(cfg, r)
@@ -330,7 +353,7 @@ class ProcessingWorker(QThread):
             if self.followed is None or self.followed not in self._recs:
                 self.followed = i
             self.job_started.emit(i)
-            return VideoTask(i, cfg, cal, job.run, self.max_frames,
+            return VideoTask(i, self.cfg_for(job), cal, job.run, self.max_frames,
                              str(rec.folder) if rec is not None else None)
 
         def on_event(e):
@@ -382,6 +405,7 @@ class ProcessingWorker(QThread):
                 msg = f"{type(err).__name__}: {err}"
                 if type(err).__name__ == "BrokenProcessPool":
                     msg += " — a process ended abruptly (often too little free memory: try fewer videos at the same time)"
+                self._record_failure(i, msg)
                 self.queue.finish(i, "failed", msg)
                 self.job_finished.emit(i, "failed", self.queue.jobs[i].message)
 

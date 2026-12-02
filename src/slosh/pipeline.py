@@ -576,6 +576,11 @@ def save_video_result(cfg: Config, r: VideoResult) -> None:
         err_phase_angle_deg=r.err_phase_angle_deg, analyses=np.array(r.analyses),
         provenance=provenance_text(record(cfg, r)),          # the settings it was processed with
     )
+    try:                                                     # who, when, with what: processing_history.jsonl
+        from .runlog import record_done
+        record_done(cfg, r)
+    except Exception as e:  # noqa: BLE001 — the history never stops a result from being saved
+        warnings.warn(f"processing history not written: {e}", stacklevel=2)
 
 
 def save_summary(cfg: Config, results: list[VideoResult]) -> None:
@@ -678,7 +683,15 @@ def run_batch(cfg: Config, cal: Calibration, freqs=None, max_frames=None, log=pr
     for run in cfg.runs:
         if freqs and run.freq not in freqs:
             continue
-        r = analyze_video(cfg, cal, run, anchor, max_frames=max_frames, log=log, viewer=viewer)
+        try:
+            r = analyze_video(cfg, cal, run, anchor, max_frames=max_frames, log=log, viewer=viewer)
+        except Exception as e:
+            try:
+                from .runlog import record_failed
+                record_failed(cfg, run.freq, e)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         anchor = r.prev_anchor
         save_video_result(cfg, r)
         results.append(r)

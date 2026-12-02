@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QKeySequence, QPalette
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QKeySequence, QPalette, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -60,6 +60,7 @@ from ..surface import describe_mode
 from ..video import decoder_info
 from .jobs import JobQueue, queue_time_left
 from .live import FrameView, TracePlot
+from .error_panel import ErrorPanel
 from .notify import TaskbarProgress, finished_text, notify_finished
 from .replay import SessionCache
 from .summary import QueueSummaryDialog
@@ -287,6 +288,10 @@ class ProcessingPage(QWidget):
         info = QWidget()
         info.setLayout(self.config_info)
         lay.addWidget(info)
+        # the failures, explained, with the buttons that fix them (gui.error_panel)
+        self.error_panel = ErrorPanel()
+        self.error_panel.action.connect(self._error_action)
+        lay.addWidget(self.error_panel)
 
         # The animation is the centre of an inner QMainWindow; queue, log, CM
         # traces and information are dock panels around it: they can be
@@ -779,6 +784,10 @@ class ProcessingPage(QWidget):
                                        "of every video")
         self.summary_button.clicked.connect(lambda: self.show_summary())
         self.summary_button.setEnabled(False)
+        self.history_button = QPushButton("History…")
+        self.history_button.setToolTip("Every video processed in the results folder: who, when, with which "
+                                       "configuration and slosh version (processing_history.jsonl)")
+        self.history_button.clicked.connect(self.show_history)
         self.notify_box = QCheckBox("Notify")
         self.notify_box.setToolTip("When the queue ends and the window is not in front: a Windows notification\n"
                                    "and the taskbar button flashes. The taskbar button always shows the progress.")
@@ -828,6 +837,7 @@ class ProcessingPage(QWidget):
         h.addWidget(self.jobs_spin)
         h.addWidget(self.notify_box)
         h.addStretch(1)
+        h.addWidget(self.history_button)
         h.addWidget(self.summary_button)
         h.addWidget(self.results_button)
         h.addWidget(self.start_button)
@@ -1004,6 +1014,7 @@ class ProcessingPage(QWidget):
             self._apply_view_options()
         _remember_config(path)
         self.queue = JobQueue(cfg.runs)
+        self.error_panel.clear()
         self._find_outdated()
         self._fill_config_box(path)
         self._select_in_box(path)
@@ -1033,6 +1044,75 @@ class ProcessingPage(QWidget):
             n = len(self._outdated)
             self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")
             self.outdated_button.setEnabled(bool(n))
+
+    # ---- failures explained, with what fixes them (slosh.errors, gui.error_panel)
+    def _show_error(self, key: str, who: str, msg: str):
+        from ..errors import advise
+        from ..video import DECODERS
+        job = self._job_of(key)
+        exists = Path(job.run.video).is_file() if job is not None else None
+        adv = advise(msg, exists)
+        current = (job.decoder if job is not None and job.decoder else self.cfg.decoder) if self.cfg else ""
+        self.error_panel.add(key, who, adv, msg, [d for d in DECODERS if d != current])
+        self.log(f"  → {who}: {adv.title}. {adv.text}")
+
+    def _job_of(self, freq: str):
+        return next((j for j in self.queue.jobs if j.freq == freq), None)
+
+    def _error_action(self, action: str, key: str, extra=None):
+        job = self._job_of(key)
+        i = self.queue.jobs.index(job) if job is not None else None
+        retry = lambda: i is not None and self.queue.set_checked(i, True)  # noqa: E731
+        if action == "reveal" and job is not None:
+            from .reveal import reveal
+            p = Path(job.run.video)
+            while not p.exists() and p != p.parent:
+                p = p.parent
+            reveal(p)
+        elif action == "decoder" and job is not None and extra:
+            job.decoder = str(extra)
+            retry()
+            self.error_panel.remove(key)
+            self.message.emit(f"{job.freq} will be processed with the decoder {extra} (this video only): "
+                              "press Start")
+        elif action == "retry":
+            retry()
+            self.error_panel.remove(key)
+        elif action == "skip":
+            self.error_panel.remove(key)
+        elif action in ("runs", "rois", "calibration"):
+            self.fix_requested.emit(self.cfg_path, action)
+        elif action == "one_at_a_time":
+            self.jobs_spin.setValue(1)
+            retry()
+            self.error_panel.remove(key)
+            self.message.emit("One video at a time (Parallel = 1): press Start")
+        elif action == "results_folder":
+            self._choose_output()
+        elif action == "log":
+            self.docks["log"].show()
+            self.docks["log"].raise_()
+            from PySide6.QtGui import QTextCursor
+            self.log_view.moveCursor(QTextCursor.End)
+            self.log_view.find(f"ERROR in {job.name}" if job is not None else "Calibration",
+                               QTextDocument.FindBackward)
+        elif action == "copy":
+            from PySide6.QtGui import QGuiApplication
+            from .. import __version__
+            row = self.error_panel.rows.get(key)
+            what = job.message if job is not None else ""
+            QGuiApplication.clipboard().setText(
+                f"{job.run.video if job is not None else key}\n{what or (row[1].title if row else '')}\n"
+                f"slosh {__version__}")
+            self.message.emit("Error copied")
+        self._refresh_tree()
+
+    def show_history(self):
+        """Every video processed in the results folder (slosh.runlog)."""
+        if self.cfg is None:
+            return
+        from .history_dialog import HistoryDialog
+        HistoryDialog(self.cfg.output_data, self.cfg.name, self).exec()
 
     def outdated_text(self, freq: str) -> str:
         from ..gui.history import describe
@@ -1257,6 +1337,7 @@ class ProcessingPage(QWidget):
             for c in range(3):
                 it.setFont(c, f)
             tip = (f"{j.run.video}\nTime window: {j.run.t_start:g}–{j.run.t_end:g} s"
+                   + (f"\nDecoder {j.decoder} for this video" if j.decoder else "")
                    + (f"\n\n{j.message}" if j.message else "")
                    + ("\n\n⚠ Quality:\n" + "\n".join(f"  • {w}" for w in j.warnings)
                       if j.warnings and j.state in ("running", "done") else "")
@@ -1427,6 +1508,8 @@ class ProcessingPage(QWidget):
         self.stop_button.setEnabled(running and not (self.worker and self.worker.stop_requested))
         for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames, self.jobs_spin):
             w.setEnabled(not running)
+        if hasattr(self, "history_button"):
+            self.history_button.setEnabled(self.cfg is not None)
         if getattr(self, "output_button", None) is not None:
             self.output_button.setEnabled(not running)
 
@@ -1437,6 +1520,7 @@ class ProcessingPage(QWidget):
     def _setup_failed(self, text: str):
         self.log(text)
         self.message.emit(text)
+        self._show_error("setup", "Processing not started", text)
         # the jobs taken so far were not started: put them back
         for i, j in enumerate(self.queue.jobs):
             if j.state == "running":
@@ -1814,6 +1898,9 @@ class ProcessingPage(QWidget):
         elif state == "failed":
             self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
             self._failures = True
+            self._show_error(j.freq, j.name, msg)
+        if state == "done":
+            self.error_panel.remove(j.freq)
         if state == "done" and self._outdated.pop(j.freq, None) is not None:
             n = len(self._outdated)
             self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")

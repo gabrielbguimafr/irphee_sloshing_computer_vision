@@ -67,8 +67,8 @@ Marque com `[x]` ao concluir.
 - [x] **59. Lista de atalhos** (Ctrl+/). — *Help → Keyboard shortcuts*, por página, com filtro (`gui/shortcuts.py`); um teste confere a lista contra os atalhos definidos. Ctrl+Q passa a sair também no Windows (o padrão do Qt lá é vazio).
 
 ### Erros e confiança
-- [ ] **60. Mensagens de erro com ação** — em vez de só traceback no Log: "vídeo 1110 não abriu — [abrir no explorador] [tentar outro decoder] [pular]".
-- [ ] **61. Histórico de processamentos** — quem rodou o quê, quando, com qual configuração e versão do slosh (reprodutibilidade de artigo).
+- [x] **60. Mensagens de erro com ação** — em vez de só traceback no Log: "vídeo 1110 não abriu — [abrir no explorador] [tentar outro decoder] [pular]". — `slosh/errors.py` traduz o erro (vídeo ausente × ilegível, janela além do fim, memória, pasta sem escrita, calibração, ROI) e `gui/error_panel.py` mostra acima da fila com botões: explorador, outro decoder (só para aquele vídeo, a configuração não muda), janela, ROIs, Calibração, um vídeo por vez, outra pasta, tentar de novo, pular, ver no log, copiar. Some quando o vídeo é processado.
+- [x] **61. Histórico de processamentos** — quem rodou o quê, quando, com qual configuração e versão do slosh (reprodutibilidade de artigo). — `slosh/runlog.py`: uma linha por vídeo (feito ou falho) em `data/processing_history.jsonl` (quando, usuário, computador, slosh, Python, interface/linha de comando, vídeo, configurações, frames, resultados, avisos ou erro), cópias do .toml e da calibração por hash em `data/history/`. *History…* na Processing (e *File → Processing history…*), `slosh history`.
 - [ ] **62. Selo "comparado com o MATLAB"** em Results quando houver dados do MATLAB na pasta, com a diferença rms.
 
 ### Acessibilidade e alcance

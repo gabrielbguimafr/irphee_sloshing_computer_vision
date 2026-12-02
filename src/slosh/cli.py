@@ -171,6 +171,12 @@ def main(argv=None) -> int:
     dr.add_argument("configs", nargs="*", help="configurations to check (default: every .toml of the library)")
     dr.add_argument("--no-video", action="store_true", help="do not decode the first frame of the videos (faster)")
 
+    hi = sub.add_parser("history", help="who processed which video, when, with which configuration and slosh "
+                                         "(processing_history.jsonl of the results folder)")
+    hi.add_argument("config", help="configuration file (its results folder holds the history)")
+    hi.add_argument("--freq", nargs="*", help="only these frequency codes")
+    hi.add_argument("--output", help="results folder instead of the one of the configuration")
+
     g = sub.add_parser("gui", help='open the graphical interface (requires: pip install -e ".[gui]")')
     g.add_argument("folder", nargs="?", help="experiment folder to open directly")
 
@@ -191,6 +197,8 @@ def main(argv=None) -> int:
         return _cmd_filters(a)
     if a.cmd == "duffing":
         return _cmd_duffing(a)
+    if a.cmd == "history":
+        return _cmd_history(a)
     if a.cmd == "doctor":
         from . import doctor
         gui = True
@@ -536,6 +544,22 @@ def _cmd_calibrate(a) -> int:
     if a.export_matlab:
         p1, p2 = export_matlab(cal, Path(a.export_matlab), result.walls.to_dict())
         print(f"\n    MATLAB files written: {p1}\n                          {p2}")
+    return 0
+
+
+def _cmd_history(a) -> int:
+    from . import runlog
+    from .config import load_config
+    cfg = load_config(a.config)
+    if a.output:
+        cfg.set_output_folder(a.output)
+    entries = [e for e in runlog.read(cfg.output_data) if not a.freq or e.get("freq") in a.freq]
+    if not entries:
+        print(f"No processing recorded in {cfg.output_data} ({runlog.FILE}).")
+        return 0
+    for e in entries:
+        print(runlog.describe(e))
+    print(f"{len(entries)} entr{'ies' if len(entries) != 1 else 'y'} — {cfg.output_data / runlog.FILE}")
     return 0
 
 

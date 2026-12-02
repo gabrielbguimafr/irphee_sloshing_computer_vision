@@ -35,6 +35,7 @@ class Job:
     message: str = ""        # result summary, error text…
     result: dict | None = None    # numbers of the last run that finished (worker.job_result)
     warnings: list = field(default_factory=list)   # quality warnings (slosh.quality), live and at the end
+    decoder: str | None = None    # another decoder for this video only (a video the configured one cannot read)
 
     @property
     def name(self) -> str:

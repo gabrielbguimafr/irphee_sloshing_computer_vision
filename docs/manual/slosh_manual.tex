@@ -1011,6 +1011,16 @@ folders of the configuration file} undoes it).
 the beginning} (it stays ticked; nothing of the interrupted run is kept),
 \emph{Video not found}. \menu{All}, \menu{None} and \menu{Not processed} help
 ticking. Videos can be ticked or unticked while the queue runs.
+\textbf{A video that fails} gets a message above the queue that explains it in
+plain words (\code{slosh.errors}) and offers what fixes it as buttons:
+\menu{Show in file explorer}, \menu{Try another decoder} (this video only; the
+configuration is not changed), \menu{Edit the time window}, \menu{Edit the
+ROIs}, \menu{Open Calibration}, \menu{One video at a time}, \menu{Another
+results folder\ldots}, \menu{Try again}, \menu{Skip}, \menu{Show in the log}
+(the traceback) and \menu{Copy the error}. A video that cannot be opened is
+told apart: \emph{missing} (moved, a disk not connected) or \emph{could not be
+read} (a copy in progress, a damaged file; another decoder often reads it).
+The message goes away when the video is processed, or with $\times$.
 \textbf{Outdated results}: every video saved records, in its
 \code{result\_<f>.npz}, the settings it was processed with (ROIs, time window,
 tank, filter and detection, decoder, tank centre, analyses, error bars, a
@@ -1196,6 +1206,21 @@ frequencies are replaced, the others are kept, the rows stay in $\Omega$
 order, and the response figures are redrawn from the merged files.
 \code{slosh run --replace-summary} starts the response files over.
 \end{note}
+
+\paragraph{Processing history.}\label{sec:history} Every video processed or
+failed (command line, interface, parallel process) adds a line to
+\code{processing\_history.jsonl} in the results folder: when, who (user name of
+the computer), on which computer, slosh and Python versions, interface or
+command line, the video (path, size, date), the configuration file and the
+settings used, the frames, the results ($\hat X$, $\Delta\varphi$, $\hat Y$,
+crests, $\hat\theta$ with errors) and the quality warnings, or the error. The
+exact \code{.toml} and \code{calibration.json} used are kept in
+\code{data/history/} as \code{config\_<hash>.toml} and
+\code{calibration\_<hash>.json}, so a figure of an article can be traced to the
+files that made it after they change. Nothing is deleted from it.
+\menu{History\ldots} (and \menu{File $\rightarrow$ Processing history\ldots})
+shows it as a table with a filter, \menu{Open the configuration used} and
+\menu{Copy table}; \code{slosh history <config>} prints it.
 
 \subsection{Results}\label{sec:gui-results}
 

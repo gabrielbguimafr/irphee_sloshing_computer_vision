@@ -226,6 +226,13 @@ class MainWindow(QMainWindow):
         self.processing.load_config(path)
         self.show_step("Processing")
 
+    def _show_history(self):
+        if self.processing.cfg is None:
+            self.statusBar().showMessage("Load a configuration on the Processing page first: the history is in its "
+                                         "results folder.", 8000)
+            return
+        self.processing.show_history()
+
     def _export_replay(self):
         self.show_step("Processing")
         self.processing.export_replay()
@@ -237,6 +244,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(QAction("Configuration &library…", self, shortcut="Ctrl+L", triggered=self.show_library))
         m.addAction(QAction("&Export replay…", self, shortcut="Ctrl+E", triggered=self._export_replay))
+        m.addAction(QAction("Processing &history…", self, triggered=self._show_history))
         m.addSeparator()
         m.addAction(QAction("&Quit", self, shortcut=QKeySequence("Ctrl+Q"), triggered=self.close))   # (none on Windows)
 

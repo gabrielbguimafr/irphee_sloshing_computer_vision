@@ -330,7 +330,18 @@ its calibration chip.
    the beginning* (it stays ticked; nothing of the interrupted run is kept),
    *Video not found*. Videos can be ticked or unticked while the queue runs.
    A finished video leaves the queue (tick it again to redo it). The *Log*
-   panel shows the same messages as `slosh run`. **Outdated results**: every
+   panel shows the same messages as `slosh run`. **A video that fails** gets a
+   message above the queue that says what happened in plain words and offers
+   what fixes it, as buttons: *Show in file explorer*, *Try another decoder*
+   (for this video only; the configuration is not changed), *Edit the time
+   window*, *Edit the ROIs*, *Open Calibration*, *One video at a time*,
+   *Another results folder…*, *Try again*, *Skip*, plus *Show in the log* (the
+   traceback) and *Copy the error*. For example: a video that cannot be
+   opened is *missing* (moved, a disk not connected) or *could not be read*
+   (a copy in progress, a damaged file: another decoder often reads it); a
+   window past the end of the video, too little memory, a results folder
+   that cannot be written, a calibration that cannot be used. The message
+   goes away when the video is processed, or with ×. **Outdated results**: every
    video saved records the settings it was processed with (in its
    `result_<f>.npz`: ROIs, time window, tank, filter and detection, decoder,
    tank centre, analyses, error bars, the calibration file, and whether only
@@ -714,7 +725,23 @@ slosh damping configs/my_test.toml --process-decay 1000d --save   # damping: dec
 slosh duffing configs/my_test.toml --forcing 0.64  # Duffing: epsilon of the response curve
 slosh doctor                                      # is everything there? (installation, folders, every config)
 slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
+slosh history configs/my_test.toml --freq 0960    # who processed 0960, when, with what (processing history)
 ```
+
+**Processing history.** Every video processed (or failed) — from the command
+line, the interface or a parallel process — adds a line to
+`processing_history.jsonl` in the results folder (`data/`), so it travels with
+the data: when, who (user name of the computer) and on which computer, slosh and
+Python versions, interface or command line, the video (path, size, date), the
+configuration file, the settings used (ROIs, window, filter, decoder…, as in
+the `.npz`), the frames, the results (X̂, Δφ, Ŷ, crests, θ̂ with errors) and
+the quality warnings — or the error. The exact `.toml` and `calibration.json`
+used are kept as copies named by their fingerprint in `data/history/`
+(`config_<hash>.toml`, `calibration_<hash>.json`), so a result of an article
+can be traced to the files that made it even after they change. Nothing is
+deleted from it. `slosh history` prints it; on the Processing page,
+*History…* (also *File → Processing history…*) shows it as a table with a
+filter, *Open the configuration used* and *Copy table*.
 
 `slosh doctor` (in the interface: *Help → Check installation…*) checks, with
 ✓ / ⚠ / ✗ and what to do for each item: Python and the libraries, the video
@@ -1278,6 +1305,8 @@ src/slosh/
   quality.py        quality flags of every frame (dot rebuilt, no dot, surface lost/kept) and warnings
   calcheck.py       is the calibration in use right for this setup? (files and a frame: ok / suspect)
   provenance.py     the settings each video was processed with; which results are out of date
+  errors.py         what an error of the processing means and what can fix it
+  runlog.py         the processing history: who, when, with which configuration and slosh
   pipeline.py       processing of each video and writing of the outputs
   parallel.py       several videos at once (processes, thread budget, slosh bench)
   library.py        configuration library: list, summary, duplicate
@@ -1298,6 +1327,8 @@ src/slosh/
                       info.py + help_texts.py: the ⓘ buttons and their explanations
     calibration_page.py  Calibration page (zoomable frame, points, scale, run in a thread, save)
     commands.py       command palette (Ctrl+K); shortcuts.py: the list of keyboard shortcuts (Ctrl+/)
+    error_panel.py    failures explained, with the buttons that fix them; history_dialog.py: the
+                      processing history as a table
     processing.py     Processing page; worker.py runs the pipeline in a thread,
                       jobs.py is the (Qt-free) queue and its time left, live.py the animation/traces,
                       summary.py the summary at the end of the queue, notify.py the notification

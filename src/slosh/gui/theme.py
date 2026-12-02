@@ -211,6 +211,7 @@ def stylesheet(pal: QPalette) -> str:
     #bottomBar {{ border-top: 1px solid {_rgba(text, 0.12)}; }}
     #barSeparator {{ color: {_rgba(text, 0.18)}; }}
     #infoBox {{ border: 1px solid {_rgba(text, 0.12)}; border-radius: 6px; background: {_rgba(text, 0.03)}; }}
+    QFrame#errorRow {{ border: 1px solid {warn}; border-radius: 6px; background: {_rgba(text, 0.03)}; }}
     #infoStrong {{ font-weight: 600; }}
     QDockWidget {{ font-weight: 600; }}
     QDockWidget > QWidget {{ font-weight: normal; }}
