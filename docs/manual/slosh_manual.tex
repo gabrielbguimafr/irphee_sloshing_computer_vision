@@ -853,7 +853,9 @@ The form groups:
         liquid/air colours (\menu{From calibration} copies the measured ones),
         search window, \code{y\_max\_search}, wall margin, crest/trough
         exclusion, dot enhancement.
-  \item[Video reading and outputs] decoder, reading mode, error bars, files,
+  \item[Video reading and outputs] decoder, reading mode, \menu{Parallel videos}
+        (\code{[processing] jobs}: \emph{auto} from the cores and memory of each
+        computer, or a number used on every computer), error bars, files,
         figure prefix.
   \item[Calibration] the \code{[calibration]} section.
   \item[Runs] one row per video: $t_\text{start}$, $t_\text{end}$, optional
@@ -1173,9 +1175,11 @@ height the traces had (each keeps a readable height) and the animation keeps
 its size; turning it off gives the room back.
 Turning the animation off saves the drawing time (about 4~ms per frame);
 closing panels does not speed up the processing. \menu{Frames} limits each
-video for a quick test (\emph{all} = the whole window). \menu{Parallel} is the
-number of videos processed at the same time (\emph{auto} = from this computer,
-\S\ref{sec:parallel}; 1 = one after the other). \menu{Start}, \menu{Pause}/\menu{Resume},
+video for a quick test (\emph{all} = the whole window). The number of videos
+processed at the same time is \menu{Parallel videos} of the configuration
+(Configuration page; \emph{auto} = from this computer, \S\ref{sec:parallel}; 1 = one
+after the other), shown on the chip of the configuration; after a memory error
+\menu{One video at a time} sets 1 for this session only. \menu{Start}, \menu{Pause}/\menu{Resume},
 \menu{Next frame} (while paused, one video at a time only) and \menu{Stop}
 (the current videos are not saved; finished videos keep their results).
 Stop is also checked before and after a video is opened, so it does not
@@ -2030,8 +2034,8 @@ analysis, and the thread stops when the video is closed (also on Stop).
 
 Each video runs \code{analyze\_video} in its own process
 (\code{parallel.ParallelRun}, a \code{ProcessPoolExecutor}). The number of
-videos at once is \code{--jobs}, \code{[processing] jobs} or \menu{Parallel} in
-the interface; \code{auto} is chosen by \code{parallel.plan\_jobs} from what
+videos at once is \code{--jobs}, or \code{[processing] jobs} (\menu{Parallel videos} on
+the Configuration page); \code{auto} is chosen by \code{parallel.plan\_jobs} from what
 \code{resources.detect()} finds on the computer:
 
 \begin{itemize}
@@ -2328,7 +2332,7 @@ The surface is lost or jumps & another filter (\code{--filter \ldots\ --show-fra
 \code{calibration made with decoder = \ldots} & recalibrate with the current decoder/filter \\
 The interface does not start & delete \code{.venv} and run the launcher again (needs internet) \\
 Slow processing & test with \code{--max-frames 300} and one \code{--freq}; switch the animation off; run \code{slosh bench} and use the recommended \code{--jobs} \\
-Computer slow or out of memory while processing & fewer parallel videos (\code{--jobs 1} or 2, \menu{Parallel}) \\
+Computer slow or out of memory while processing & fewer parallel videos (\code{--jobs 1} or 2, \menu{Parallel videos}) \\
 \bottomrule
 \end{longtable}
 }

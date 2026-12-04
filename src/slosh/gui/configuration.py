@@ -688,9 +688,18 @@ class ConfigurationPage(QWidget):
         self.prefix_edit = restrict(QLineEdit(), NAME_RX, 40)
         self.prefix_edit.setPlaceholderText("e.g. 064 → cm_x_064_0960.png")
         self.prefix_edit.setToolTip("Goes into the figure file names: letters, digits, spaces and _ - . ( ) + only")
+        from .processing import jobs_tooltip
+        self.jobs_spin = QSpinBox()
+        self.jobs_spin.setRange(0, 64)
+        self.jobs_spin.setSpecialValueText("auto")
+        self.jobs_spin.setSuffix(" at once")
+        self.jobs_spin.setToolTip(jobs_tooltip() + "\n\nSaved in the configuration ([processing] jobs): "
+                                  "a number applies on every computer\nthat processes this series; auto adapts "
+                                  "to each one.")
         f.addRow("Decoder", with_info(self.decoder_box, "decoder", "Video decoders",
                                       lambda: self.decoder_box.currentData()))
         f.addRow("Reading", with_info(self.read_mode_box, "read_mode", "Reading mode"))
+        f.addRow("Parallel videos", self.jobs_spin)
         f.addRow("Error bars", with_info(self.error_box, "error_type", "Error bars"))
         ow = QWidget()
         h = QHBoxLayout(ow)
@@ -701,7 +710,7 @@ class ConfigurationPage(QWidget):
         f.addRow("Files", with_info(ow, "files", "Optional outputs"))
         f.addRow("Figure prefix", self.prefix_edit)
         self._watch(self.decoder_box, self.read_mode_box, self.error_box, self.save_eta_check,
-                    self.save_fig_check, self.prefix_edit)
+                    self.save_fig_check, self.prefix_edit, self.jobs_spin)
         return g
 
     def _build_calibration(self):
@@ -1337,6 +1346,8 @@ class ConfigurationPage(QWidget):
             self.enhance_method.setCurrentText(str(d["dot_enhance_method"]))
             self._select(self.decoder_box, v["reading"]["decoder"])
             self._select(self.read_mode_box, v["reading"]["mode"])
+            jobs = v.get("processing", {}).get("jobs", "auto")
+            self.jobs_spin.setValue(0 if str(jobs) == "auto" else int(jobs))
             o = v["output"]
             self._select(self.error_box, o["error_type"])
             self.save_eta_check.setChecked(bool(o["save_eta"]))
@@ -1433,6 +1444,7 @@ class ConfigurationPage(QWidget):
         d["dot_enhance_method"] = self.enhance_method.currentText()
         v["reading"]["decoder"] = self.decoder_box.currentData()
         v["reading"]["mode"] = self.read_mode_box.currentData()
+        v.setdefault("processing", {})["jobs"] = self.jobs_spin.value() or "auto"
         o = v["output"]
         o["error_type"] = self.error_box.currentData()
         o["save_eta"] = self.save_eta_check.isChecked()

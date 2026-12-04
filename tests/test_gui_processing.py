@@ -74,7 +74,7 @@ def page(app, tmp_path, monkeypatch):
 
     p = ProcessingPage()
     p.cache = SessionCache(root=tmp_path / "replay")     # not the real temporary folder
-    p.jobs_spin.setValue(1)                              # one after the other (parallel: test_parallel.py)
+    p.jobs_override = 1                                  # one after the other (parallel: test_parallel.py)
     p.load_config(tmp_path / "test.toml")
     yield p
     p.stop_and_wait(5000)
@@ -497,6 +497,8 @@ def test_the_angle_trace_and_the_leaning_lines_come_with_the_rotation(app, page,
     rot = tmp_path / "rot.toml"
     rot.write_text(CONFIG.replace('name = "test"', 'name = "test"\n[analysis]\nrotation = true'), encoding="utf-8")
     page.load_config(rot)
+    assert page.jobs_override is None                    # another configuration: its own parallel setting
+    page.jobs_override = 1
     QApplication.processEvents()
     assert page.show_angle.isEnabled() and not page.docks["angle"].isHidden()
     page.record_box.setChecked(True)
@@ -752,3 +754,20 @@ def test_a_set_up_that_fails_is_explained(app, page, monkeypatch):
     _wait(app, page)
     _row, adv = page.error_panel.rows["setup"]
     assert adv.title == "The calibration cannot be used" and adv.actions[0] == "calibration"
+
+
+def test_one_video_at_a_time_is_for_this_session_only(app, page, tmp_path):
+    from slosh.config import load_config
+    assert not hasattr(page, "jobs_spin")                                 # the box is on the Configuration page
+    page.jobs_override = None
+    page._error_action("one_at_a_time", "0900")
+    assert page.jobs_override == 1 and page.queue.jobs[0].state == "waiting"
+    chips = " ".join(w.text() for w in page.findChildren(type(page.count_label)))
+    assert "parallel 1 at once (this session)" in chips
+    (tmp_path / "test.toml").write_text(CONFIG.replace("[output]", "[processing]\njobs = 2\n\n[output]"),
+                                        encoding="utf-8")
+    assert load_config(tmp_path / "test.toml").jobs == 2
+    page.load_config(tmp_path / "test.toml")                              # Parallel videos changed in the file
+    assert page.jobs_override is None
+    chips = " ".join(w.text() for w in page.findChildren(type(page.count_label)))
+    assert "parallel 2 at once" in chips

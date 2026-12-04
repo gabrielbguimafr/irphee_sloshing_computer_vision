@@ -182,7 +182,7 @@ def test_interface_parallel_queue(experiment, tmp_path, monkeypatch):
     set_output_override(experiment / "c.toml", tmp_path / "gui")
     page = ProcessingPage()
     page.cache = SessionCache(root=tmp_path / "replay")
-    page.jobs_spin.setValue(2)
+    page.jobs_override = 2
     page.load_config(experiment / "c.toml")
     page.all_button.click()
     started = []

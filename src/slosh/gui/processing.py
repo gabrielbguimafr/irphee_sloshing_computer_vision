@@ -755,11 +755,9 @@ class ProcessingPage(QWidget):
                                    "forward with the slider under it (~40 MB per 1800-frame video, ~3 ms per\n"
                                    "frame). The recordings are deleted when the program closes.")
         self.record_box.toggled.connect(self._options_changed)
-        self.jobs_spin = QSpinBox()
-        self.jobs_spin.setRange(0, 64)
-        self.jobs_spin.setSpecialValueText("auto")
-        self.jobs_spin.setToolTip(jobs_tooltip())
-        self.jobs_spin.valueChanged.connect(lambda v: _settings().setValue("processing/jobs", v))
+        # videos at the same time: [processing] jobs of the configuration (Configuration page);
+        # jobs_override = this session only (One video at a time, after a memory error)
+        self.jobs_override: int | None = None
 
         self.start_button = QPushButton("Start")
         self.start_button.setObjectName("primary")
@@ -831,10 +829,6 @@ class ProcessingPage(QWidget):
         h.addWidget(frames_label)
         h.addWidget(self.max_frames)
         h.addWidget(self.record_box)
-        par_label = QLabel("Parallel:")
-        par_label.setToolTip(self.jobs_spin.toolTip())
-        h.addWidget(par_label)
-        h.addWidget(self.jobs_spin)
         h.addWidget(self.notify_box)
         h.addStretch(1)
         h.addWidget(self.history_button)
@@ -860,13 +854,6 @@ class ProcessingPage(QWidget):
             c.blockSignals(True)
             c.setChecked(b(k, default))
             c.blockSignals(False)
-        try:
-            self.jobs_spin.blockSignals(True)
-            self.jobs_spin.setValue(int(s.value("processing/jobs", 0)))
-        except (TypeError, ValueError):
-            pass
-        finally:
-            self.jobs_spin.blockSignals(False)
         self._apply_view_options()
 
     def _options_changed(self, *_):
@@ -1008,6 +995,8 @@ class ProcessingPage(QWidget):
         override = output_override(path)
         if override is not None:
             cfg.set_output_folder(override)
+        if self.cfg is not None and (path != self.cfg_path or cfg.jobs != self.cfg.jobs):
+            self.jobs_override = None             # another series, or Parallel videos changed: the file decides
         self.cfg, self.cfg_path = cfg, path
         if self._rotation != cfg.analysis_rotation:       # the angle trace follows the configuration
             self._rotation = cfg.analysis_rotation
@@ -1083,10 +1072,12 @@ class ProcessingPage(QWidget):
         elif action in ("runs", "rois", "calibration"):
             self.fix_requested.emit(self.cfg_path, action)
         elif action == "one_at_a_time":
-            self.jobs_spin.setValue(1)
+            self.jobs_override = 1
             retry()
             self.error_panel.remove(key)
-            self.message.emit("One video at a time (Parallel = 1): press Start")
+            self._fill_config_info()
+            self.message.emit("One video at a time for this session: press Start (to keep it, set Parallel "
+                              "videos = 1 on the Configuration page)")
         elif action == "results_folder":
             self._choose_output()
         elif action == "log":
@@ -1180,10 +1171,15 @@ class ProcessingPage(QWidget):
         cal_ok, cal_tip, suspect = self._check_calibration(cfg)
         text = ("Calibration problem" if not cal_ok else "Calibration suspect" if suspect else "Calibration OK")
         self.config_info.addWidget(self._chip(text, "ok" if cal_ok and not suspect else "warn", cal_tip))
+        par = (f"{self.jobs_override} at once (this session)" if self.jobs_override else
+               "auto" if str(cfg.jobs) == "auto" else f"{cfg.jobs} at once")
         self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · decoder {cfg.decoder} · "
-                                              f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type}", "",
+                                              f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type} · "
+                                              f"parallel {par}", "",
                                               f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
-                                              f"Video decoder: {decoder_info(cfg.decoder)}"))
+                                              f"Video decoder: {decoder_info(cfg.decoder)}\n\n"
+                                              f"Videos at the same time: {par} — Parallel videos on the "
+                                              "Configuration page ([processing] jobs).\n" + jobs_tooltip()))
         override = output_override(self.cfg_path) if self.cfg_path else None
         shown = override if override is not None else cfg.output_data
         out = QPushButton(f"Results: {shown.name}")
@@ -1445,7 +1441,7 @@ class ProcessingPage(QWidget):
         w = ProcessingWorker(self.cfg, self.queue, max_frames=self.max_frames.value() or None,
                              animation=self.show_anim.isChecked(), cache=self.cache,
                              keep_recordings=self.record_box.isChecked(),
-                             jobs=self.jobs_spin.value() or self.cfg.jobs, parent=self)   # auto: the .toml may set it
+                             jobs=self.jobs_override or self.cfg.jobs, parent=self)
         w.recording.connect(self._replay_add)
         w.log.connect(self.log)
         w.job_started.connect(self._job_started)
@@ -1506,7 +1502,7 @@ class ProcessingPage(QWidget):
         self.step_button.setEnabled(running and self.pause_button.isChecked()
                                     and not (self.worker is not None and self.worker.parallel))
         self.stop_button.setEnabled(running and not (self.worker and self.worker.stop_requested))
-        for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames, self.jobs_spin):
+        for w in (self.config_box, self.browse_button, self.reload_button, self.max_frames):
             w.setEnabled(not running)
         if hasattr(self, "history_button"):
             self.history_button.setEnabled(self.cfg is not None)

@@ -230,7 +230,10 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
   description), threshold, liquid/air colours for `color_*` (*From
   calibration* copies the ones measured at rest), search window,
   `y_max_search`, wall margin, dot enhancement.
-- **Video reading and outputs**: decoder, reading mode, error bars, files
+- **Video reading and outputs**: decoder, reading mode, *Parallel videos*
+  (how many videos are processed at the same time: *auto* = from the cores
+  and the memory of each computer, or a number that applies on every
+  computer processing this series; `[processing] jobs`), error bars, files
   and figure prefix.
 - **Calibration**: the `[calibration]` section of `slosh calibrate`.
 - **Runs**: one row per video with t start / t end, the optional
@@ -409,9 +412,11 @@ its calibration chip.
      animation keeps its size); turning it off gives the room back.
    - *Frames* limits each video for a quick test (*all* = the whole time
      window of the config).
-   - *Parallel* = videos processed at the same time (*auto* = from the cores
-     and the memory of this computer, see *Parallel processing* below; 1 =
-     one after the other). With several running, the queue shows the % of
+   - Videos processed at the same time: *Parallel videos* of the
+     configuration (Configuration page, *Video reading and outputs*;
+     `[processing] jobs`), shown on the chip of the configuration (*parallel
+     auto*). After a memory error, *One video at a time* sets 1 for this
+     session only. With several running, the queue shows the % of
      each one; the animation, the CM traces and *Information* follow the one
      marked ◉ — **double-click** another running video to follow it. Pause and
      Stop act on all of them; *Next frame* is for one video at a time.
@@ -762,7 +767,7 @@ after the other (checked file by file):
    one is analysed (`[reading] prefetch = 4`; 0 = off). On the IRPHE 4K
    videos: 13.8 → 19.8 frames/s.
 2. **Several videos at once**, one process each (`--jobs`, `[processing]
-   jobs`, or *Parallel* in the interface). `auto` looks at this computer:
+   jobs`, *Parallel videos* on the Configuration page). `auto` looks at this computer:
    - the **physical** cores (Hyper-Threading adds little to video decoding),
      or, on a Mac with an **M chip**, the **performance** cores only (a video
      on an efficiency core would hold the queue back);
@@ -1279,7 +1284,7 @@ Portuguese names. They are still understood:
 | The surface is lost or jumps | try another `filter_mode` (`--filter … --show-frames`), adjust `threshold`, or use `decoder = "auto"` |
 | `calibration made with decoder = …` | the calibration was made with another decoder or filter: run `slosh calibrate` again |
 | Slow processing | test first with `--max-frames 300` and one frequency (`--freq`); run `slosh bench` and use the recommended `--jobs` |
-| The computer becomes slow / runs out of memory while processing | fewer parallel videos (`--jobs 1` or 2, *Parallel* in the interface) |
+| The computer becomes slow / runs out of memory while processing | fewer parallel videos (`--jobs 1` or 2, *Parallel videos* on the Configuration page) |
 
 ---
 

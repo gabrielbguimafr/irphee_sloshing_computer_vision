@@ -68,6 +68,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("roi_x_freq", None, {}),               # whole table: "freq" = [x_min, x_max]
     ("reading", "mode", "seek"),
     ("reading", "decoder", "opencv"),
+    ("processing", "jobs", "auto"),
     ("output", "save_eta", True),
     ("output", "error_type", "std"),
     ("output", "save_figures", True),
@@ -134,6 +135,9 @@ dot_enhance_method = "tophat"
 [reading]
 mode = "seek"
 decoder = "auto"
+
+[processing]
+jobs = "auto"         # videos processed at the same time: "auto" (cores and memory of the computer) or a number
 
 [output]
 save_eta = true

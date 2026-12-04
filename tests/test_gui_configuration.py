@@ -265,3 +265,16 @@ def test_a_new_series_from_one_set_up(app, page, tmp_path, monkeypatch):
     assert "Settings copied from 064_4000" in page.banner.text() and "1110" in page.banner.text()
     page.undo()                                                   # back to the empty new configuration
     assert page.depth_spin.value() != 146.5 or page.roi_spins["roi"]["y_min"].value() != load_config(base).roi.y0 + 1
+
+
+def test_parallel_videos_are_a_setting_of_the_configuration(app, page, tmp_path):
+    """[processing] jobs on the Configuration page (no longer a box of the Processing page)."""
+    cfg = _series(tmp_path)
+    assert page.open(cfg) and page.jobs_spin.value() == 0 and page.jobs_spin.text() == "auto"
+    assert "[processing]" not in cfg.read_text(encoding="utf-8")
+    page.jobs_spin.setValue(3)
+    assert page.save()
+    assert 'jobs = 3' in cfg.read_text(encoding="utf-8") and load_config(cfg).jobs == 3
+    page.jobs_spin.setValue(0)
+    assert page.save() and load_config(cfg).jobs == "auto"
+
