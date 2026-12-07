@@ -66,7 +66,11 @@ the PDF at its start and the status bar names the section to look for.
     last processed (*today 14:05*, *3 days ago*), its X̂ curve in small, *⚠ 2
     to do* (what, on hover) or *✓ nothing pending*, and a button with its next
     step. A click on the card opens its folder (on the Overview below); the
-    last worked on come first;
+    last worked on come first. **⋯** on the card (or a right click) gives its
+    shortcuts — only those that apply: *Show in Results*, *Process the N
+    videos left…* / *Process the N videos out of date again…* (ticked on
+    Processing), *Summary of the last run…*, *Full history…*, *Export the
+    figures…*, *New series from this one…*, *Open the results folder*;
   - **To do in every series**: the pending items of all the series (warnings
     first), each with the button that solves it;
   - **Recent activity**: the last processing of all the series, from their
@@ -96,7 +100,17 @@ the PDF at its start and the status bar names the section to look for.
     pattern, the calibration missing or suspect, a configuration not
     complete;
   - **Recent activity**: the last lines of the processing history (*Full
-    history…* opens all of it).
+    history…* opens all of it);
+  - under the facts, the **shortcuts** of the series: *Show in Results*,
+    *Summary of the last run…* (the table of the end of the queue, again,
+    from the history: it is there after the program was closed), *Export the
+    figures…* (every response curve — X̂, Δφ, Ŷ, crests, θ̂… — in one go,
+    `<series>_<curve>.<format>`, drawn by the Results page with the style of
+    *Save figure*: size, font, format, LaTeX look), *New series from this
+    one…* (asks the folder of the new videos, then opens a new configuration
+    for them with this series chosen on the bar *Start from an existing
+    series*: set the depth and *Copy its settings*), *Open the results
+    folder*.
 
   Everything is read from small files (response files, the history, the
   record in each `.npz`), again whenever the folder changes. A folder that is
@@ -795,7 +809,10 @@ the data: when, who (user name of the computer) and on which computer, slosh and
 Python versions, interface or command line, the video (path, size, date), the
 configuration file, the settings used (ROIs, window, filter, decoder…, as in
 the `.npz`), the frames, the results (X̂, Δφ, Ŷ, crests, θ̂ with errors) and
-the quality warnings — or the error. The exact `.toml` and `calibration.json`
+the quality warnings — or the error — and the run it belongs to (one id per
+*Start* of the queue or per `slosh run`; for older lines, those less than an
+hour apart), which is how Home shows the summary of the last run again. The
+exact `.toml` and `calibration.json`
 used are kept as copies named by their fingerprint in `data/history/`
 (`config_<hash>.toml`, `calibration_<hash>.json`), so a result of an article
 can be traced to the files that made it even after they change. Nothing is
@@ -1380,6 +1397,7 @@ src/slosh/
     home.py           Home page (lab_data.py + lab_panel.py: the start page, every series;
                       series_data.py + series_panel.py: the Overview of a series;
                       thumbs.py: the pictures of the Videos tab;
+                      series_export.py: Export the figures of a series;
                       scan.py: Qt-free folder logic; progress.py: the steps of the
                       experiment read from disk; reveal.py: show a file in the file manager;
                       naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;

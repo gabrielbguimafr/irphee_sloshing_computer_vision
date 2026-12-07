@@ -9,7 +9,10 @@ results folder (``output_data``), so the history travels with the data:
 - the video (path, size, date of the file) and the configuration file;
 - the settings it was processed with (:mod:`slosh.provenance`) and the
   frames of the window;
-- the results (X̂, Δφ, Ŷ, crests, θ̂ with their errors) or the error.
+- the results (X̂, Δφ, Ŷ, crests, θ̂ with their errors) or the error;
+- the run it belongs to: one id per *Start* of the Processing page or per
+  ``slosh run`` (:func:`new_run`), so the summary of the last run can be
+  shown again later (:func:`last_run`).
 
 The exact configuration and calibration used are kept as copies named by
 their fingerprint in ``history/`` next to it (``config_<hash>.toml``,
@@ -36,6 +39,8 @@ from pathlib import Path
 FILE = "processing_history.jsonl"
 FOLDER = "history"
 LOCK_TIMEOUT_S = 5.0
+RUN_ENV = "SLOSH_RUN"        # the id of the run, inherited by the parallel processes
+RUN_GAP_S = 3600.0           # older lines without an id: one run while less than this apart
 RESULT_KEYS = ("x_hat_pct", "err_x_hat_pct", "phase_deg", "err_phase_deg", "y_hat_pct", "err_y_hat_pct",
                "crest_pct", "err_crest_pct", "theta_hat_deg", "err_theta_hat_deg")
 
@@ -86,6 +91,35 @@ def _video(cfg, freq: str) -> dict:
         return {"path": "", "size": None, "modified": None}
 
 
+def new_run() -> str:
+    """A new run (a Start of the queue, a ``slosh run``): the lines written from now on carry its id."""
+    rid = datetime.now().strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+    os.environ[RUN_ENV] = rid
+    return rid
+
+
+def last_run(entries: list[dict]) -> list[dict]:
+    """The lines of the last run of a history (oldest first): those with the id of the last line;
+    for lines written before the ids, the last ones less than RUN_GAP_S apart."""
+    if not entries:
+        return []
+    rid = entries[-1].get("run")
+    if rid:
+        return [e for e in entries if e.get("run") == rid]
+    out = [entries[-1]]
+    for e in reversed(entries[:-1]):
+        if e.get("run"):
+            break
+        try:
+            gap = (datetime.fromisoformat(out[0]["when"]) - datetime.fromisoformat(e["when"])).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            break
+        if gap > RUN_GAP_S:
+            break
+        out.insert(0, e)
+    return out
+
+
 def _base(cfg, freq: str) -> dict:
     from . import __version__
     from .provenance import settings
@@ -98,6 +132,7 @@ def _base(cfg, freq: str) -> dict:
         "config_name": cfg.name, "config_file": str(src) if src else "",
         "config_copy": _keep_copy(src, out, "config"),
         "calibration_copy": _keep_copy(cfg.calibration, out, "calibration"),
+        "run": os.environ.get(RUN_ENV, ""),
         "freq": freq, "video": _video(cfg, freq),
         "settings": settings(cfg, freq),
     }

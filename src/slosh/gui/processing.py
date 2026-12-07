@@ -1432,6 +1432,8 @@ class ProcessingPage(QWidget):
         for d in made:
             self.log(f"Created the result folder {d}")
         self.queue.new_session()
+        from .. import runlog
+        runlog.new_run()                          # the lines of this queue in the history: one run
         self._speeds, self._fps, self._failures = {}, float("nan"), False
         self._replay_pause()
         self._live = True                         # a new run follows the processing

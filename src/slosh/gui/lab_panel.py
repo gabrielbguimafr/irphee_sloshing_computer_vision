@@ -4,7 +4,10 @@ Drawn from :class:`slosh.gui.lab_data.LabOverview`:
 
 - **Series**: one card per series (name, depth, processed n/N, when, its X̂
   curve in small, what is pending, the next step). A click on the card opens
-  its folder; the button does its next step.
+  its folder; the button does its next step; **⋯** (or a right click) gives
+  the shortcuts of the series (lab_data.shortcuts): Show in Results, process
+  what is left or out of date, the summary of the last run, the history,
+  export the figures, a new series from this one, the results folder.
 - **To do in every series**: the pending items of all the series, each with
   its series and the button that solves it.
 - **Recent activity**: the last processing of all the series.
@@ -20,20 +23,22 @@ import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .lab_data import LabOverview, SeriesCard, when_text
+from .lab_data import LabOverview, SeriesCard, shortcuts, when_text
 from .series_data import history_line
 from .validators import esc
 
@@ -96,6 +101,7 @@ class LabPanel(QWidget):
     next_requested = Signal(object)            # SeriesCard
     action = Signal(object, str, list)         # SeriesCard, issue action, codes
     compare_requested = Signal(list)           # [(results folder, label)]
+    shortcut = Signal(object, str)             # SeriesCard, key of lab_data.shortcuts
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -183,6 +189,8 @@ class LabPanel(QWidget):
         f.setToolTip(f"{c.config}\nvideos: {c.folder or 'not found on this computer'}\nresults: {c.output}\n\n"
                      "Click: open its folder")
         f.clicked.connect(lambda c=c: self.open_requested.emit(c))
+        f.setContextMenuPolicy(Qt.CustomContextMenu)
+        f.customContextMenuRequested.connect(lambda pos, c=c, f=f: self._exec_menu(self.card_menu(c), f.mapToGlobal(pos)))
         v = QVBoxLayout(f)
         v.setContentsMargins(12, 10, 12, 10)
         v.setSpacing(4)
@@ -195,6 +203,15 @@ class LabPanel(QWidget):
             d = QLabel(f"{c.depth_mm:g} mm")
             d.setObjectName("mutedText")
             head.addWidget(d)
+        more = QToolButton()
+        more.setText("⋯")
+        more.setAutoRaise(True)
+        more.setCursor(Qt.PointingHandCursor)
+        more.setToolTip("Shortcuts of this series: Results, process, last run, export the figures, new series…")
+        more.clicked.connect(lambda _c=False, c=c, b=more: self._exec_menu(
+            self.card_menu(c), b.mapToGlobal(QPoint(0, b.height()))))
+        head.addWidget(more)
+        f.more_button = more
         v.addLayout(head)
         line = QLabel(f"processed {c.done}/{c.total}" + (" ✓" if c.total and c.done == c.total else "")
                       + f"  ·  {when_text(c.last)}")
@@ -222,6 +239,28 @@ class LabPanel(QWidget):
             v.addWidget(b)
         f.series = c
         return f
+
+    def card_menu(self, c: SeriesCard) -> QMenu:
+        """The shortcuts of a series (lab_data.shortcuts), in groups."""
+        m = QMenu(self)
+        groups = ({"open", "results"}, {"process_left", "process_outdated"}, {"last_run", "history", "export"},
+                  {"new_series", "folder"})
+        last = None
+        for key, text, tip in shortcuts(c):
+            g = next((k for k, s in enumerate(groups) if key in s), None)
+            if last is not None and g != last:
+                m.addSeparator()
+            last = g
+            a = m.addAction(text)
+            a.setToolTip(tip)
+            a.setData(key)
+            a.triggered.connect(lambda _c=False, c=c, key=key: self.shortcut.emit(c, key))
+        m.setToolTipsVisible(True)
+        return m
+
+    @staticmethod
+    def _exec_menu(menu: QMenu, where):
+        menu.exec(where)                      # replaced in the tests
 
     def _fill_todo(self):
         self._clear(self.todo_box)

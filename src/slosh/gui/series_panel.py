@@ -4,6 +4,7 @@ Drawn from :class:`slosh.gui.series_data.SeriesOverview`:
 
     ┌ 064_4000                                         [ Process the 3 videos left → ] ┐
     │ description · depth 400 mm · tank 500 mm · f₁ = 1.241 Hz · 18 runs · Ω …         │
+    │ Show in Results · Summary of the last run… · Export the figures… · New series…    │
     ├ X̂ × Ω ─────────┬ Δφ × Ω ─────────┬ Ŷ × Ω ─────────  (a click: on Results)       ┤
     ├ To do ─────────────────────────────┬ Recent activity ──────────────────────────────┤
     │ ⚠ 3 videos processed with other…  [Process them again…] │ 06/12 14:05 · gabri · 0960 ✓ │
@@ -42,6 +43,7 @@ class SeriesPanel(QWidget):
     next_requested = Signal()             # the big button
     results_requested = Signal(str)       # a curve clicked: the key of its Results view
     history_requested = Signal()
+    shortcut = Signal(str)                # key of lab_data.shortcuts
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -69,6 +71,11 @@ class SeriesPanel(QWidget):
         facts = QWidget()
         facts.setLayout(self.facts)
         head.addWidget(facts, 2, 0, 1, 2)
+        self.shortcuts_box = QHBoxLayout()
+        self.shortcuts_box.setSpacing(6)
+        shortcuts = QWidget()
+        shortcuts.setLayout(self.shortcuts_box)
+        head.addWidget(shortcuts, 3, 0, 1, 2)
         head.setColumnStretch(0, 1)
 
         self.figure = Figure(figsize=(9, 2.3), dpi=100)
@@ -162,6 +169,28 @@ class SeriesPanel(QWidget):
         self._draw_curves()
         self._fill_issues()
         self._fill_history()
+
+    def set_shortcuts(self, items: list[tuple[str, str, str]]):
+        """The buttons under the facts: (key, text, tooltip) of lab_data.shortcuts."""
+        self._clear(self.shortcuts_box)
+        for key, text, tip in items:
+            b = QPushButton(text)
+            b.setObjectName("linkButton")
+            b.setFlat(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.setProperty("seriesShortcut", key)
+            b.clicked.connect(lambda _c=False, key=key: self.shortcut.emit(key))
+            self.shortcuts_box.addWidget(b)
+        self.shortcuts_box.addStretch(1)
+
+    def shortcut_buttons(self) -> dict[str, QPushButton]:
+        out = {}
+        for k in range(self.shortcuts_box.count()):
+            w = self.shortcuts_box.itemAt(k).widget()
+            if w is not None and w.property("seriesShortcut"):
+                out[w.property("seriesShortcut")] = w
+        return out
 
     def _draw_curves(self):
         ov = self.overview

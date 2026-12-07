@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self.home.tick_requested.connect(self._tick_from_home)
         self.home.results_view_requested.connect(self._results_view_from_home)
         self.home.compare_requested.connect(self._compare_from_home)
+        self.home.new_series_requested.connect(lambda base, folder: self.start_new_config(folder, base=base))
         self.home.config_source = lambda: self.processing.cfg_path
         for sig in (self.processing.results_saved, self.calibration.calibration_saved,
                     self.configuration.config_saved):
@@ -759,8 +760,10 @@ class MainWindow(QMainWindow):
             12000)
 
     # ------------------------------------------------------------------ set-up guide
-    def start_new_config(self, folder: Path | None, codes=None):
-        """A new configuration with the set-up guide (videos of ``folder``, only ``codes`` if given)."""
+    def start_new_config(self, folder: Path | None, codes=None, base: Path | None = None):
+        """A new configuration with the set-up guide (videos of ``folder``, only ``codes`` if given).
+        With ``base`` (Home: *New series from this one…*) the bar *Start from an existing series* has it
+        chosen, its depth to change, instead of the guide."""
         from .scan import list_folder, summarize, video_pattern
         pattern = None
         if folder is not None:
@@ -769,6 +772,14 @@ class MainWindow(QMainWindow):
         made = (self.configuration.new(pattern, name=Path(folder).name, codes=list(codes or []) or None)
                 if pattern is not None else self.configuration.new())
         if not made:
+            return
+        if base is not None:
+            bar = self.configuration.series_bar
+            bar.select(Path(base))
+            bar.depth.setFocus()
+            bar.depth.selectAll()
+            self.statusBar().showMessage(f"Set the water depth of the new series, then Copy its settings "
+                                         f"(from {Path(base).stem})", 10000)
             return
         self._guide_codes = list(codes or [])
         self.guide.start(f"New configuration{f' for {Path(folder).name}' if folder else ''}",

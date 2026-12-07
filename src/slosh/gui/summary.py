@@ -6,6 +6,10 @@ warning or a failure come out coloured, so a bad video is seen without
 opening each one. *Show in Results* opens the Results page; *Copy table*
 puts the table on the clipboard (tab separated, for a spreadsheet).
 
+The same table can be made from the processing history (:func:`history_rows`):
+Home shows the summary of the last run of a series that way, after the
+program was closed.
+
 The dialog is not modal: the program goes on while it is open.
 """
 
@@ -68,6 +72,34 @@ def summary_rows(queue: JobQueue) -> list[dict]:
     return rows
 
 
+def history_rows(entries: list[dict]) -> list[dict]:
+    """The rows of :func:`summary_rows` from lines of the processing history (slosh.runlog)."""
+    from pathlib import Path
+    rows = []
+    for k, e in enumerate(entries):
+        r = e.get("results") or {}
+        freq = str(e.get("freq", ""))
+        path = (e.get("video") or {}).get("path") or ""
+        state = e.get("state", "")
+        notes = ([f"error: {e.get('error')}"] if e.get("error") else ["error"]) if state == "failed" \
+            else list(e.get("warnings") or [])
+        try:
+            om = omega_nondim(freq)
+        except (TypeError, ValueError):
+            om = float("nan")
+        rows.append({
+            "index": k, "video": Path(path).name if path else freq, "freq": freq, "omega": om, "state": state,
+            "x_hat": _num(r.get("x_hat_pct"), 2, r.get("err_x_hat_pct")),
+            "phase": _num(r.get("phase_deg"), 1, r.get("err_phase_deg")),
+            "y_hat": _num(r.get("y_hat_pct"), 2, r.get("err_y_hat_pct")),
+            "theta": _num(r.get("theta_hat_deg"), 3, r.get("err_theta_hat_deg")),
+            "rotation": "rotation" in (e.get("analyses") or ()),
+            "time": _num(e.get("time_s"), 0),
+            "notes": notes,
+        })
+    return rows
+
+
 def headline(rows: list[dict]) -> str:
     n = {s: sum(r["state"] == s for r in rows) for s in STATUS}
     warn = sum(r["state"] == "done" and bool(r["notes"]) for r in rows)
@@ -85,14 +117,17 @@ class QueueSummaryDialog(QDialog):
 
     COLUMNS = ["Video", "Ω", "Status", "X̂ (%)", "Δφ (°)", "Ŷ (%)", "θ̂ (°)", "Time (s)", "Warnings"]
 
-    def __init__(self, queue: JobQueue, title: str, parent=None, show_again: bool = True):
+    def __init__(self, queue: JobQueue | None, title: str, parent=None, show_again: bool = True,
+                 rows: list[dict] | None = None, when: str | None = None):
+        """The videos of the last session of ``queue``, or ``rows`` (:func:`history_rows`) finished at
+        ``when``."""
         super().__init__(parent)
-        self.setWindowTitle("Queue summary")
+        self.setWindowTitle("Queue summary" if rows is None else "Summary of the last run")
         self.setModal(False)
         self.resize(980, 420)
-        self.rows = summary_rows(queue)
+        self.rows = summary_rows(queue) if rows is None else rows
 
-        head = QLabel(f"<b>{title}</b><br>{headline(self.rows)}  ·  {time.strftime('%H:%M')}")
+        head = QLabel(f"<b>{title}</b><br>{headline(self.rows)}  ·  {when or time.strftime('%H:%M')}")
         head.setTextFormat(Qt.RichText)
         head.setWordWrap(True)
 
@@ -127,6 +162,7 @@ class QueueSummaryDialog(QDialog):
 
         self.again = QCheckBox("Show this summary at the end of every queue")
         self.again.setChecked(show_again)
+        self.again.setVisible(rows is None)
         self.results_button = results = QPushButton("Show in Results")
         results.clicked.connect(self.show_results.emit)
         results.clicked.connect(self.close)

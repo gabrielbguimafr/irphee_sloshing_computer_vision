@@ -9,7 +9,10 @@ these it gathers:
   processed, its X̂ curve, how many things are pending, the next step;
 - what to do in every series, each item with its series;
 - the recent activity of all the series (processing histories, newest first);
-- the X̂ curves of all the series, to compare the depths.
+- the X̂ curves of all the series, to compare the depths;
+- the shortcuts of each series (:func:`shortcuts`): open it, show it in
+  Results, process what is left or out of date, the summary of its last run,
+  its history, export its figures, a new series from it, its results folder.
 
 Two configurations that write to the same results folder are one series
 (the first one met is kept: the recent ones come first). Only small files are
@@ -22,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .series_data import Issue, SeriesOverview, series_overview
+from .series_data import Issue, SeriesOverview, codes_of, series_overview
 
 MAX_TODO = 14
 MAX_ACTIVITY = 10
@@ -56,6 +59,46 @@ class LabOverview:
     todo: list[tuple[SeriesCard, Issue]] = field(default_factory=list)
     more_todo: int = 0
     activity: list[tuple[SeriesCard, dict]] = field(default_factory=list)
+
+
+def _videos(n: int) -> str:
+    return "the video" if n == 1 else f"the {n} videos"
+
+
+def shortcuts(c: SeriesCard, here: bool = False) -> list[tuple[str, str, str]]:
+    """(key, text, tooltip) of what can be done from the card of a series (``here``: from its own
+    overview, which already shows the folder, the pending items and the history)."""
+    ov = c.overview
+    has_out = c.output is not None and Path(c.output).is_dir()
+    out: list[tuple[str, str, str]] = []
+    if not here and c.folder is not None:
+        out.append(("open", "Open the series", str(c.folder)))
+    if has_out and c.done:
+        out.append(("results", "Show in Results", f"The response curves of {c.name} on the Results page"))
+    if not here:
+        left, old = codes_of(ov, "missing"), codes_of(ov, "outdated")
+        if left:
+            out.append(("process_left", f"Process {_videos(len(left))} left…", ", ".join(left)))
+        if old:
+            out.append(("process_outdated", f"Process {_videos(len(old))} out of date again…",
+                        "Processed with other settings than the configuration has now: " + ", ".join(old)))
+    if ov is not None and ov.history:
+        out.append(("last_run", "Summary of the last run…",
+                    "The table of the end of the queue, again: the videos of the last run, their results "
+                    "and warnings"))
+    if not here and has_out and ov is not None and ov.history:
+        out.append(("history", "Full history…", "Every video processed in this results folder"))
+    if has_out and ov is not None and ov.curves:
+        out.append(("export", "Export the figures…",
+                    "Every response curve of the series (X̂, Δφ, Ŷ, crests…) in one go, with the style of "
+                    "Save figure (size, font, format)"))
+    if c.config is not None:
+        out.append(("new_series", "New series from this one…",
+                    "A configuration for the videos of another folder with the settings of this series "
+                    "(tank, ROIs, detection, reading…): only the depth and the runs change"))
+    if has_out:
+        out.append(("folder", "Open the results folder", str(c.output)))
+    return out
 
 
 def _folder_of(cfg) -> Path | None:

@@ -684,7 +684,8 @@ preview shows the first frame and the metadata of the selected video.}
 series the program knows (library, recent and example configurations) whose
 videos or results are on this computer: a card per series (name, depth,
 \emph{processed n/N}, when it was last processed, its $\hat X$ curve in small,
-what is pending, a button with its next step; a click opens its folder), the
+what is pending, a button with its next step; a click opens its folder;
+\menu{\dots} or a right click gives its shortcuts, below), the
 pending items of all the series with their buttons, the recent activity of all
 the series, and, with two or more series processed, their $\hat X\times\Omega$
 curves together (a click opens them on the Results page). It is read in the
@@ -705,7 +706,23 @@ their last run or with quality warnings, videos the configuration does not
 list, names outside the pattern, the calibration missing or suspect, a
 configuration not complete); and the last lines of the processing history
 (\S\ref{sec:history}). It is read from small files only, again whenever the
-folder changes. A folder that is not a series, and a dropped file, open on the
+folder changes.
+
+\paragraph{Shortcuts of a series.} Under the facts of the Overview, and in
+the menu of each card of the start page, only those that apply:
+\menu{Show in Results}; \menu{Process the N videos left\ldots} and
+\menu{Process the N videos out of date again\ldots} (cards only: they tick
+exactly those on Processing); \menu{Summary of the last run\ldots}, the table
+of the end of the queue made again from the processing history, so it is
+there after the program was closed; \menu{Full history\ldots};
+\menu{Export the figures\ldots}, every response curve of the series
+($\hat X$, $\Delta\varphi$, $\hat Y$, crests, $\hat\theta$\ldots) in one go
+as \code{<series>\_<curve>.<format>}, drawn by the Results page with the
+style of \menu{Save figure} (size, font, format, LaTeX look);
+\menu{New series from this one\ldots}, which asks the folder of the new
+videos and opens a new configuration for them with this series chosen on the
+bar \emph{Start from an existing series} (\S\ref{sec:gui-config}): set the
+depth and \menu{Copy its settings}; \menu{Open the results folder}. A folder that is not a series, and a dropped file, open on the
 \menu{Files} tab, the browser below.
 
 \paragraph{Videos.} The \menu{Videos} tab shows the videos as pictures (their
@@ -1258,7 +1275,10 @@ failed (command line, interface, parallel process) adds a line to
 the computer), on which computer, slosh and Python versions, interface or
 command line, the video (path, size, date), the configuration file and the
 settings used, the frames, the results ($\hat X$, $\Delta\varphi$, $\hat Y$,
-crests, $\hat\theta$ with errors) and the quality warnings, or the error. The
+crests, $\hat\theta$ with errors) and the quality warnings, or the error, and
+the run it belongs to (one id per \menu{Start} of the queue or per
+\code{slosh run}; for older lines, those less than an hour apart), from which
+Home shows the summary of the last run again. The
 exact \code{.toml} and \code{calibration.json} used are kept in
 \code{data/history/} as \code{config\_<hash>.toml} and
 \code{calibration\_<hash>.json}, so a figure of an article can be traced to the

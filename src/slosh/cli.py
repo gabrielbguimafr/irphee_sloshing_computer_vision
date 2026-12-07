@@ -256,7 +256,9 @@ def main(argv=None) -> int:
         except ValueError as e:
             print(e)
             return 1
+        from . import runlog
         from .paths import prepare_output
+        runlog.new_run()                         # the lines of this command in the history: one run
         try:                                     # before minutes of processing: can the results be written?
             prepare_output(cfg.output_data, cfg.output_figures if cfg.save_figures else None)
         except OSError as e:

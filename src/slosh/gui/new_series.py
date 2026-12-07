@@ -137,6 +137,22 @@ class SeriesBar(QFrame):
         self.setVisible(self.base_box.count() > 0)
         self._base_changed()
 
+    def select(self, path: Path) -> None:
+        """Chooses ``path`` as the base (added to the list when it is not there)."""
+        from ..library import read_info
+        k = next((i for i in range(self.base_box.count())
+                  if Path(self.base_box.itemData(i)).resolve() == Path(path).resolve()), -1)
+        if k < 0:
+            info = read_info(Path(path))
+            depth = f" · {info.depth_mm:g} mm" if info.depth_mm else ""
+            self.base_box.insertItem(0, f"{info.name}{depth}  —  {Path(path).parent.name}", str(path))
+            if info.depth_mm:
+                self._depths[str(path)] = float(info.depth_mm)
+            k = 0
+        self.base_box.setCurrentIndex(k)
+        self.setVisible(True)
+        self._base_changed()
+
     def _base_changed(self, *_):
         d = self._depths.get(str(self.base_box.currentData()))
         if d:

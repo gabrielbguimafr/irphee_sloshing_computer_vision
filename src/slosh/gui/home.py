@@ -278,6 +278,7 @@ class HomePage(QWidget):
     tick_requested = Signal(object, list)       # overview: configuration, codes to tick on Processing
     results_view_requested = Signal(object, str)   # overview: results folder, key of the Results view
     compare_requested = Signal(list)            # start page: [(results folder, label)] on the Results page
+    new_series_requested = Signal(object, object)  # base configuration, folder of the videos of the new series
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -361,6 +362,7 @@ class HomePage(QWidget):
         self.lab_panel.action.connect(
             lambda c, a, codes: self._act(a, codes, c.config, c.folder, c.output, c.name))
         self.lab_panel.compare_requested.connect(self.compare_requested.emit)
+        self.lab_panel.shortcut.connect(self.do_shortcut)
         self.recent_list = QListWidget()
         self.recent_list.setObjectName("recentList")
         self.recent_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -451,7 +453,8 @@ class HomePage(QWidget):
         ov = c.overview
         if ov is None or ov.next_step is None:
             return
-        tick = next((i.codes for i in ov.issues if i.action == "tick" and "not processed" in i.text), None)
+        from .series_data import codes_of
+        tick = codes_of(ov, "missing")
         if ov.next_step.name == "Processing" and tick:
             self.tick_requested.emit(c.config, list(tick))
         else:
@@ -472,6 +475,100 @@ class HomePage(QWidget):
         elif action == "history" and output is not None:
             from .history_dialog import HistoryDialog
             self._exec_dialog(HistoryDialog(output, title, self))
+
+    # ------------------------------------------------------------------ shortcuts of a series (idea 4)
+    def series_card(self):
+        """The series shown on the Overview tab, as a card of the start page (for its shortcuts)."""
+        from .lab_data import SeriesCard
+        ov = self.overview
+        if ov is None:
+            return None
+        return SeriesCard(ov.title, self.progress_config, self.current, ov.output, done=len(ov.processed),
+                          overview=ov)
+
+    def do_shortcut(self, c, key: str):
+        """A shortcut of lab_data.shortcuts, for the card ``c`` (start page or the series shown)."""
+        from .series_data import codes_of
+        ov = c.overview
+        if key == "open":
+            self._open_card(c)
+        elif key == "results" and c.output is not None:
+            self.results_view_requested.emit(c.output, "r_cm_x")
+        elif key in ("process_left", "process_outdated") and c.config is not None:
+            codes = codes_of(ov, "missing" if key == "process_left" else "outdated")
+            if codes:
+                self.tick_requested.emit(c.config, codes)
+        elif key == "last_run" and c.output is not None:
+            self.show_last_run(c.output, c.name)
+        elif key == "history" and c.output is not None:
+            from .history_dialog import HistoryDialog
+            self._exec_dialog(HistoryDialog(c.output, c.name, self))
+        elif key == "export" and c.output is not None:
+            self.export_figures(c.output, c.name)
+        elif key == "new_series" and c.config is not None:
+            start = Path(c.folder).parent if c.folder is not None else Path(c.config).parent
+            folder = self._ask_folder(f"Folder of the videos of the new series (settings of {c.name})", start)
+            if folder:
+                self.new_series_requested.emit(Path(c.config), Path(folder))
+        elif key == "folder" and c.output is not None:
+            self._open_url(QUrl.fromLocalFile(str(c.output)))
+
+    def show_last_run(self, output, title: str = ""):
+        """The summary of the end of the queue, again, from the processing history (slosh.runlog)."""
+        from .. import runlog
+        from .summary import QueueSummaryDialog, history_rows
+        run = runlog.last_run(runlog.read(output))
+        if not run:
+            self.message.emit(f"Nothing processed yet in {output}")
+            return None
+        when = run[-1].get("when", "")
+        try:
+            when = datetime.fromisoformat(when).strftime("%d/%m/%Y %H:%M")
+        except (TypeError, ValueError):
+            pass
+        who = run[-1].get("user", "")
+        dlg = QueueSummaryDialog(None, f"{title} — last run" + (f" ({who})" if who else ""), self,
+                                 rows=history_rows(run), when=when)
+        dlg.show_results.connect(lambda: self.results_view_requested.emit(Path(output), "r_cm_x"))
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        self._show_dialog(dlg)
+        return dlg
+
+    def export_figures(self, output, title: str = "") -> list:
+        """Every response curve of a series as figures, with the style of Save figure."""
+        from .figure_export import ExportDialog
+        from .series_export import export_series_figures
+        dlg = ExportDialog(self)
+        dlg.setWindowTitle(f"Export the figures of {title}" if title else "Export the figures")
+        if not self._exec_dialog(dlg):
+            return []
+        dlg.remember()
+        style = dlg.style()
+        start = Path(output).parent / "figures"
+        folder = self._ask_folder("Save the figures in", start if start.is_dir() else Path(output).parent)
+        if not folder:
+            return []
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            saved = export_series_figures(Path(output), Path(folder), style, title or None)
+        except Exception as e:  # noqa: BLE001 — shown to the user
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Export the figures", f"{type(e).__name__}: {e}")
+            return []
+        QApplication.restoreOverrideCursor()
+        self.message.emit(f"{len(saved)} figure{'s' if len(saved) != 1 else ''} saved in {folder}")
+        return saved
+
+    def _ask_folder(self, title: str, start: Path) -> str:
+        return QFileDialog.getExistingDirectory(self, title, str(start))      # replaced in the tests
+
+    @staticmethod
+    def _show_dialog(dlg):
+        dlg.show()                            # not modal; replaced in the tests
+
+    @staticmethod
+    def _open_url(url: QUrl):
+        QDesktopServices.openUrl(url)         # replaced in the tests
 
     def _build_browser(self) -> QWidget:
         w = QWidget()
@@ -625,6 +722,8 @@ class HomePage(QWidget):
             lambda view: self.overview is not None and self.overview.output is not None
             and self.results_view_requested.emit(self.overview.output, view))
         self.series_panel.history_requested.connect(self._series_history)
+        self.series_panel.shortcut.connect(lambda key: (c := self.series_card()) is not None
+                                           and self.do_shortcut(c, key))
         scroll = QScrollArea()
         scroll.setWidget(self.series_panel)
         scroll.setWidgetResizable(True)
@@ -679,7 +778,9 @@ class HomePage(QWidget):
             self.overview = None
             self.message.emit(f"Overview not available: {type(e).__name__}: {e}")
         if self.overview is not None:
+            from .lab_data import shortcuts
             self.series_panel.show_overview(self.overview)
+            self.series_panel.set_shortcuts(shortcuts(self.series_card(), here=True))
         self._show_tabs()
 
     def _show_tabs(self):
@@ -844,7 +945,8 @@ class HomePage(QWidget):
         ov = self.overview
         if ov is None or ov.next_step is None:
             return
-        tick = next((i.codes for i in ov.issues if i.action == "tick" and "not processed" in i.text), None)
+        from .series_data import codes_of
+        tick = codes_of(ov, "missing")
         if ov.next_step.name == "Processing" and tick and self.progress_config is not None:
             self.tick_requested.emit(self.progress_config, list(tick))
         else:
