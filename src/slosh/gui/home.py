@@ -1,5 +1,9 @@
 """Home page: open an experiment folder, see where the series stands and what is inside.
 
+With no folder open, Home is the laboratory at a glance (gui.lab_panel): every
+series with its progress and curve, what to do in each, the recent activity, the
+depths compared, and the recent folders.
+
 A folder of a series opens on the *Overview* tab (gui.series_panel): the series,
 its response curves, the next step, what is pending and the last processing.
 The *Files* tab is the browser of the folder (videos, calibration, results).
@@ -14,10 +18,13 @@ from PySide6.QtCore import (
     QEvent,
     QFileInfo,
     QFileSystemWatcher,
+    QObject,
+    QRunnable,
     QSettings,
     QSize,
     QSortFilterProxyModel,
     Qt,
+    QThreadPool,
     QTimer,
     QUrl,
     Signal,
@@ -70,6 +77,7 @@ from .preview import PLOTTABLE_KINDS, PreviewPanel
 from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .recent import FolderDigest, digest_of, digest_text, digest_tip, dump_digests, load_digests
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
+from .lab_panel import LabPanel
 from .series_panel import SeriesPanel
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
@@ -204,6 +212,29 @@ class _Filter(QSortFilterProxyModel):
         return va < vb
 
 
+class _LabJob(QRunnable):
+    """The laboratory overview (gui.lab_data), read in a thread: Home never waits for it."""
+
+    class Signals(QObject):
+        done = Signal(int, object, str)
+
+    def __init__(self, token: int, paths, override):
+        super().__init__()
+        self.token, self.paths, self.override = token, list(paths), override
+        self.signals = self.Signals()
+
+    def run(self):
+        from .lab_data import lab_overview
+        try:
+            lab, err = lab_overview(self.paths, self.override), ""
+        except Exception as e:  # noqa: BLE001 — shown on the page
+            lab, err = None, f"{type(e).__name__}: {e}"
+        try:
+            self.signals.done.emit(self.token, lab, err)
+        except RuntimeError:                    # Home was closed meanwhile
+            pass
+
+
 # =========================================================================
 class HomePage(QWidget):
     folder_changed = Signal(object)     # current Path (or None)
@@ -215,6 +246,7 @@ class HomePage(QWidget):
     progress_changed = Signal(list)             # the steps of the strip (progress.Step), [] without videos
     tick_requested = Signal(object, list)       # overview: configuration, codes to tick on Processing
     results_view_requested = Signal(object, str)   # overview: results folder, key of the Results view
+    compare_requested = Signal(list)            # start page: [(results folder, label)] on the Results page
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -230,6 +262,14 @@ class HomePage(QWidget):
         # configuration in use elsewhere (Processing): preferred when its videos are in the folder
         self.config_source = None
         self._icons = QFileIconProvider()
+        # start page: the laboratory overview, read in a thread (gui.lab_data)
+        self.lab_configs = None             # () -> configurations to show (default: processing.config_candidates)
+        self.lab = None
+        self._lab_pool = QThreadPool(self)
+        self._lab_pool.setMaxThreadCount(1)
+        self._lab_token = 0
+        self._lab_jobs: dict[int, _LabJob] = {}
+        self._lab_timer = QTimer(self, singleShot=True, interval=300, timeout=self.refresh_lab)
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.directoryChanged.connect(lambda _p: self._refresh_timer.start())
@@ -245,6 +285,7 @@ class HomePage(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack)
 
+        QTimer.singleShot(0, self.refresh_lab)
         QShortcut(QKeySequence(Qt.Key_Backspace), self.table, activated=self.go_up)
         QShortcut(QKeySequence("Ctrl+Shift+C"), self.table, activated=self.copy_paths)
 
@@ -253,7 +294,6 @@ class HomePage(QWidget):
         w = QWidget()
         card = QWidget()
         card.setObjectName("card")
-        card.setMaximumWidth(620)
         c = QVBoxLayout(card)
         c.setSpacing(12)
         t = QLabel("slosh")
@@ -277,30 +317,123 @@ class HomePage(QWidget):
         buttons.addStretch(1)
         self.recent_label = QLabel("Recent folders")
         self.recent_label.setObjectName("section")
+        self.lab_panel = LabPanel()
+        self.lab_panel.open_requested.connect(self._open_card)
+        self.lab_panel.next_requested.connect(self._card_next)
+        self.lab_panel.action.connect(
+            lambda c, a, codes: self._act(a, codes, c.config, c.folder, c.output, c.name))
+        self.lab_panel.compare_requested.connect(self.compare_requested.emit)
         self.recent_list = QListWidget()
         self.recent_list.setObjectName("recentList")
         self.recent_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.recent_list.setTextElideMode(Qt.ElideMiddle)   # C:\Users\…\1465
         self.recent_list.setItemDelegate(_RecentDelegate(self.recent_list))   # + videos, processed, opened
         self.recent_list.itemActivated.connect(lambda it: self.open_folder(it.data(Qt.UserRole)))
+        self.recent_list.setMinimumHeight(120)
+        self.recent_list.setMaximumHeight(260)
         c.addWidget(t)
         c.addWidget(s)
         c.addSpacing(6)
         c.addLayout(buttons)
         c.addSpacing(10)
+        c.addWidget(self.lab_panel)
+        c.addSpacing(6)
         c.addWidget(self.recent_label)
         c.addWidget(self.recent_list)
+        c.addStretch(1)
+        card.setMaximumWidth(1500)
 
+        inner = QWidget()
+        h = QHBoxLayout(inner)
+        h.setContentsMargins(24, 18, 24, 18)
+        h.addStretch(1)
+        h.addWidget(card, 30)
+        h.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidget(inner)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
         lay = QVBoxLayout(w)
-        lay.addStretch(1)
-        h = QHBoxLayout()
-        h.addStretch(1)
-        h.addWidget(card, 3)
-        h.addStretch(1)
-        lay.addLayout(h, 4)
-        lay.addStretch(1)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(scroll)
         self._fill_recent()
         return w
+
+    # ------------------------------------------------------------------ the laboratory (start page)
+    def refresh_lab(self):
+        """Reads every series again in a thread (on start, when going back to the start page, and when
+        a result, calibration or configuration is saved while it is shown)."""
+        if self.lab_configs is not None:
+            paths = list(self.lab_configs())
+        else:
+            from .processing import config_candidates
+            paths = config_candidates(None)
+        from .processing import output_override
+        self._lab_token += 1
+        job = _LabJob(self._lab_token, paths, output_override)
+        job.setAutoDelete(False)
+        self._lab_jobs[self._lab_token] = job
+        job.signals.done.connect(self._lab_done)
+        self._lab_pool.start(job)
+
+    def _lab_done(self, token, lab, err):
+        self._lab_jobs.pop(token, None)
+        if token != self._lab_token:
+            return
+        if lab is None:
+            self.lab_panel.status.setText(f"The series could not be read: {err}")
+            self.lab_panel.status.show()
+            return
+        self.lab = lab
+        self.lab_panel.show_lab(lab)
+
+    def wait_lab(self, timeout_ms: int = 30000) -> bool:
+        """Tests: waits for the series to be read and shown."""
+        import time
+        t0 = time.time()
+        while self._lab_jobs and time.time() - t0 < timeout_ms / 1000:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        QApplication.processEvents()
+        return not self._lab_jobs
+
+    def show_start(self):
+        """Back to the start page (the laboratory), read again."""
+        self.stack.setCurrentIndex(0)
+        self._fill_recent()
+        self.refresh_lab()
+
+    def _open_card(self, c):
+        if c.folder is not None:
+            self.open_folder(c.folder)
+        elif c.output is not None:
+            self.results_view_requested.emit(c.output, "r_cm_x")       # only its results on this computer
+
+    def _card_next(self, c):
+        ov = c.overview
+        if ov is None or ov.next_step is None:
+            return
+        tick = next((i.codes for i in ov.issues if i.action == "tick" and "not processed" in i.text), None)
+        if ov.next_step.name == "Processing" and tick:
+            self.tick_requested.emit(c.config, list(tick))
+        else:
+            self.step_requested.emit(ov.next_step.name, c.config)
+
+    def _act(self, action: str, codes: list, cfg, folder, output, title: str = ""):
+        """The button of a pending item (of the series shown, or of a card of the start page)."""
+        if action == "tick" and cfg is not None:
+            self.tick_requested.emit(cfg, list(codes))
+        elif action in ("configuration", "calibration"):
+            self.step_requested.emit(action.capitalize(), cfg)
+        elif action == "add" and folder is not None:
+            self.process_requested.emit(folder, list(codes))
+        elif action == "rename" and folder is not None:
+            if self.current is None or Path(self.current) != Path(folder):
+                self.open_folder(folder)
+            self.open_rename()
+        elif action == "history" and output is not None:
+            from .history_dialog import HistoryDialog
+            self._exec_dialog(HistoryDialog(output, title, self))
 
     def _build_browser(self) -> QWidget:
         w = QWidget()
@@ -320,6 +453,9 @@ class HomePage(QWidget):
         self.explorer_button = QPushButton("Show in file explorer")
         self.explorer_button.clicked.connect(
             lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
+        self.start_button = QPushButton("‹ All series")
+        self.start_button.setToolTip("Back to the start page: every series of the laboratory")
+        self.start_button.clicked.connect(self.show_start)
         other = QPushButton("Open another folder…")
         other.clicked.connect(self.choose_folder)
         self.manual_button = QPushButton("Manual")
@@ -330,6 +466,7 @@ class HomePage(QWidget):
         self.process_button.setCursor(Qt.PointingHandCursor)
         self.process_button.clicked.connect(self._process_clicked)
         bar = QHBoxLayout()
+        bar.addWidget(self.start_button)
         bar.addWidget(self.up_button)
         bar.addWidget(self.refresh_button)
         bar.addWidget(self.path_label, 1)
@@ -513,16 +650,9 @@ class HomePage(QWidget):
             self.step_requested.emit(ov.next_step.name, self.progress_config)
 
     def _series_action(self, action: str, codes: list):
-        if action == "tick" and self.progress_config is not None:
-            self.tick_requested.emit(self.progress_config, list(codes))
-        elif action in ("configuration", "calibration"):
-            self.step_requested.emit(action.capitalize(), self.progress_config)
-        elif action == "add" and self.current is not None:
-            self.process_requested.emit(self.current, list(codes))
-        elif action == "rename":
-            self.open_rename()
-        elif action == "history":
-            self._series_history()
+        ov = self.overview
+        self._act(action, codes, self.progress_config, self.current, ov.output if ov else None,
+                  ov.title if ov else "")
 
     def _series_history(self):
         if self.overview is None or self.overview.output is None:
@@ -948,6 +1078,8 @@ class HomePage(QWidget):
     def update_progress(self):
         """Something was saved elsewhere (results, calibration, configuration): read the
         steps again (the sidebar of the window shows them on every page)."""
+        if self.stack.currentIndex() == 0:
+            self._lab_timer.start()            # the start page is shown: the series again
         if self._summary is not None:
             self._fill_progress()
         else:

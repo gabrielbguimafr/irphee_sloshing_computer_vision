@@ -59,6 +59,26 @@ the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 
+- **Home, start page: the laboratory at a glance.** With no folder open,
+  Home shows every series the program knows (the library, the recent and
+  the example configurations) whose videos or results are on this computer:
+  - **Series**: one card each — name, depth, *processed n/N*, when it was
+    last processed (*today 14:05*, *3 days ago*), its X̂ curve in small, *⚠ 2
+    to do* (what, on hover) or *✓ nothing pending*, and a button with its next
+    step. A click on the card opens its folder (on the Overview below); the
+    last worked on come first;
+  - **To do in every series**: the pending items of all the series (warnings
+    first), each with the button that solves it;
+  - **Recent activity**: the last processing of all the series, from their
+    histories;
+  - **Compare the depths**: with two or more series processed, their X̂ × Ω
+    curves together; a click opens them on the Results page;
+  - the recent folders.
+
+  It is read in the background (it never delays the window), again when
+  coming back to it (*‹ All series* in the bar of a folder) and when a result,
+  calibration or configuration is saved while it is shown. Two
+  configurations writing to the same results folder count as one series.
 - **Home, Overview tab.** The folder of a series opens on an overview of
   where it stands:
   - the series: name, description, depth, tank width, f₁, the runs and Ω
@@ -1344,7 +1364,8 @@ src/slosh/
   viewer.py         frame-by-frame display window
   plots.py          per-video figures and response curves
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
-    home.py           Home page (series_data.py + series_panel.py: the Overview of a series;
+    home.py           Home page (lab_data.py + lab_panel.py: the start page, every series;
+                      series_data.py + series_panel.py: the Overview of a series;
                       scan.py: Qt-free folder logic; progress.py: the steps of the
                       experiment read from disk; reveal.py: show a file in the file manager;
                       naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;

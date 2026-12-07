@@ -113,6 +113,7 @@ class MainWindow(QMainWindow):
         self.home.progress_changed.connect(self._update_sidebar)
         self.home.tick_requested.connect(self._tick_from_home)
         self.home.results_view_requested.connect(self._results_view_from_home)
+        self.home.compare_requested.connect(self._compare_from_home)
         self.home.config_source = lambda: self.processing.cfg_path
         for sig in (self.processing.results_saved, self.calibration.calibration_saved,
                     self.configuration.config_saved):
@@ -504,6 +505,14 @@ class MainWindow(QMainWindow):
             self.results.add_folder(folder, f"{name} ({folder.name})", quiet=True)
         self.show_step("Results")
         self.results.select_view(view)
+
+    def _compare_from_home(self, series: list):
+        """Start page → the X̂ curves of these series together on the Results page."""
+        for folder, label in series:
+            if folder is not None and self.results.find_set(Path(folder)) is None:
+                self.results.add_folder(Path(folder), label, quiet=True)
+        self.show_step("Results")
+        self.results.select_view("r_cm_x")
 
     def _queue_row(self, freq: str):
         self.show_step("Processing")
