@@ -1,4 +1,9 @@
-"""Home page: open an experiment folder and see what is inside."""
+"""Home page: open an experiment folder, see where the series stands and what is inside.
+
+A folder of a series opens on the *Overview* tab (gui.series_panel): the series,
+its response curves, the next step, what is pending and the last processing.
+The *Files* tab is the browser of the folder (videos, calibration, results).
+"""
 
 from __future__ import annotations
 
@@ -47,11 +52,13 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QScrollArea,
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTableView,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -63,6 +70,7 @@ from .preview import PLOTTABLE_KINDS, PreviewPanel
 from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .recent import FolderDigest, digest_of, digest_text, digest_tip, dump_digests, load_digests
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
+from .series_panel import SeriesPanel
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
 ROLE_SORT = Qt.UserRole + 1     # raw value used for sorting
@@ -205,6 +213,8 @@ class HomePage(QWidget):
     decay_requested = Signal(object, object)    # folder, Paths of the free-decay videos (Damping page)
     step_requested = Signal(str, object)        # progress strip: step name, configuration of the folder (or None)
     progress_changed = Signal(list)             # the steps of the strip (progress.Step), [] without videos
+    tick_requested = Signal(object, list)       # overview: configuration, codes to tick on Processing
+    results_view_requested = Signal(object, str)   # overview: results folder, key of the Results view
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -214,6 +224,8 @@ class HomePage(QWidget):
         self._summary: FolderSummary | None = None
         self.progress_steps: list[Step] = []
         self.progress_config: Path | None = None
+        self.overview = None                # series_data.SeriesOverview of the folder shown (None: not a series)
+        self._tab_pending = False           # a folder just opened: choose Overview / Files once
         self.pattern = None                 # <prefix>{freq}<ext> of the series (naming.Pattern)
         # configuration in use elsewhere (Processing): preferred when its videos are in the folder
         self.config_source = None
@@ -422,14 +434,105 @@ class HomePage(QWidget):
         split.setStretchFactor(1, 2)
         split.setSizes([760, 440])
 
+        files = QWidget()
+        fl = QVBoxLayout(files)
+        fl.setContentsMargins(0, 6, 0, 0)
+        fl.addWidget(summary)
+        fl.addWidget(self.names_bar)
+        fl.addLayout(filters)
+        fl.addWidget(split, 1)
+
+        # overview of the series (gui.series_panel)
+        self.series_panel = SeriesPanel()
+        self.series_panel.action.connect(self._series_action)
+        self.series_panel.next_requested.connect(self._series_next)
+        self.series_panel.results_requested.connect(
+            lambda view: self.overview is not None and self.overview.output is not None
+            and self.results_view_requested.emit(self.overview.output, view))
+        self.series_panel.history_requested.connect(self._series_history)
+        scroll = QScrollArea()
+        scroll.setWidget(self.series_panel)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.addTab(scroll, "Overview")
+        self.tabs.addTab(files, "Files")
+        self.tabs.setTabToolTip(0, "Where the series stands: curves, next step, what is pending, last processing")
+        self.tabs.setTabToolTip(1, "The files of the folder: videos, calibration, results")
+        self.tabs.currentChanged.connect(lambda _i: self._emphasis())
+
         lay = QVBoxLayout(w)
         lay.addLayout(bar)
         lay.addWidget(self.progress_bar)
-        lay.addWidget(summary)
-        lay.addWidget(self.names_bar)
-        lay.addLayout(filters)
-        lay.addWidget(split, 1)
+        lay.addWidget(self.tabs, 1)
         return w
+
+    # ------------------------------------------------------------------ overview of the series
+    def _fill_overview(self, s, path, cfg):
+        from .series_data import series_overview
+        try:
+            self.overview = series_overview(s, path, cfg, self.progress_steps, self.misnamed)
+        except Exception as e:  # noqa: BLE001 — the overview never keeps the folder from opening
+            self.overview = None
+            self.message.emit(f"Overview not available: {type(e).__name__}: {e}")
+        if self.overview is not None:
+            self.series_panel.show_overview(self.overview)
+        self._show_tabs()
+
+    def _show_tabs(self):
+        series = self.overview is not None
+        self.tabs.setTabVisible(0, series)
+        if not series:
+            self.tabs.setCurrentIndex(1)
+        elif self._tab_pending:
+            self.tabs.setCurrentIndex(0)
+        self._tab_pending = False
+        self._emphasis()
+
+    def show_files(self):
+        self.tabs.setCurrentIndex(1)
+
+    def _emphasis(self):
+        """One main button at a time: the next step on Overview, Process (the selection) on Files."""
+        files = self.tabs.currentIndex() == 1 or self.overview is None
+        b = self.process_button
+        if (b.objectName() == "primary") != files:
+            b.setObjectName("primary" if files else "")
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    def _series_next(self):
+        ov = self.overview
+        if ov is None or ov.next_step is None:
+            return
+        tick = next((i.codes for i in ov.issues if i.action == "tick" and "not processed" in i.text), None)
+        if ov.next_step.name == "Processing" and tick and self.progress_config is not None:
+            self.tick_requested.emit(self.progress_config, list(tick))
+        else:
+            self.step_requested.emit(ov.next_step.name, self.progress_config)
+
+    def _series_action(self, action: str, codes: list):
+        if action == "tick" and self.progress_config is not None:
+            self.tick_requested.emit(self.progress_config, list(codes))
+        elif action in ("configuration", "calibration"):
+            self.step_requested.emit(action.capitalize(), self.progress_config)
+        elif action == "add" and self.current is not None:
+            self.process_requested.emit(self.current, list(codes))
+        elif action == "rename":
+            self.open_rename()
+        elif action == "history":
+            self._series_history()
+
+    def _series_history(self):
+        if self.overview is None or self.overview.output is None:
+            return
+        from .history_dialog import HistoryDialog
+        self._exec_dialog(HistoryDialog(self.overview.output, self.overview.title, self))
+
+    @staticmethod
+    def _exec_dialog(dlg) -> int:
+        return dlg.exec()                     # replaced in the tests
 
     # ------------------------------------------------------------------ folders
     def choose_folder(self):
@@ -452,12 +555,14 @@ class HomePage(QWidget):
         self.stack.setCurrentIndex(1)
         if select:
             self._select_name(select)
+            self.show_files()                  # a dropped file: shown selected among the files
 
     def navigate(self, folder: Path):
         if self.current is not None and str(self.current) in self._watcher.directories():
             self._watcher.removePath(str(self.current))
         self.current = Path(folder)
         self._watcher.addPath(str(self.current))
+        self._tab_pending = True
         self.search_edit.clear()
         self.refresh()
         self.folder_changed.emit(self.current)
@@ -869,6 +974,8 @@ class HomePage(QWidget):
             self._store_digest()
             self.progress_bar.hide()           # e.g. a results sub-folder: nothing to follow here
             self.progress_changed.emit([])
+            self.overview = None
+            self._show_tabs()
             return
         path = self._folder_config(s.folder)
         cfg, error = None, ""
@@ -888,6 +995,7 @@ class HomePage(QWidget):
         self._status = (path, cfg)
         self._check_names()
         self._fill_status()
+        self._fill_overview(s, path, cfg)
         self._store_digest()
         for k, step in enumerate(self.progress_steps):
             if k:

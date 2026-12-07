@@ -59,7 +59,29 @@ the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 
-- **Home** starts on the recent folders, each with a line such as *18
+- **Home, Overview tab.** The folder of a series opens on an overview of
+  where it stands:
+  - the series: name, description, depth, tank width, f₁, the runs and Ω
+    range, the configuration (and ε once the Duffing fit is saved);
+  - one big button with **the next step** (*Calibrate the setup*, *Process
+    the 3 videos left*, *Process the free-decay video*, *Fit the Duffing
+    oscillator*…), the first step of the progress strip not done; the other
+    big button of the bar becomes plain there;
+  - the **response curves** X̂, Δφ and Ŷ × Ω as they are now; a click opens
+    that curve on the Results page (the results folder is loaded);
+  - **To do**, each item with the button that solves it: videos not processed
+    (*Process them…* ticks exactly those on Processing), processed with other
+    settings, failed at their last run, with quality warnings, videos of the
+    folder the configuration does not list (*Add them…*), names outside the
+    pattern, the calibration missing or suspect, a configuration not
+    complete;
+  - **Recent activity**: the last lines of the processing history (*Full
+    history…* opens all of it).
+
+  Everything is read from small files (response files, the history, the
+  record in each `.npz`), again whenever the folder changes. A folder that is
+  not a series (e.g. `data/`) and a dropped file open on the **Files** tab:
+- **Home, Files tab** starts on the recent folders, each with a line such as *18
   videos + free decay · processed 18/18 ✓ · opened today 14:02* (as Home last
   read it: the card does not scan the folders, so it opens at once). It opens
   an experiment folder and shows what is inside — the
@@ -1322,7 +1344,8 @@ src/slosh/
   viewer.py         frame-by-frame display window
   plots.py          per-video figures and response curves
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
-    home.py           Home page (scan.py: Qt-free folder logic; progress.py: the steps of the
+    home.py           Home page (series_data.py + series_panel.py: the Overview of a series;
+                      scan.py: Qt-free folder logic; progress.py: the steps of the
                       experiment read from disk; reveal.py: show a file in the file manager;
                       naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;
                       recent.py: the summary under each recent folder)

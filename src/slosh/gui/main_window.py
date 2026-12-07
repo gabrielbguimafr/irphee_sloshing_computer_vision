@@ -111,6 +111,8 @@ class MainWindow(QMainWindow):
         self.home.decay_requested.connect(self.process_decay)
         self.home.step_requested.connect(self._progress_step)
         self.home.progress_changed.connect(self._update_sidebar)
+        self.home.tick_requested.connect(self._tick_from_home)
+        self.home.results_view_requested.connect(self._results_view_from_home)
         self.home.config_source = lambda: self.processing.cfg_path
         for sig in (self.processing.results_saved, self.calibration.calibration_saved,
                     self.configuration.config_saved):
@@ -479,6 +481,29 @@ class MainWindow(QMainWindow):
             out.append(Command(f"Use configuration {Path(c).stem}", lambda c=c: self._library_use(c),
                                "Configuration", f"usar usar config {Path(c).parent.name}"))
         return out
+
+    def _tick_from_home(self, cfg_path, codes: list):
+        """Overview of Home: these videos ticked on Processing, with the configuration of the folder."""
+        p = self.processing
+        if p.is_running():
+            self.show_step("Processing")
+            self.statusBar().showMessage("A video is being processed: wait for it, or stop it, before ticking "
+                                         "others.", 8000)
+            return
+        from .processing import _same_dir
+        if p.cfg_path is None or not _same_dir(Path(p.cfg_path), Path(cfg_path)):
+            p.load_config(cfg_path)
+        n = p.tick(list(codes))
+        self.show_step("Processing")
+        self.statusBar().showMessage(f"{n} video{'s' if n != 1 else ''} ticked: press Start.", 8000)
+
+    def _results_view_from_home(self, folder, view: str):
+        folder = Path(folder)
+        if self.results.find_set(folder) is None:
+            name = self.home.overview.title if self.home.overview is not None else folder.parent.name
+            self.results.add_folder(folder, f"{name} ({folder.name})", quiet=True)
+        self.show_step("Results")
+        self.results.select_view(view)
 
     def _queue_row(self, freq: str):
         self.show_step("Processing")
