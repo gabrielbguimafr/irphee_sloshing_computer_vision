@@ -100,8 +100,21 @@ the PDF at its start and the status bar names the section to look for.
 
   Everything is read from small files (response files, the history, the
   record in each `.npz`), again whenever the folder changes. A folder that is
-  not a series (e.g. `data/`) and a dropped file open on the **Files** tab:
-- **Home, Files tab** starts on the recent folders, each with a line such as *18
+  not a series (e.g. `data/`) and a dropped file open on the **Files** tab.
+- **Home, Videos tab.** The videos of the folder as pictures (their first
+  frame), ordered by Ω, the free decay last, each with its code, Ω and its
+  state: **✓** processed, **⚠** something to look at (out of date, failed,
+  quality warnings, not in the configuration — the reason on hover), **○** not
+  processed yet. A dark, empty or badly framed video shows at a glance.
+  Double-click opens the video; selecting tiles selects the same rows (the
+  *Process* button acts on them) and a right click gives the menu of the
+  rows. The pictures are made one at a time in the background, only while
+  the tab is shown (about 0.4 s per 4K video), and kept in a cache of the
+  user (`%LOCALAPPDATA%\slosh\thumbnails`, `~/.cache/slosh/thumbnails`, or
+  `SLOSH_THUMBS`): never next to the videos; a video replaced gets a new
+  picture. The tiles follow the shape of the videos (portrait or landscape).
+- **Home, Files tab**: the browser of the folder. The recent folders of the start page each
+  have a line such as *18
   videos + free decay · processed 18/18 ✓ · opened today 14:02* (as Home last
   read it: the card does not scan the folders, so it opens at once). It opens
   an experiment folder and shows what is inside — the
@@ -1366,6 +1379,7 @@ src/slosh/
   gui/              graphical interface (PySide6); replay.py: temporary frame cache of the animation
     home.py           Home page (lab_data.py + lab_panel.py: the start page, every series;
                       series_data.py + series_panel.py: the Overview of a series;
+                      thumbs.py: the pictures of the Videos tab;
                       scan.py: Qt-free folder logic; progress.py: the steps of the
                       experiment read from disk; reveal.py: show a file in the file manager;
                       naming.py + rename_dialog.py: videos outside <prefix>_<freq>.mp4;

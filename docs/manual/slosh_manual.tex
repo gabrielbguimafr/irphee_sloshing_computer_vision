@@ -708,6 +708,19 @@ configuration not complete); and the last lines of the processing history
 folder changes. A folder that is not a series, and a dropped file, open on the
 \menu{Files} tab, the browser below.
 
+\paragraph{Videos.} The \menu{Videos} tab shows the videos as pictures (their
+first frame), ordered by $\Omega$ with the free decay last, each with its code,
+$\Omega$ and its state: \checkmark\ processed, a warning sign when something is
+to look at (out of date, failed, quality warnings, not in the configuration;
+the reason on hover), $\circ$ not processed yet. A dark, empty or badly framed
+video shows at a glance. A double click opens the video; the tiles selected
+are the rows selected (\menu{Process} acts on them) and a right click gives the
+menu of the rows. The pictures are made in the background only while the tab
+is shown (about 0.4~s per 4K video) and kept in a cache of the user
+(\code{\%LOCALAPPDATA\%\textbackslash slosh\textbackslash thumbnails},
+\code{\textasciitilde/.cache/slosh/thumbnails} or \code{SLOSH\_THUMBS}), never
+next to the videos; a video that changes gets a new picture.
+
 \begin{itemize}
   \item \menu{Open another folder\ldots} (\key{Ctrl+O}), navigation with the
         arrow button, \menu{Refresh} (\key{F5}); recent folders are remembered.

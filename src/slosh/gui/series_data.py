@@ -62,6 +62,7 @@ class SeriesOverview:
     next_text: str = ""
     issues: list[Issue] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)              # newest first
+    processed: set = field(default_factory=set)                    # codes with a result
 
 
 def _plural(n: int, word: str) -> str:
@@ -202,7 +203,7 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
     warned = sorted(f for f, e in last.items() if e.get("state") == "done" and e.get("warnings") and f in runs)
     if warned:
         ov.issues.append(Issue("info", f"{_plural(len(warned), 'video')} with quality warnings: {_listed(warned)}",
-                               "history", "See the history…",
+                               "history", "See the history…", warned,
                                tip="\n".join(f"{f}: {'; '.join(last[f]['warnings'])}" for f in warned)))
     outside = sorted(v.freq for v in summary.videos_freq if v.freq and v.freq not in runs)
     if outside:
@@ -212,7 +213,21 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
         ov.issues.append(Issue("warn", f"{_plural(len(misnamed), 'video')} with a name outside the pattern",
                                "rename", "Rename…", tip="\n".join(m.path.name for m in misnamed)))
     ov.history = list(reversed(hist))[:N_HISTORY]
+    ov.processed = set(done)
     return ov
+
+
+def video_mark(ov: SeriesOverview | None, freq: str) -> tuple[str, str]:
+    """(✓ | ⚠ | ○, why) of one video of the series, for the Videos tab of Home: ⚠ when an item to do
+    names it (out of date, failed, quality warnings, not in the configuration), ✓ processed, ○ not yet."""
+    if ov is None:
+        return "", ""
+    why = [i.text for i in ov.issues if freq in i.codes and "not processed yet" not in i.text]
+    if why:
+        return "⚠", "\n".join(why)
+    if freq in ov.processed:
+        return "✓", "processed"
+    return "○", "not processed yet"
 
 
 def history_line(e: dict) -> str:

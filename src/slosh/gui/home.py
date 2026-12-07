@@ -4,6 +4,9 @@ With no folder open, Home is the laboratory at a glance (gui.lab_panel): every
 series with its progress and curve, what to do in each, the recent activity, the
 depths compared, and the recent folders.
 
+The *Videos* tab shows the videos as pictures (their first frame, gui.thumbs), each
+with Ω and its state: ✓ processed, ⚠ something to look at, ○ not processed yet.
+
 A folder of a series opens on the *Overview* tab (gui.series_panel): the series,
 its response curves, the next step, what is pending and the last processing.
 The *Files* tab is the browser of the folder (videos, calibration, results).
@@ -32,6 +35,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QPainter,
+    QPixmap,
     QDesktopServices,
     QFont,
     QFontMetrics,
@@ -212,6 +217,32 @@ class _Filter(QSortFilterProxyModel):
         return va < vb
 
 
+class _ThumbJob(QRunnable):
+    """The picture of one video (gui.thumbs), made in a thread."""
+
+    class Signals(QObject):
+        done = Signal(int, str, str)          # token, video, picture ("" when it could not be made)
+
+    def __init__(self, token: int, video: Path, decoder: str):
+        super().__init__()
+        self.token, self.video, self.decoder = token, Path(video), decoder
+        self.signals = self.Signals()
+
+    def run(self):
+        from .thumbs import make_thumb
+        try:
+            out = str(make_thumb(self.video, self.decoder))
+        except Exception:  # noqa: BLE001 — the tile keeps its placeholder
+            out = ""
+        try:
+            self.signals.done.emit(self.token, str(self.video), out)
+        except RuntimeError:
+            pass
+
+
+THUMB_W, THUMB_H = 240, 135
+
+
 class _LabJob(QRunnable):
     """The laboratory overview (gui.lab_data), read in a thread: Home never waits for it."""
 
@@ -270,6 +301,13 @@ class HomePage(QWidget):
         self._lab_token = 0
         self._lab_jobs: dict[int, _LabJob] = {}
         self._lab_timer = QTimer(self, singleShot=True, interval=300, timeout=self.refresh_lab)
+        # Videos tab: pictures made one at a time, only when the tab is shown (gui.thumbs)
+        self._thumb_pool = QThreadPool(self)
+        self._thumb_pool.setMaxThreadCount(1)
+        self._thumb_token = 0
+        self._thumb_jobs: dict = {}
+        self._thumbs_started = False
+        self._thumb_failed: set[str] = set()     # pictures that could not be made (path, size, date): not again
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.directoryChanged.connect(lambda _p: self._refresh_timer.start())
@@ -593,11 +631,38 @@ class HomePage(QWidget):
         scroll.setFrameShape(QScrollArea.NoFrame)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        self.grid = QListWidget()
+        self.grid.setObjectName("videoGrid")
+        self.grid.setViewMode(QListWidget.IconMode)
+        self.grid.setIconSize(QSize(THUMB_W, THUMB_H))
+        self.grid.setGridSize(QSize(THUMB_W + 24, THUMB_H + 58))
+        self.grid.setResizeMode(QListWidget.Adjust)
+        self.grid.setMovement(QListWidget.Static)
+        self.grid.setUniformItemSizes(True)
+        self.grid.setWordWrap(True)
+        self.grid.setSpacing(6)
+        self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.grid.itemSelectionChanged.connect(self._grid_selected)
+        self.grid.itemDoubleClicked.connect(
+            lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(str(it.data(ROLE_ENTRY).path))))
+        self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self._grid_menu)
+        self.grid_hint = QLabel("Double-click: open the video · right click: Process, Show in Results… · "
+                                "✓ processed  ⚠ to look at (hover)  ○ not processed yet")
+        self.grid_hint.setObjectName("mutedText")
+        videos = QWidget()
+        vl = QVBoxLayout(videos)
+        vl.setContentsMargins(0, 6, 0, 0)
+        vl.addWidget(self.grid_hint)
+        vl.addWidget(self.grid, 1)
+
         self.tabs.addTab(scroll, "Overview")
+        self.tabs.addTab(videos, "Videos")
         self.tabs.addTab(files, "Files")
         self.tabs.setTabToolTip(0, "Where the series stands: curves, next step, what is pending, last processing")
-        self.tabs.setTabToolTip(1, "The files of the folder: videos, calibration, results")
-        self.tabs.currentChanged.connect(lambda _i: self._emphasis())
+        self.tabs.setTabToolTip(1, "The videos as pictures (first frame), with Ω and their state")
+        self.tabs.setTabToolTip(2, "The files of the folder: videos, calibration, results")
+        self.tabs.currentChanged.connect(lambda _i: (self._emphasis(), self._start_thumbs()))
 
         lay = QVBoxLayout(w)
         lay.addLayout(bar)
@@ -620,19 +685,155 @@ class HomePage(QWidget):
     def _show_tabs(self):
         series = self.overview is not None
         self.tabs.setTabVisible(0, series)
+        self._mark_grid()
         if not series:
-            self.tabs.setCurrentIndex(1)
+            self.tabs.setCurrentIndex(2)
         elif self._tab_pending:
             self.tabs.setCurrentIndex(0)
         self._tab_pending = False
         self._emphasis()
 
     def show_files(self):
-        self.tabs.setCurrentIndex(1)
+        self.tabs.setCurrentIndex(2)
+
+    # ------------------------------------------------------------------ Videos tab
+    def _placeholder(self, text: str = "") -> QIcon:
+        pm = QPixmap(THUMB_W, THUMB_H)
+        pm.fill(QColor(self.palette().color(QPalette.Base)))
+        if text:
+            p = QPainter(pm)
+            c = QColor(self.palette().color(QPalette.WindowText))
+            c.setAlphaF(0.45)
+            p.setPen(c)
+            p.drawText(pm.rect(), Qt.AlignCenter, text)
+            p.end()
+        return QIcon(pm)
+
+    def _tile_for(self, pic: Path | str | None):
+        """Tiles shaped like the videos (a folder of portrait videos gets tall tiles)."""
+        if not pic:
+            return
+        pm = QPixmap(str(pic))
+        if pm.isNull() or pm.height() == 0:
+            return
+        long_side = 230
+        if pm.width() >= pm.height():
+            size = QSize(long_side, round(long_side * pm.height() / pm.width()))
+        else:
+            size = QSize(round(long_side * pm.width() / pm.height()), long_side)
+        if size != self.grid.iconSize():
+            self.grid.setIconSize(size)
+            self.grid.setGridSize(QSize(max(size.width(), 150) + 24, size.height() + 58))
+
+    def _fill_grid(self):
+        """One tile per video of the folder (frequency videos by Ω, then the free decay)."""
+        from .thumbs import cached
+        self._thumb_token += 1
+        self._thumbs_started = False
+        self.grid.clear()
+        vids = [e for e in self._items if e.kind in ("video_freq", "video_decay")]
+        vids.sort(key=lambda e: (e.kind != "video_freq", e.omega if e.omega is not None else 9, e.name))
+        wait, bad = self._placeholder("…"), self._placeholder("could not be read")
+        from .thumbs import thumb_path
+        for e in vids:
+            it = QListWidgetItem(e.name)
+            it.setData(ROLE_ENTRY, e)
+            pic = cached(e.path)
+            if pic is not None:
+                self._tile_for(pic)
+            failed = pic is None and str(thumb_path(e.path)) in self._thumb_failed
+            it.setIcon(QIcon(QPixmap(str(pic))) if pic is not None else bad if failed else wait)
+            it.setData(Qt.UserRole + 3, pic is not None or failed)
+            self.grid.addItem(it)
+        self.tabs.setTabVisible(1, bool(vids))
+        self._mark_grid()
+        self._start_thumbs()
+
+    def _mark_grid(self):
+        """Ω, ✓ / ⚠ / ○ and the reason on each tile (from the overview of the series)."""
+        from .series_data import video_mark
+        colors = self._status_colors()
+        for k in range(self.grid.count()):
+            it = self.grid.item(k)
+            e = it.data(ROLE_ENTRY)
+            if e.kind == "video_decay":
+                it.setText(f"{e.freq or e.name} · free decay")
+                it.setToolTip(f"{e.path}\nVideo with the motor stopped: the damping (Damping page)")
+                continue
+            mark, why = video_mark(self.overview, e.freq) if e.freq else ("", "")
+            om = f"Ω {e.omega:.3f}" if e.omega is not None else e.name
+            it.setText(f"{e.freq} · {om}  {mark}".strip())
+            it.setToolTip(f"{e.path}" + (f"\n\n{mark} {why}" if why else ""))
+            it.setForeground(QBrush(colors[PARTIAL] if mark == "⚠" else colors[DONE] if mark == "✓" else colors[""]))
+            it.setData(Qt.UserRole + 4, mark)
+
+    def _start_thumbs(self):
+        """Makes the missing pictures, only while the Videos tab is shown (decoding 4K takes time)."""
+        if self._thumbs_started or self.tabs.currentIndex() != 1 or not self.isVisible():
+            return
+        self._thumbs_started = True
+        decoder = "opencv"
+        for k in range(self.grid.count()):
+            it = self.grid.item(k)
+            if it.data(Qt.UserRole + 3):
+                continue
+            job = _ThumbJob(self._thumb_token, it.data(ROLE_ENTRY).path, decoder)
+            job.setAutoDelete(False)
+            self._thumb_jobs[str(it.data(ROLE_ENTRY).path)] = job
+            job.signals.done.connect(self._thumb_done)
+            self._thumb_pool.start(job)
+
+    def _thumb_done(self, token: int, video: str, pic: str):
+        self._thumb_jobs.pop(video, None)
+        if token != self._thumb_token:
+            return
+        for k in range(self.grid.count()):
+            it = self.grid.item(k)
+            if str(it.data(ROLE_ENTRY).path) == video:
+                self._tile_for(pic)
+                if not pic:
+                    from .thumbs import thumb_path
+                    self._thumb_failed.add(str(thumb_path(video)))
+                it.setIcon(QIcon(QPixmap(pic)) if pic else self._placeholder("could not be read"))
+                it.setData(Qt.UserRole + 3, bool(pic))
+                return
+
+    def wait_thumbs(self, timeout_ms: int = 60000) -> bool:
+        """Tests: waits for the pictures being made."""
+        import time
+        t0 = time.time()
+        while self._thumb_jobs and time.time() - t0 < timeout_ms / 1000:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        QApplication.processEvents()
+        return not self._thumb_jobs
+
+    def _grid_selected(self):
+        """The tiles selected are the rows selected: Process acts on them."""
+        names = {it.data(ROLE_ENTRY).name for it in self.grid.selectedItems()}
+        sm = self.table.selectionModel()
+        sm.blockSignals(True)
+        sm.clearSelection()
+        for r in range(self.proxy.rowCount()):
+            i = self.proxy.index(r, 0)
+            if i.data(ROLE_ENTRY).name in names:
+                sm.select(i, sm.SelectionFlag.Select | sm.SelectionFlag.Rows)
+        sm.blockSignals(False)
+        self._update_process_button()
+
+    def _grid_menu(self, pos):
+        it = self.grid.itemAt(pos)
+        if it is None:
+            return
+        if not it.isSelected():
+            self.grid.setCurrentItem(it)
+            self.grid.clearSelection()
+            it.setSelected(True)
+        self._exec_menu(self.row_menu(it.data(ROLE_ENTRY)), self.grid.viewport().mapToGlobal(pos))
 
     def _emphasis(self):
         """One main button at a time: the next step on Overview, Process (the selection) on Files."""
-        files = self.tabs.currentIndex() == 1 or self.overview is None
+        files = self.tabs.currentIndex() != 0 or self.overview is None
         b = self.process_button
         if (b.objectName() == "primary") != files:
             b.setObjectName("primary" if files else "")
@@ -714,6 +915,7 @@ class HomePage(QWidget):
             self.message.emit(f"Could not read the folder: {e}")
             self._items = []
         self._fill_table()
+        self._fill_grid()
         self._summary = summarize(self.current, self._items)
         self._fill_summary(self._summary)
         self._fill_progress()

@@ -118,14 +118,14 @@ def test_the_overview_leads_to_each_place(window, tmp_path):
     assert [str(s.source) for s in window.results.sets] == [str(data)]
 
     home.navigate(tmp_path / "out")                                    # not a series: the files only
-    assert not home.tabs.isTabVisible(0) and home.tabs.currentIndex() == 1
+    assert not home.tabs.isTabVisible(0) and home.tabs.currentIndex() == 2
     assert home.process_button.objectName() == "primary"
 
 
 def test_a_dropped_file_opens_on_the_files(window, tmp_path):
     v, p = _folder(tmp_path)
     window.home.open_folder(v, select="exp_0900.mp4")
-    assert window.home.tabs.currentIndex() == 1
+    assert window.home.tabs.currentIndex() == 2                     # Files
 
 
 def test_the_full_history_opens_from_the_overview(window, tmp_path, monkeypatch):
