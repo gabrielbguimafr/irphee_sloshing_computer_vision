@@ -515,12 +515,12 @@ slosh import-matlab ../0_64_por_cento/*.txt --out configs/
   \item Videos are expected in \code{<experiment>/<depth>/<series>\_<depth>\_\{freq\}.mp4}.
         When \code{<depth>/dados\_brutos} has the MATLAB calibration, the configuration
         points to it (for comparison only), and the dot ROI and dot enhancement \emph{it was made with} replace
-        those of the parameter file (on the 0.64\,% series the 1150 file had been
+        those of the parameter file (on the 0.64\,\% series the 1150 file had been
         edited after its calibration, and the 1250/1350 calibrations used dot
         enhancement, which the files do not say).
 \end{itemize}
 
-\code{configs/} contains the configurations of the 0.64\,% series made this way
+\code{configs/} contains the configurations of the 0.64\,\% series made this way
 (90, 115, 125, 135 and 146.5~mm) next to \code{example\_064\_4000.toml} (400~mm).
 
 \subsection{All options}
@@ -578,6 +578,7 @@ Key & Default & Meaning \\
 \multicolumn{3}{@{}l}{\textbf{[output]}}\\
 \code{save\_eta} & true & write the full profile $\eta(x,t)$ \\
 \code{error\_type} & \code{std} & \code{std} (cycle-to-cycle spread) or \code{sem} (standard error of the mean) \\
+\code{amplitude\_method} & \code{peaks} & how $\hat X$, $\hat Y$, $\hat\theta$ are measured: \code{peaks} (mean semi-amplitude, V12), \code{rms} ($\sqrt2\times$RMS) or \code{harmonic} (1st harmonic), \S\ref{sec:metrics} \\
 \code{save\_figures} & true & write the \code{.png} figures \\
 \code{figure\_prefix} & \code{""} & inserted in figure names: \code{cm\_x\_064\_0960.png} \\
 \midrule
@@ -679,7 +680,7 @@ Processing with the videos ticked; it starts only with \menu{Start}.
 begins with \emph{Start here: open the folder of the videos} and the button
 \menu{Open the videos folder\ldots} (\key{Ctrl+O}, also \menu{File} $\to$
 \menu{Open the videos folder\ldots}): choose the folder that holds the
-\code{.avi} videos of a series (for example
+videos of a series (for example
 \code{\ldots\textbackslash 0\_64\_por\_cento\textbackslash 4000}), or drop it
 on the window. Home then shows its videos, calibration and results, and the
 next step to take.
@@ -935,7 +936,8 @@ The form groups:
         exclusion, dot enhancement.
   \item[Video reading and outputs] decoder, reading mode, \menu{Parallel videos}
         (\code{[processing] jobs}: \emph{auto} from the cores and memory of each
-        computer, or a number used on every computer), error bars, files,
+        computer, or a number used on every computer), amplitude method
+        (\menu{Amplitude}, \S\ref{sec:metrics}), error bars, files,
         figure prefix.
   \item[Calibration] the \code{[calibration]} section.
   \item[Runs] one row per video: $t_\text{start}$, $t_\text{end}$, optional
@@ -1093,7 +1095,7 @@ set, an ROI not drawn or outside the frame, no calibration or one made for
 other ROIs); \emph{Not ready} says why and \menu{Fix} opens the guide at that
 step. \code{slosh run} refuses an incomplete configuration too. Chips tell
 whether every video exists, whether the calibration is usable, the filter /
-decoder / depth / error type, and where the results go. \menu{Results
+decoder / depth / amplitude method / error type, and where the results go. \menu{Results
 folder\ldots} $\to$ \menu{Save the results in another folder\ldots} saves the
 results of this configuration elsewhere without editing the file or touching
 the videos (remembered per configuration; \menu{Save the results in the
@@ -1116,7 +1118,8 @@ read} (a copy in progress, a damaged file; another decoder often reads it).
 The message goes away when the video is processed, or with $\times$.
 \textbf{Outdated results}: every video saved records, in its
 \code{result\_<f>.npz}, the settings it was processed with (ROIs, time window,
-tank, filter and detection, decoder, tank centre, analyses, error bars, a
+tank, filter and detection, decoder, tank centre, analyses, error bars,
+amplitude method, a
 fingerprint of the calibration file, and whether only a few frames were
 processed). A video processed with other settings than the configuration has
 now shows \emph{Not selected $\cdot$ outdated} (what changed on hover); a chip
@@ -2276,7 +2279,7 @@ Module & Responsibility \\
 \code{dots.py} & enhancement, templates, template matching, blobs, \code{DotTracker} \\
 \code{surface.py} & filters, \code{detect\_surface}, \code{postprocess\_profile} \\
 \code{filter\_rank.py} & \code{slosh filters}: ranking of the filters and decoders on a video \\
-\code{physics.py} & $f_1$, per-frame metrics, phase fit, semi-amplitude \\
+\code{physics.py} & $f_1$, per-frame metrics, phase fit, amplitudes (peaks, rms, harmonic) \\
 \code{stats.py} & error bars, one peak per cycle \\
 \code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, saving, response files, merge \\
 \code{parallel.py} & several videos at once: planning, thread budget, child processes, \code{slosh bench} \\
@@ -2474,7 +2477,7 @@ Computer slow or out of memory while processing & fewer parallel videos (\code{-
   \item[$s$, \code{px\_to\_mm}] scale in mm per pixel.
   \item[$\zeta$] free-surface elevation above still water (mm, positive = crest).
   \item[$\eta(x,t)$] water height above the bottom in the tank frame (mm).
-  \item[$\hat X$, $\hat Y$] CM semi-amplitudes normalised by $w$ and $h$ (\%).
+  \item[$\hat X$, $\hat Y$] CM amplitudes normalised by $w$ and $h$ (\%), by \code{amplitude\_method}.
   \item[$\Delta\varphi$] phase of the CM relative to the tank motion.
   \item[Template] image patch of a dot, matched by normalised cross-correlation.
   \item[Blob] connected dark region found by thresholding (morphological method).

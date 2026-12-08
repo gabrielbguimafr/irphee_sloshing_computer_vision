@@ -181,7 +181,7 @@ def test_the_welcome_card_says_to_open_the_folder_of_the_videos(settings, tmp_pa
     v = _experiment(tmp_path)
     h = HomePage()
     assert "open the folder of the videos" in h.start_title.text()
-    assert ".avi" in h.start_text.text() and "drop the folder" in h.start_text.text()
+    assert ".mp4" in h.start_text.text() and "drop the folder" in h.start_text.text()
     assert h.open_button.text() == "Open the videos folder…"
     asked = []
 

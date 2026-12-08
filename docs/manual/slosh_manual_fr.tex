@@ -1,0 +1,2566 @@
+% =====================================================================
+%  slosh — Manuel de l'utilisateur et du développeur (traduction française)
+%  Compiler : latexmk -pdf slosh_manual_fr.tex   (ou pdflatex deux fois ; Overleaf convient aussi)
+%  Figures : ./figures/*.png (captures de l'interface, thème clair)
+%  Version anglaise de référence : slosh_manual.tex — tenir les deux à jour.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,shapes.geometric,fit,calc}
+\usepackage[most]{tcolorbox}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{fancyhdr}
+% destlabel : chaque \label est aussi une destination nommée du PDF, de même
+% nom ; le « ? » de chaque page de l'interface ouvre le manuel à sa section
+% (slosh/manual.py, SECTIONS). Garder les labels sec:gui-* inchangés (identiques
+% à ceux de la version anglaise).
+\usepackage[hidelinks,destlabel=true]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.18}
+\frenchsetup{StandardLists=true}
+
+% ---------------------------------------------------------------- style
+\definecolor{accent}{RGB}{38,120,210}
+\definecolor{codebg}{RGB}{246,247,249}
+\definecolor{noteframe}{RGB}{38,120,210}
+\definecolor{warnframe}{RGB}{214,120,20}
+
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!12},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true,
+  xleftmargin=4pt, xrightmargin=4pt, aboveskip=6pt, belowskip=6pt,
+  commentstyle=\color{black!55}, keywordstyle=\color{accent}\bfseries,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c c}}1 {ê}{{\^e}}1 {ù}{{\`u}}1 {ô}{{\^o}}1,
+}
+\lstdefinelanguage{toml}{
+  morecomment=[l]{\#}, morestring=[b]", sensitive=true,
+}
+
+\newtcolorbox{note}[1][Remarque]{colback=noteframe!5,colframe=noteframe,
+  fonttitle=\bfseries\small,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+\newtcolorbox{warning}[1][Attention]{colback=warnframe!6,colframe=warnframe,
+  fonttitle=\bfseries\small,title=#1,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\slosh}{\textsf{slosh}}
+\newcommand{\key}[1]{\fbox{\footnotesize\ttfamily #1}}
+\newcommand{\menu}[1]{\textsf{\textbf{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\slosh{} --- manuel de l'utilisateur et du développeur}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small,labelfont=bf}
+
+% =====================================================================
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries \slosh\par}
+  \vspace{0.6cm}
+  {\Large Analyse du ballottement de liquide par vision par ordinateur\par}
+  \vspace{0.3cm}
+  {\large Manuel de l'utilisateur et du développeur\par}
+  \vspace{1.5cm}
+  \includegraphics[width=0.85\textwidth]{processing.png}\par
+  \vspace{1.5cm}
+  {\large Version 0.1.0.dev0\par}
+  \vspace{0.3cm}
+  {\normalsize Portage en Python du code MATLAB de l'IRPHE \code{COD\_IRPHE\_V12}\par}
+  \vfill
+  {\small Méthode : B.~B\"auerlein et K.~Avila, \emph{Phase lag predicts nonlinear response maxima in
+  liquid-sloshing experiments}, J.~Fluid Mech.\ 925, A22 (2021).\par}
+  \vspace{0.3cm}
+  {\small Les noms des menus, boutons et champs de l'interface sont donnés tels qu'ils apparaissent
+  à l'écran (en anglais).\par}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+
+\slosh{} mesure la réponse d'un liquide dans une cuve rectangulaire mise en
+oscillation horizontale. À partir d'une vidéo par fréquence de forçage, il
+
+\begin{itemize}
+  \item suit le mouvement de la cuve grâce à deux marqueurs sombres (\emph{dots}) collés sur sa paroi ;
+  \item détecte la surface libre du liquide colonne par colonne, sur chaque image ;
+  \item calcule le centre de masse (CM) horizontal et vertical du liquide ;
+  \item mesure l'élévation des crêtes et des creux, l'amplitude du CM et le
+        déphasage entre le CM et le forçage, chacun avec sa barre d'erreur ;
+  \item écrit des fichiers texte (\code{.dat}), des archives NumPy (\code{.npz}) et des figures (\code{.png}).
+\end{itemize}
+
+C'est un portage ligne à ligne du code MATLAB \code{COD\_IRPHE\_V12.m} et de ses
+fonctions auxiliaires, réorganisé en paquet Python avec un outil en ligne de
+commande (\code{slosh}) et une interface graphique (\code{slosh-gui}). Les
+résultats numériques reproduisent ceux de MATLAB (section~\ref{sec:parity}) ; le
+code MATLAB n'est plus nécessaire, ni pour le traitement ni pour l'étalonnage.
+
+\subsection{Organisation de ce manuel}
+
+\begin{description}[leftmargin=0pt]
+  \item[Partie A --- Utiliser \slosh] Installation (\S\ref{sec:install}),
+        l'expérience et ses conventions (\S\ref{sec:concepts}), l'étalonnage
+        (\S\ref{sec:calibration}), le fichier de configuration (\S\ref{sec:config}),
+        l'interface graphique (\S\ref{sec:gui}), la ligne de commande
+        (\S\ref{sec:cli}) et les sorties (\S\ref{sec:outputs}).
+  \item[Partie B --- Fonctionnement] La chaîne de traitement pas à pas avec ses
+        équations (\S\ref{sec:pipeline}), les filtres de surface et les décodeurs
+        vidéo (\S\ref{sec:filters}), le suivi des dots (\S\ref{sec:dots}), les
+        statistiques et barres d'erreur (\S\ref{sec:stats}).
+  \item[Partie C --- Le code] Organisation du paquet, architecture de
+        l'interface, parité avec MATLAB, tests et extension du code
+        (\S\ref{sec:code}--\S\ref{sec:dev}), ainsi que le dépannage
+        (\S\ref{sec:trouble}).
+\end{description}
+
+\subsection{Démarrage rapide}
+
+\begin{enumerate}
+  \item Installer Python 3.10 ou plus récent (sous Windows, cocher \emph{Add python.exe to PATH}).
+  \item Double-cliquer sur \code{START\_GUI.bat} (Windows) ou lancer \code{bash start\_gui.sh}
+        (Linux/macOS). Le premier démarrage crée l'environnement \code{.venv} et
+        installe tout (quelques minutes, connexion internet nécessaire).
+  \item \menu{Home} : ouvrir le dossier de l'expérience contenant les vidéos.
+  \item \menu{Configuration} : ouvrir ou créer le \code{.toml} de la série,
+        vérifier les ROI sur une image et enregistrer.
+  \item \menu{Calibration} : marquer les parois et les dots sur une image, lancer et enregistrer
+        (une fois par montage ; ou \code{slosh calibrate configs/my\_test.toml}).
+  \item \menu{Processing} : cocher les vidéos et appuyer sur \menu{Start}.
+  \item \menu{Results} : tracer les courbes de réponse et les séries temporelles.
+\end{enumerate}
+
+% =====================================================================
+\part*{Partie A --- Utiliser \slosh}
+\addcontentsline{toc}{part}{Partie A --- Utiliser slosh}
+% =====================================================================
+
+\section{Installation}\label{sec:install}
+
+\subsection{Avec le lanceur (recommandé)}
+
+La seule exigence est Python 3.10 ou plus récent. Les lanceurs
+\code{START\_GUI.bat} (Windows) et \code{start\_gui.sh} (Linux/macOS)
+
+\begin{enumerate}
+  \item cherchent un Python adéquat ;
+  \item créent l'environnement virtuel \code{.venv} la première fois ;
+  \item installent le paquet avec les extras de l'interface (\code{pip install -e ".[gui]"}) ;
+  \item vérifient que \code{PySide6}, \code{tomlkit} et \code{av} s'importent ;
+  \item ouvrent la fenêtre sans console (\code{pythonw}).
+\end{enumerate}
+
+Déposer un dossier d'expérience sur \code{START\_GUI.bat} ouvre l'interface
+directement dans ce dossier. Pour forcer une réinstallation, supprimer \code{.venv}
+et relancer le lanceur.
+
+\subsection{Où vont les fichiers}\label{sec:workspace}
+
+Au premier lancement (interface ou ligne de commande), \slosh{} crée son
+\emph{espace de travail} (\code{slosh.paths}) : \code{configs/} (bibliothèque de
+configurations) et \code{results/} (emplacement par défaut des résultats), chacun
+avec un court README ; rien n'est jamais écrasé.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\slosh{} s'exécute & Espace de travail \\
+\midrule
+depuis son propre dossier (clone, zip, lanceurs) & ce dossier \\
+installé avec pip, ou son dossier est en lecture seule & \code{slosh} dans le dossier Documents \\
+\code{SLOSH\_HOME} défini & ce dossier \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le dossier Documents est le dossier connu \emph{Documents} sous Windows (même
+déplacé vers OneDrive), \code{\textasciitilde/Documents} sous macOS, et
+\code{XDG\_DOCUMENTS\_DIR} sous Linux (sinon \code{\textasciitilde/Documents}, sinon le
+dossier personnel). Avant le traitement d'une vidéo, les dossiers de résultats de
+la configuration sont créés et un fichier test y est écrit : un chemin erroné ou en
+lecture seule arrête tout de suite avec un message. Les chemins d'un \code{.toml}
+sont relatifs au fichier ; \code{\textasciitilde} est le dossier personnel partout,
+et le \code{\textbackslash} d'un fichier écrit sous Windows est lu comme \code{/}
+sous macOS et Linux.
+
+\subsection{Installation manuelle}
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+cd irphee_sloshing_computer_vision
+python -m venv .venv
+.venv\Scripts\activate            # Windows   (Linux/macOS: source .venv/bin/activate)
+pip install -e .                  # core: slosh command
+pip install -e ".[gui]"           # + graphical interface
+pip install -e ".[dev]"           # + pytest
+\end{lstlisting}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Dépendance & Utilisée pour \\
+\midrule
+\code{numpy}, \code{scipy} & tableaux, filtres, détection de pics, moindres carrés \\
+\code{opencv-python-headless} & lecture vidéo (décodeur \code{opencv}), corrélation de gabarits, morphologie \\
+\code{av} (PyAV) & lecture vidéo avec les décodeurs \code{auto}, \code{bt709}, \code{bt601} ; export H.264 du replay \\
+\code{matplotlib} & figures (\code{.png}) et page Results \\
+\code{PySide6} (extra \code{gui}) & interface graphique (Qt 6) \\
+\code{tomlkit} (extra \code{gui}) & édition du \code{.toml} en conservant commentaires et mise en forme \\
+\code{numba} (extra \code{fast}) & accélération optionnelle de certains noyaux de calcul \\
+\code{pytest} (extra \code{dev}) & suite de tests \\
+\bottomrule
+\end{tabularx}
+\caption{Dépendances (\code{pyproject.toml}).}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{L'expérience et ses conventions}\label{sec:concepts}
+
+\subsection{Vidéos et codes de fréquence}
+
+Il y a une vidéo par fréquence de forçage, la fréquence figurant dans le nom du fichier :
+
+\begin{lstlisting}
+experiment/
+  064_4000_0900.mp4      Omega = 0.900
+  064_4000_0905.mp4      Omega = 0.905
+  ...
+  064_4000_1000d.mp4     free decay (motor stopped)
+\end{lstlisting}
+
+Le code de fréquence est $1000\,\Omega$ écrit sur quatre chiffres, où
+$\Omega = f/f_1$ est la fréquence de forçage divisée par la fréquence propre du
+premier mode de ballottement. Un \code{d} final désigne une vidéo de lâcher libre
+(\emph{free decay}), utilisée par l'étalonnage. La fréquence propre est calculée à
+partir de la largeur de la cuve $w$ et de la hauteur d'eau au repos $h$ (théorie
+potentielle linéaire) :
+\begin{equation}
+  \omega_1 = \sqrt{g\,\frac{\pi}{w}\,\tanh\!\left(\frac{\pi h}{w}\right)},\qquad f_1 = \frac{\omega_1}{2\pi}.
+  \label{eq:f1}
+\end{equation}
+
+L'enregistrement demande une caméra fixe face à la cuve, un contraste entre le
+liquide et l'air (liquide coloré et/ou rétroéclairage), et deux dots sombres sur la
+paroi de la cuve qui restent visibles pendant tout l'essai.
+
+\subsection{Régions d'intérêt (ROI)}
+
+Seuls deux rectangles de chaque image sont lus :
+
+\begin{description}
+  \item[Surface ROI] (\code{[roi]}) contient la surface libre sur toute la largeur
+        de la cuve, à chaque instant de l'essai.
+  \item[Dots ROI] (\code{[roi\_dots]}) une bande horizontale qui contient les deux dots.
+\end{description}
+
+Dans le fichier de configuration, les ROI utilisent des coordonnées de pixels
+\textbf{commençant à 1 et inclusives} (la convention de MATLAB et des visionneuses
+d'images). Dans le code, tout commence à \textbf{0} ; la conversion n'a lieu que
+dans \code{config.py} et \code{calibration.py}. La surface n'est cherchée qu'au-dessus
+de la ligne \code{y\_max\_search} de la surface ROI (pour éviter le fond de la cuve).
+
+\subsection{Coordonnées et signes}
+
+\begin{itemize}
+  \item Les lignes de l'image croissent vers le bas. L'élévation de la surface libre est
+        $\zeta(x) = (y_\text{ref} - y_s(x))\,s$, positive pour une crête, où
+        $y_s$ est la ligne de surface détectée, $y_\text{ref}$ la ligne de l'eau au
+        repos et $s$ l'échelle en mm/px.
+  \item Le CM horizontal est positif vers la droite, le CM vertical positif vers le haut.
+  \item Les séries temporelles du CM sont stockées sans leur moyenne (composante continue retirée).
+  \item Le profil $\eta(x,t)$ est stocké dans le repère de la cuve, de
+        $x=0$ (paroi gauche) à $x=w$ (paroi droite).
+\end{itemize}
+
+\subsection{Déroulement type}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm and 9mm,
+  box/.style={draw, rounded corners=3pt, fill=accent!8, align=center, minimum height=11mm,
+              text width=27mm, font=\small},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, accent}]
+  \node[box] (vid) {Enregistrer les vidéos\\(une par $\Omega$ + lâcher)};
+  \node[box, right=of vid] (cfg) {Écrire le \code{.toml}\\(page Configuration)};
+  \node[box, right=of cfg] (cal) {Étalonner\\\code{slosh calibrate}};
+  \node[box, below=of cal] (run) {Traiter\\(page Processing /\\\code{slosh run})};
+  \node[box, left=of run] (res) {Examiner\\(page Results,\\figures, \code{.dat})};
+  \node[box, left=of res] (ana) {Analyser / comparer\\(\code{analysis/},\\vos scripts)};
+  \draw[arr] (vid) -- (cfg);
+  \draw[arr] (cfg) -- (cal);
+  \draw[arr] (cal) -- (run);
+  \draw[arr] (run) -- (res);
+  \draw[arr] (res) -- (ana);
+  \draw[arr, dashed] (res.north) to[bend left=20] node[above, font=\scriptsize, black]{ajuster filtre / ROI} (cfg.south);
+\end{tikzpicture}
+\caption{Des vidéos aux courbes de réponse.}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Étalonnage}\label{sec:calibration}
+
+L'étalonnage indique au programme où sont les parois de la cuve, où se trouve
+l'eau au repos, quelle est l'échelle et à quoi ressemblent les dots. Il se fait
+\textbf{une fois par montage} (position de la caméra, éclairage, hauteur d'eau) :
+
+\begin{lstlisting}
+slosh calibrate configs/my_test.toml
+\end{lstlisting}
+
+Il suit \code{calibrar\_paredes.m} et \code{calibrar\_por\_decaimento.m}
+et donne les mêmes valeurs. Il comporte deux étapes.
+
+\subsection{Étape 1 --- parois et dots (quatre clics)}
+
+Une fenêtre montre la surface ROI d'une image où la cuve est au repos (image
+\code{wall\_frame} de la vidéo \code{wall\_video}). Cliquer, dans cet ordre :
+
+\begin{enumerate}
+  \item le bord intérieur de la \textbf{paroi gauche} ;
+  \item le bord intérieur de la \textbf{paroi droite} ;
+  \item le centre du \textbf{dot gauche} ;
+  \item le centre du \textbf{dot droit}.
+\end{enumerate}
+
+Un clic droit ou \key{Backspace} annule le dernier point ; \key{Enter} valide.
+À partir des clics, le programme obtient les décalages des parois (distance de
+chaque paroi intérieure au centre de la cuve, en px), la position des dots et un
+\emph{gabarit} (\emph{template}) de $25\times25$~px de chaque dot (un morceau
+d'image utilisé pour le suivi ; il se réduit jusqu'à $13\times13$ près du bord de
+la ROI).
+
+\subsection{Étape 2 --- état de repos (automatique)}
+
+Les \code{rest\_frames} dernières images (180 par défaut) de la vidéo de lâcher
+libre, liquide au repos, sont analysées :
+
+\begin{itemize}
+  \item les dots sont suivis avec les gabarits (ou trouvés comme taches sombres
+        quand il n'y a pas de gabarit) ; la médiane de leur point milieu est le
+        centre de la cuve au repos ;
+  \item la surface libre est détectée entre les parois avec \emph{exactement}
+        l'algorithme du traitement, ce qui donne la ligne de l'eau au repos
+        $y_\text{ref}$ ;
+  \item l'échelle $s$ est \code{px\_to\_mm}, ou elle est mesurée à partir de la
+        distance entre les dots quand \code{dots\_distance\_mm} est donné ;
+  \item les couleurs médianes du liquide et de l'air sont affichées (pour le
+        filtre \code{color\_rise}).
+\end{itemize}
+
+\subsection{Résultat et vérifications}
+
+Le résultat est \code{calibration.json} (par défaut dans \code{output\_data}) et
+une image \code{calibration\_check.png} avec les clics, les parois, le profil
+médian, $y_\text{ref}$, le centre au repos et les deux gabarits. \textbf{La
+regarder après chaque étalonnage} : un gabarit dont le dot n'est pas centré
+signifie qu'un clic a manqué le dot.
+
+L'étalonnage enregistre les ROI, le décodeur, le filtre et le rehaussement des
+dots avec lesquels il a été fait. Quand la configuration ne correspond plus (ROI
+des dots, haut de la surface ROI, \code{dot\_enhance}), \code{slosh run}
+s'arrête et demande un nouvel étalonnage au lieu de produire des valeurs fausses ;
+un décodeur ou un filtre différent donne un avertissement.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Commande & Usage \\
+\midrule
+\code{slosh calibrate cfg.toml --picks points.json} & les quatre points lus dans un fichier au lieu de cliquer (un \code{calibration.json} précédent convient aussi) \\
+\code{slosh calibrate cfg.toml --rest-only} & garder parois, dots et gabarits ; refaire seulement l'étape 2 \\
+\code{slosh calibrate cfg.toml --export-matlab DIR} & écrire aussi les fichiers MATLAB \code{calibracao\_decaimento.mat} et \code{offsets\_paredes.mat} \\
+\code{slosh calibrate cfg.toml --walls-from-mat} & prendre les parois d'un \code{offsets\_paredes.mat} MATLAB \\
+\code{--decoder}, \code{--filter}, \code{--out} & remplacer le décodeur, le filtre, le fichier de sortie \\
+\bottomrule
+\end{tabularx}
+\caption{Options de l'étalonnage.}
+\end{table}
+
+\begin{note}[Étalonnages MATLAB : comparaison seulement]
+slosh ne traite qu'avec son propre \code{calibration.json} ; sans lui le
+traitement s'arrête et demande un étalonnage. \code{[paths] decay\_calibration}
+et \code{wall\_offsets} peuvent pointer vers les deux fichiers MATLAB
+(\code{calibracao\_decaimento.mat}, \code{offsets\_paredes.mat}) :
+\code{slosh calibrate} affiche alors les valeurs de slosh à côté de celles de
+MATLAB, et \code{--walls-from-mat} en prend les parois si on le demande. Ils ne
+servent jamais au traitement.
+\end{note}
+
+\subsection{Échelle}
+
+\code{[calibration] scale\_from} choisit l'origine des mm/px :
+\code{walls} (la largeur de la cuve \code{[tank] width\_mm} divisée par la
+distance entre les parois intérieures marquées sur l'image, avec les clics
+sous-pixel --- recommandé et valeur par défaut), \code{dots}
+(\code{dots\_distance\_mm} divisé par la distance entre les dots au repos),
+\code{fixed} (\code{px\_to\_mm}, seulement si on le choisit) ou \code{auto} (les
+dots quand leur distance est donnée, sinon les parois). Le journal affiche aussi
+les autres valeurs. La valeur fixe de V12, $500/1160 = 0.431034$ mm/px, est une
+échelle mesurée une fois sur les parois (sur les montages de 90 et 146.5~mm) et
+appliquée par V12 à toutes les séries ; sur la série 0.64\,\% les parois sont
+distantes de 1143--1160~px, elle est donc fausse jusqu'à 1.5\,\%. slosh mesure
+l'échelle sur chaque série.
+
+Le même étalonnage peut se faire dans l'interface (\S\ref{sec:gui-calibration}).
+
+% ---------------------------------------------------------------------
+\section{Le fichier de configuration}\label{sec:config}
+
+Chaque série d'essais a un fichier TOML. Les chemins relatifs sont résolus à
+partir du dossier du \code{.toml} lui-même. Partir de
+\code{configs/example\_064\_4000.toml} ou de \menu{New\ldots} sur la page
+Configuration.
+
+\begin{lstlisting}[language=toml]
+name = "064_4000"
+
+[paths]
+video          = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"  # {freq} -> 0900, 0905...
+output_data    = "../results/064_4000/data"      # .dat, .npz, calibration.json
+output_figures = "../results/064_4000/figures"   # .png
+
+[calibration]
+wall_video = "0900"     # video of the four clicks ("" = first run)
+wall_frame = 5          # frame with the tank at rest
+decay_video = "1000d"   # free-decay video
+rest_frames = 180
+px_to_mm = 0.431034482758620
+
+[tank]
+width_mm = 500
+water_depth_mm = 400
+
+[roi]                   # free surface (1-based, inclusive)
+y_min = 990
+y_max = 2000
+x_min = 380
+x_max = 1580
+
+[roi_dots]              # band with the two dots
+y_min = 1848
+y_max = 1951
+x_min = 380
+x_max = 1580
+
+[detection]
+filter_mode = "V_drop"
+search_window = 200
+y_max_search = 808
+wall_margin_px = 2
+crest_trough_exclude_pct = 1.0
+
+[reading]
+mode = "seek"
+decoder = "auto"
+
+[output]
+error_type = "std"
+figure_prefix = "064"
+
+[runs]                  # one entry per video, same order in the three lists
+freq    = ["0900", "0905", "0910"]
+t_start = [  90,     90,     60  ]   # start of the steady state (s)
+t_end   = [ 140,    140,    110  ]   # end of the steady state (s)
+\end{lstlisting}
+
+\subsection{Importer les fichiers de paramètres MATLAB}
+
+Les séries de l'IRPHE gardent leurs paramètres sous forme des variables MATLAB du
+début de \code{COD\_IRPHE\_V12.m}, enregistrées en fichiers texte
+(\code{064 1150 DADOS.txt}, ...). \code{slosh import-matlab} (ou \menu{Import MATLAB
+parameters...} dans la bibliothèque de configurations, \S\ref{sec:gui-library}) en
+fait une configuration :
+
+\begin{lstlisting}
+slosh import-matlab "../0_64_por_cento/064 1150 DADOS.txt"   # -> configs/064_1150.toml
+slosh import-matlab ../0_64_por_cento/*.txt --out configs/
+\end{lstlisting}
+
+\begin{itemize}
+  \item Repris : \code{MODO\_FILTRO}, \code{margem\_parede\_px}, \code{y\_max\_busca\_roi},
+        \code{janela\_busca}, \code{w\_tanque\_mm}, \code{h\_agua\_mm}, les deux ROI,
+        \code{freq}, \code{t\_inicio}, \code{t\_final}. Les décalages des parois et la
+        méthode des dots sont seulement signalés (l'étalonnage les fournit dans \slosh).
+  \item Les chaînes, nombres, tableaux de cellules, tableaux numériques, continuations
+        \code{...}, commentaires \code{\%} et références (\code{x\_dot\_min = x\_min})
+        sont lus ; les expressions sont ignorées.
+  \item Ce qui manque est signalé, jamais deviné en silence : une hauteur d'eau absente
+        vient du nom du dossier (\code{1150} $\rightarrow$ 115~mm), un filtre absent est
+        \code{V\_drop}, et les réglages pris du modèle sont listés.
+  \item Les vidéos sont attendues dans \code{<experiment>/<depth>/<series>\_<depth>\_\{freq\}.mp4}.
+        Quand \code{<depth>/dados\_brutos} contient l'étalonnage MATLAB, la configuration
+        y renvoie (pour comparaison seulement), et la ROI des dots et le rehaussement des
+        dots \emph{avec lesquels il a été fait} remplacent ceux du fichier de paramètres
+        (sur la série 0.64\,\% le fichier 1150 avait été modifié après son étalonnage,
+        et les étalonnages 1250/1350 utilisaient le rehaussement des dots, ce que les
+        fichiers ne disent pas).
+\end{itemize}
+
+\code{configs/} contient les configurations de la série 0.64\,\% faites ainsi
+(90, 115, 125, 135 et 146.5~mm) à côté de \code{example\_064\_4000.toml} (400~mm).
+
+\subsection{Toutes les options}
+
+{\small
+\begin{longtable}{@{}p{0.36\textwidth}p{0.13\textwidth}p{0.45\textwidth}@{}}
+\toprule
+Clé & Défaut & Signification \\
+\midrule
+\endhead
+\code{description} & \code{""} & ce qu'est cette série (hauteur d'eau, taux de remplissage, colorant...) : affiché dans la bibliothèque \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[analysis]} (ce qui est calculé, \S\ref{sec:rotation})}\\
+\code{x\_hat} & true & CM horizontal : $\hat X$, déphasage, crêtes et creux, $\eta$ \\
+\code{y\_hat} & true & CM vertical : $\hat Y$ \\
+\code{rotation} & false & angle de la cuve $\theta(t)$ d'après la droite des dots : $\hat\theta$, déphasage CM $\times\,\theta$ ; désactivé : seulement vérifié \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[paths]}}\\
+\code{video} & --- & motif des vidéos ; \code{\{freq\}} est remplacé par le code \\
+\code{output\_data} & --- & dossier des résultats (\code{.dat}, \code{.npz}, étalonnage) \\
+\code{output\_figures} & \code{output\_data} & dossier des figures \\
+\code{calibration} & \code{<data>/calibration.json} & fichier d'étalonnage \\
+\code{decay\_calibration}, \code{wall\_offsets} & --- & étalonnage MATLAB, comparaison seulement (jamais utilisé pour le traitement) \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[tank]}}\\
+\code{width\_mm} & 500 & largeur intérieure $w$ \\
+\code{water\_depth\_mm} & 400 & hauteur d'eau au repos $h$ \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[roi]}, \textbf{[roi\_dots]}}\\
+\code{y\_min}, \code{y\_max}, \code{x\_min}, \code{x\_max} & --- & rectangle, pixels à partir de 1, inclusifs \\
+\code{[roi\_x\_freq]} & --- & plage en x plus étroite pour certaines fréquences : \code{"0950" = [400, 1560]} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[detection]}}\\
+\code{filter\_mode} & \code{V\_drop} & filtre de surface (\S\ref{sec:filters}) \\
+\code{threshold} & propre au filtre & gradient minimal accepté comme surface (négatif pour \code{\_drop}) \\
+\code{liquid\_rgb}, \code{air\_rgb} & --- & couleurs pour \code{color\_rise} / \code{color\_drop} \\
+\code{search\_window} & 200 & demi-hauteur (px) de la recherche autour de la surface précédente \\
+\code{y\_max\_search} & 808 & dernière ligne de la ROI explorée (évite le fond) \\
+\code{[detection.y\_max\_search\_freq]} & --- & \code{y\_max\_search} par fréquence \\
+\code{wall\_margin\_px} & 2 & colonnes ignorées près de chaque paroi (ménisque) \\
+\code{crest\_trough\_exclude\_pct} & 1.0 & \% des colonnes écartées à chaque extrémité pour la crête/le creux d'une image (0 = max/min simple) \\
+\code{y\_ref\_mode} & \code{flat} & eau au repos : une ligne (\code{flat}, V12) ou la droite inclinée ajustée au repos (\code{tilted}, \S\ref{sec:tilted}) \\
+\code{temporal\_check} & \code{robust} & filtre du profil et test de saut de 300 px : \code{robust} ou exactement V12 (\code{v12}), \S\ref{sec:temporal} \\
+\code{dot\_enhance} & false & rehaussement des dots pour les scènes peu contrastées (doit correspondre à l'étalonnage) \\
+\code{dot\_enhance\_method} & \code{tophat} & \code{tophat} ou \code{channel} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[reading]}}\\
+\code{mode} & \code{seek} & \code{seek} saute à \code{t\_start} ; \code{sequential} décode depuis l'image 1 (parité stricte avec MATLAB) \\
+\code{decoder} & \code{opencv} & \code{opencv}, \code{auto}, \code{bt709}, \code{bt601} (\S\ref{sec:decoders}) ; utiliser \code{auto} pour tout nouveau travail \\
+\code{prefetch} & 4 & images décodées à l'avance dans un fil d'exécution (0 = désactivé ; mêmes résultats), \S\ref{sec:parallel} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[processing]}}\\
+\code{jobs} & \code{auto} & vidéos traitées en même temps : \code{auto} (selon cet ordinateur) ou un nombre ; 1 = l'une après l'autre \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[output]}}\\
+\code{save\_eta} & true & écrire le profil complet $\eta(x,t)$ \\
+\code{error\_type} & \code{std} & \code{std} (dispersion d'un cycle à l'autre) ou \code{sem} (erreur type de la moyenne) \\
+\code{amplitude\_method} & \code{peaks} & mesure de $\hat X$, $\hat Y$, $\hat\theta$ : \code{peaks} (moyenne des demi-amplitudes, V12), \code{rms} ($\sqrt2\times$RMS) ou \code{harmonic} (1\textsuperscript{er} harmonique), \S\ref{sec:metrics} \\
+\code{save\_figures} & true & écrire les figures \code{.png} \\
+\code{figure\_prefix} & \code{""} & inséré dans le nom des figures : \code{cm\_x\_064\_0960.png} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[display]}}\\
+\code{show\_frames} & false & fenêtre image par image de \code{slosh run} \\
+\code{step} & 1 & dessiner 1 image sur $N$ \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[calibration]}}\\
+\code{wall\_video}, \code{wall\_frame} & premier essai, 5 & vidéo et image des quatre clics \\
+\code{decay\_video} & la seule vidéo \code{*d} & vidéo de lâcher libre \\
+\code{rest\_start\_s}, \code{rest\_frames} & 9999, 180 & fenêtre de repos (au-delà de la fin = dernières images) \\
+\code{scale\_from} & walls & origine des mm/px : walls, dots, fixed, auto \\
+\code{px\_to\_mm} & 0.431034\ldots & échelle utilisée seulement avec \code{scale\_from = "fixed"} \\
+\code{dots\_distance\_mm} & --- & distance réelle entre les dots : échelle mesurée \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{[runs]}}\\
+\code{freq}, \code{t\_start}, \code{t\_end} & --- & une entrée par vidéo ; la fenêtre doit être le régime établi \\
+\bottomrule
+\end{longtable}
+}
+
+\begin{note}[Choisir \code{t\_start} et \code{t\_end}]
+Chaque moyenne et chaque barre d'erreur est calculée dans $[t_\text{start}, t_\text{end}]$.
+N'utiliser que la partie où l'oscillation est déjà établie, sans le transitoire
+de démarrage.
+\end{note}
+
+\begin{note}[Anciennes clés en portugais]
+Les fichiers écrits pour des versions antérieures (\code{[caminhos]}, \code{saida\_dados},
+\code{[ensaios]}, \code{t\_inicio}, \ldots) se chargent toujours ; \code{slosh run}
+indique les clés à renommer et la page Configuration les réécrit à l'enregistrement.
+\end{note}
+
+% ---------------------------------------------------------------------
+\section{L'interface graphique}\label{sec:gui}
+
+L'interface a une barre latérale avec les étapes \menu{Home}, \menu{Configuration},
+\menu{Calibration}, \menu{Processing}, \menu{Results}, \menu{Damping} et
+\menu{Duffing} (\key{Ctrl+1} \ldots\ \key{Ctrl+7}). \menu{View $\rightarrow$ Theme}
+bascule entre le thème sombre (par défaut), le thème clair et celui du système. Les
+erreurs inattendues sont affichées dans une boîte de dialogue avec les détails ; le
+programme reste ouvert.
+
+\paragraph{Les étapes du dossier dans la barre latérale.} Quand un dossier
+d'expérience est ouvert, chaque étape de la barre latérale indique où elle en est,
+comme la bande de progression de Home : \checkmark\ fait, un signe
+d'avertissement quand quelque chose reste à terminer, $\circ$ à faire, un tiret et
+du gris quand ce n'est pas encore possible ; au survol, ce qui manque
+(\emph{Processing 12/18} compte aussi les vidéos). L'état est relu chaque fois
+qu'un résultat, un étalonnage ou une configuration est enregistré. Une étape grise
+peut quand même être ouverte : sa page dit ce qu'il lui faut.
+
+\paragraph{Palette de commandes.} \key{Ctrl+K} (\menu{Go $\rightarrow$ Go to\ldots})
+ouvre une zone de recherche sur tout ce que la fenêtre sait faire : les pages, les
+menus, Start / Stop, les boutons de sélection de la file, les tracés de Results et,
+pour chaque vidéo de la configuration chargée (taper son code, \code{0960}) : sa
+ligne dans la file, sa série CM X, son $\eta(x,t)$, son replay, le fichier vidéo.
+Aussi les dossiers récents et les configurations. Les accents et la casse ne
+comptent pas, et des mots portugais et français trouvent les pages
+(\emph{calibração}, \emph{amortecimento}, \emph{résultats}). Entrée exécute la
+première ligne (ou celle choisie avec les flèches), Échap ferme.
+
+\paragraph{Reprendre là où on s'était arrêté.} À la fermeture, le programme retient
+la page affichée, le dossier ouvert dans Home et la page Results (les entrées
+chargées avec leurs noms, couleurs et colonnes, le tracé, les fréquences cochées,
+les options) ; le démarrage suivant les rouvre (pas quand un dossier est donné en
+ligne de commande ou déposé sur le lanceur). Ce qui n'existe plus est laissé de
+côté et nommé dans la barre d'état.
+
+\paragraph{Raccourcis clavier.} \menu{Help $\rightarrow$ Keyboard shortcuts}
+(\key{Ctrl+/}) les liste par page, avec un filtre. Parmi eux : \key{Ctrl+O}
+ouvrir le dossier des vidéos, \key{F5} actualiser, \key{Ctrl+L} bibliothèque,
+\key{Ctrl+E} exporter le replay, \key{F1} / \key{Shift+F1} manuel, \key{Ctrl+Q}
+quitter ; \key{Ctrl+S}, \key{Ctrl+Z}, \key{Ctrl+Y} sur Configuration ; \key{F},
+\key{Esc}, \key{Ctrl+Z} sur Calibration ; \key{F11} et $\leftarrow$ / $\rightarrow$
+sur Processing.
+
+\subsection{Guide de mise en place}\label{sec:gui-guide}
+
+Une vidéo n'est traitée qu'avec une configuration complète. Quand il n'y en a pas,
+ou qu'il lui manque quelque chose, une barre au-dessus des pages parcourt huit
+étapes : vidéos, cuve et hauteur d'eau, régions (ROI), fenêtres temporelles,
+dossier des résultats, enregistrement, étalonnage, traitement. Chaque étape ouvre sa
+page, met en évidence la partie du formulaire concernée et dit ce qui manque ; elle
+est faite quand sa vérification passe (\code{slosh.readiness}). On peut revenir à
+n'importe quelle étape et avancer jusqu'à la première non faite. Une nouvelle
+configuration a la largeur de la cuve et la hauteur d'eau \emph{non définies} (0)
+et les ROI à une valeur provisoire, pour que rien ne soit pris en silence d'une
+valeur par défaut. Pour les fenêtres temporelles, \menu{Show the motion over the
+video} trace la différence absolue moyenne entre images consécutives à chaque image
+clé (environ une par seconde, \code{slosh.motion}) dans la surface ROI (liquide) et
+la ROI des dots (cuve) : le régime établi est là où la courbe du liquide est plate ;
+un clic gauche fixe $t_\text{start}$, un clic droit $t_\text{end}$. Un essai ajouté
+commence avec la vidéo entière comme fenêtre (de 0 à sa durée), et les temps
+laissés vides sont aussi enregistrés comme la vidéo entière (la ligne d'état dit
+quels essais), à restreindre ensuite au régime établi. L'étalonnage suit
+l'enregistrement, puisqu'il est écrit dans le fichier. La dernière étape ouvre
+Processing avec les vidéos cochées ; le traitement ne démarre qu'avec \menu{Start}.
+
+\subsection{Home}\label{sec:gui-home}
+
+\paragraph{La première étape : ouvrir le dossier des vidéos.} La page d'accueil
+commence par \emph{Start here: open the folder of the videos} et le bouton
+\menu{Open the videos folder\ldots} (\key{Ctrl+O}, aussi \menu{File} $\to$
+\menu{Open the videos folder\ldots}) : choisir le dossier qui contient les
+vidéos d'une série (par exemple
+\code{\ldots\textbackslash 0\_64\_por\_cento\textbackslash 4000}), ou le déposer
+sur la fenêtre. Home montre alors ses vidéos, son étalonnage et ses résultats, et
+l'étape suivante à faire.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home.png}
+\caption{Page Home : le dossier de l'expérience avec les vidéos par fréquence ($\Omega$
+tiré du nom du fichier), la vidéo de lâcher libre, les étalonnages et les résultats.
+L'aperçu montre la première image et les métadonnées de la vidéo sélectionnée.}
+\end{figure}
+
+\paragraph{Le laboratoire d'un coup d'\oe il.} Sans dossier ouvert, Home montre
+toutes les séries que le programme connaît (bibliothèque, configurations récentes
+et d'exemple) dont les vidéos ou les résultats sont sur cet ordinateur : une carte
+par série (nom, hauteur d'eau, \emph{processed n/N}, date du dernier traitement,
+sa courbe $\hat X$ en petit, ce qui reste à faire, un bouton avec l'étape suivante ;
+un clic ouvre son dossier ; \menu{\dots} ou un clic droit donne ses raccourcis,
+ci-dessous), les points en attente de toutes les séries avec leurs boutons,
+l'activité récente de toutes les séries et, dès que deux séries ou plus sont
+traitées, leurs courbes $\hat X\times\Omega$ ensemble (un clic les ouvre sur la
+page Results). Elle est lue en arrière-plan, de nouveau en y revenant
+(\menu{\guilsinglleft{} All series}) et quand quelque chose est enregistré
+pendant qu'elle est affichée ; deux configurations écrivant dans le même dossier
+de résultats comptent comme une seule série.
+
+\paragraph{Vue d'ensemble d'une série.} Le dossier d'une série s'ouvre sur
+l'onglet \menu{Overview} : la série (nom, description, hauteur d'eau, largeur de la
+cuve, $f_1$, les essais et leur plage de $\Omega$, la configuration, $\varepsilon$
+de l'ajustement de Duffing s'il est enregistré) ; un grand bouton avec l'étape
+suivante, la première étape non faite de la bande de progression (\emph{Calibrate
+the setup}, \emph{Process the 3 videos left}, \emph{Fit the Duffing
+oscillator}\ldots) ; les courbes de réponse $\hat X$, $\Delta\varphi$ et $\hat Y$
+en fonction de $\Omega$ (un clic ouvre la courbe sur la page Results) ;
+\emph{To do}, chaque point avec le bouton qui le règle (vidéos non traitées,
+traitées avec d'autres réglages, en échec lors de leur dernier traitement ou avec
+des avertissements de qualité, vidéos que la configuration ne liste pas, noms hors
+du motif, étalonnage absent ou suspect, configuration incomplète) ; et les
+dernières lignes de l'historique des traitements (\S\ref{sec:history}). Elle n'est
+lue qu'à partir de petits fichiers, de nouveau à chaque changement du dossier.
+
+\paragraph{Raccourcis d'une série.} Sous les informations de l'Overview, et dans
+le menu de chaque carte de la page d'accueil, seulement ceux qui s'appliquent :
+\menu{Show in Results} ; \menu{Process the N videos left\ldots} et
+\menu{Process the N videos out of date again\ldots} (cartes seulement : ils
+cochent exactement celles-là sur Processing) ; \menu{Summary of the last
+run\ldots}, le tableau de fin de file refait à partir de l'historique des
+traitements, donc disponible même après la fermeture du programme ;
+\menu{Full history\ldots} ; \menu{Export the figures\ldots}, toutes les courbes
+de réponse de la série ($\hat X$, $\Delta\varphi$, $\hat Y$, crêtes,
+$\hat\theta$\ldots) d'un coup sous la forme \code{<series>\_<curve>.<format>},
+dessinées par la page Results avec le style de \menu{Save figure} (taille,
+police, format, aspect LaTeX) ; \menu{New series from this one\ldots}, qui
+demande le dossier des nouvelles vidéos et ouvre pour elles une nouvelle
+configuration avec cette série choisie dans la barre \emph{Start from an existing
+series} (\S\ref{sec:gui-config}) : indiquer la hauteur d'eau et \menu{Copy its
+settings} ; \menu{Open the results folder}. Un dossier qui n'est pas une série,
+et un fichier déposé, s'ouvrent sur l'onglet \menu{Files}, le navigateur
+ci-dessous.
+
+\paragraph{Vidéos.} L'onglet \menu{Videos} montre les vidéos en images (leur
+première image), classées par $\Omega$ avec le lâcher libre en dernier, chacune
+avec son code, $\Omega$ et son état : \checkmark\ traitée, un signe
+d'avertissement quand il y a quelque chose à regarder (périmée, en échec,
+avertissements de qualité, absente de la configuration ; la raison au survol),
+$\circ$ pas encore traitée. Une vidéo sombre, vide ou mal cadrée se voit
+immédiatement. Un double clic ouvre la vidéo ; les vignettes sélectionnées sont
+les lignes sélectionnées (\menu{Process} agit sur elles) et un clic droit donne le
+menu des lignes. Les images sont créées en arrière-plan seulement pendant que
+l'onglet est affiché (environ 0.4~s par vidéo 4K) et gardées dans un cache de
+l'utilisateur (\code{\%LOCALAPPDATA\%\textbackslash slosh\textbackslash thumbnails},
+\code{\textasciitilde/.cache/slosh/thumbnails} ou \code{SLOSH\_THUMBS}), jamais à
+côté des vidéos ; une vidéo modifiée reçoit une nouvelle image.
+
+\begin{itemize}
+  \item \menu{Open another folder\ldots} (\key{Ctrl+O}), navigation avec le
+        bouton flèche, \menu{Refresh} (\key{F5}) ; les dossiers récents sont retenus.
+  \item Sous chaque dossier récent de la carte d'accueil, une ligne donne ses
+        vidéos, les essais traités et la date de sa dernière ouverture (par ex.
+        \emph{18 videos + free decay $\cdot$ processed 18/18 \checkmark{}
+        $\cdot$ opened today 14:02}). C'est ce que Home a lu la dernière fois que
+        le dossier a été affiché (mis à jour quand un résultat est enregistré
+        pendant qu'il est affiché), si bien que la carte s'ouvre tout de suite
+        sans parcourir les dossiers ; l'infobulle dit quand cela a été lu.
+  \item Un dossier glissé depuis l'Explorateur et déposé sur la fenêtre s'ouvre
+        dans Home, depuis n'importe quelle page sauf \menu{Results} (là, un dépôt
+        ajoute des données aux tracés). Un fichier déposé ouvre son dossier avec le
+        fichier sélectionné.
+  \item Ce manuel s'ouvre par \menu{Manual (PDF)} sur la carte d'accueil,
+        \menu{Manual} dans la barre d'un dossier ouvert, et \menu{Help} $\to$
+        \menu{Manual} (\key{F1}, depuis n'importe quelle page). Le PDF est cherché
+        dans \code{\$SLOSH\_MANUAL}, puis dans \code{docs/manual/} du dossier de
+        slosh, puis dans le paquet installé (\code{src/slosh/docs/}, copié là avant
+        de construire un wheel) ; tant qu'il n'y en a pas, l'interface dit où il est
+        attendu et comment le compiler.
+  \item Le \menu{?} à l'extrémité droite de la barre de menus (\menu{Help} $\to$
+        \menu{This page in the manual}, \key{Shift+F1} ; aussi un \menu{?} dans la
+        bibliothèque de configurations) ouvre ce manuel à la section de la page
+        affichée. Chaque \code{\textbackslash label\{sec:gui-\ldots\}} est une
+        destination nommée du PDF (hyperref \code{destlabel}) ; la visionneuse PDF
+        par défaut y est lancée quand c'est possible (Edge, Chrome, Firefox et
+        autres navigateurs, Acrobat, SumatraPDF, Evince, Okular). Une autre
+        visionneuse ouvre le PDF au début et la barre d'état nomme la section.
+  \item Une bande montre où en est l'expérience du dossier :
+        \menu{Configuration} $\to$ \menu{Calibration} $\to$ \menu{Processed
+        $n/N$} $\to$ \menu{Damping} $\to$ \menu{Duffing}. Chaque étape est lue sur
+        le disque : la configuration dont les vidéos sont dans le dossier (assez
+        complète pour traiter), son étalonnage slosh (vérifié par rapport à ses ROI),
+        les essais dont la série du CM est dans le dossier de données, les tableaux
+        d'amortissement (\code{damping\_decay.dat}, \code{damping\_effective.dat}) et
+        \code{duffing\_fit.dat}. Vert : fait ($\checkmark$) ; ambre : quelque chose
+        à terminer ; bleu : à faire ; gris : pas encore possible. L'infobulle dit ce
+        qui manque (vidéos non traitées, vidéos du dossier que la configuration ne
+        liste pas). Un clic ouvre la page de l'étape avec cette configuration ;
+        \menu{Configuration} sans configuration encore lance le guide de mise en
+        place. La bande est masquée dans un dossier sans vidéos.
+  \item Deux colonnes du tableau suivent chaque vidéo avec la même
+        configuration : \menu{Config} ($\checkmark$ un de ses essais ; pour une
+        vidéo de lâcher libre, traitée avec elle sur la page Damping ;
+        \emph{not in config} : \menu{Process} l'ajoute et le guide de mise en place
+        demande sa fenêtre temporelle ; --- pas encore de configuration) et
+        \menu{Result} (date de sa série du CM dans le dossier de données, ou --- ;
+        l'infobulle donne le fichier). Les deux se trient comme les autres colonnes
+        et sont relues quand un résultat est enregistré.
+  \item Un clic droit sur les lignes (ou la touche \key{Menu}) agit sur la
+        sélection ; un clic droit en dehors sélectionne seulement cette ligne.
+        \menu{Process} fait ce que fait le bouton \menu{Process} pour les vidéos
+        sélectionnées (les vidéos de lâcher libre vont à la page Damping).
+        \menu{Show in Results} envoie des fichiers \code{.dat}, des dossiers, et le
+        dossier de données des vidéos qui ont déjà un résultat (grisé quand il n'y a
+        rien à tracer). \menu{Open in file explorer} montre la ligne cliquée
+        sélectionnée dans l'Explorateur (Windows) ou le Finder (macOS) ; ailleurs
+        son dossier est ouvert. \menu{Copy path} (\key{Ctrl+Shift+C}) copie les
+        chemins complets, un par ligne.
+  \item Une vidéo dont le nom ne suit pas \code{<prefix>\_<freq>.mp4} n'entre
+        dans aucune configuration (les essais sont trouvés en remplaçant
+        \code{\{freq\}} dans le motif des vidéos). Home la signale : un
+        avertissement au-dessus du tableau et \emph{name outside pattern} dans la
+        colonne \menu{Config}. Cas typiques : \code{exp-0970.mp4},
+        \code{exp\_960.mp4}, \code{exp\_0.97.mp4}, \code{exp\_1000D.mp4},
+        \code{exp\_0950 (1).mp4}, un préfixe ou un format différent de celui de la
+        série. \menu{Rename to the pattern\ldots} (aussi dans le menu du clic droit)
+        les liste avec un nom proposé, donné seulement quand il est sans ambiguïté et
+        libre ; une supposition (trois chiffres, une copie \code{(1)}) n'est pas
+        cochée, et un nom peut être tapé par un double clic. Un nom déjà pris,
+        invalide ou encore hors du motif ne peut pas être coché. \textbf{Rien n'est
+        renommé avant le clic sur \menu{Rename N videos}}, et aucun fichier n'est
+        jamais remplacé ; les notes ou scripts qui utilisent les anciens noms ne les
+        trouveront plus.
+  \item Des pastilles résument le dossier : nombre de vidéos par fréquence et leur
+        plage de $\Omega$, vidéo de lâcher libre, étalonnage trouvé, dossiers de
+        résultats.
+  \item Le tableau peut être filtré par type et recherché par nom.
+  \item L'aperçu montre : première image, résolution, cadence, nombre d'images,
+        durée et codec d'une vidéo ; valeurs d'un étalonnage ; contenu d'un
+        \code{.dat} ; une figure.
+  \item \menu{Show in Results} envoie un fichier \code{.dat} ou un dossier de
+        résultats à la page Results.
+  \item \menu{Process all videos of the folder} ouvre Processing avec la
+        configuration dont les vidéos sont dans le dossier et toutes les vidéos
+        cochées (même celles déjà traitées). Avec des vidéos sélectionnées dans le
+        tableau (\key{Ctrl}+clic, \key{Shift}+clic, \key{Ctrl+A} ; l'aperçu montre
+        la dernière cliquée), le bouton devient \menu{Process N selected videos} et
+        seules celles-là sont cochées. Une boîte de dialogue montre d'abord la
+        configuration (à choisir quand plusieurs les utilisent), ce qui entre dans
+        la file et lesquelles de ces vidéos ont déjà des résultats (les traiter de
+        nouveau les remplace), et où vont les résultats : les dossiers de données et
+        de figures, qu'ils viennent du fichier ou aient été choisis dans
+        l'interface ; \menu{Results folder\ldots} les envoie ailleurs. Une vidéo
+        sélectionnée que la configuration ne liste pas y est ajoutée et le guide de
+        mise en place demande sa fenêtre temporelle. Rien ne démarre avant
+        \menu{Start}. Une vidéo de lâcher libre (\code{...d}) sélectionnée seule, ou
+        la seule vidéo du dossier, va plutôt à la page Damping (\menu{Process
+        <video> in Damping}), où elle est choisie ; avec des vidéos par fréquence,
+        elle est laissée hors de la file et la boîte de dialogue le dit.
+        Quand aucune configuration ne les utilise, il propose d'en créer une sur la
+        page Configuration, avec le motif des vidéos et un essai par vidéo déjà
+        remplis ; on indique ensuite la fenêtre de régime établi de chaque essai, la
+        hauteur d'eau et les ROI, puis on enregistre le fichier.
+\end{itemize}
+
+\subsection{Bibliothèque de configurations}\label{sec:gui-library}
+
+On garde une configuration par série d'essais (hauteur d'eau, taux de remplissage,
+colorant, position de la caméra). \menu{Library...} sur la page Configuration, ou
+\menu{File $\rightarrow$ Configuration library...} (\key{Ctrl+L}), liste toutes
+les configurations enregistrées avec ce qui les distingue : description, hauteur
+d'eau, essais et vidéos trouvés, filtre, étalonnage (slosh, MATLAB, aucun) et date,
+avec un champ de recherche.
+
+\begin{itemize}
+  \item \menu{Open} (ou un double clic) la modifie sur la page Configuration ;
+        \menu{Use in Processing} la charge là-bas.
+  \item \menu{Duplicate...} : une nouvelle configuration à partir de celle
+        sélectionnée, avec un nouveau nom, une nouvelle description et, au choix, une
+        autre hauteur d'eau. La copie garde le montage (ROI, détection, essais), reçoit
+        son propre dossier de résultats et garde les commentaires du fichier. À la
+        même hauteur d'eau elle garde l'étalonnage ; à une autre hauteur il faut
+        l'étalonner (y\_ref, parois et échelle changent).
+  \item \menu{Import MATLAB parameters...} : \S\ref{sec:config}.
+  \item \menu{Move to recycle bin} : les résultats et l'étalonnage ne sont pas touchés.
+\end{itemize}
+
+La bibliothèque n'est qu'un dossier de fichiers \code{.toml} : par défaut
+\code{configs/} de \slosh, ou un autre dossier choisi avec \menu{Change...} (par ex.
+un lecteur partagé). Les configurations du dossier d'expérience ouvert et les
+récentes sont aussi listées. Le champ \code{description} (page Configuration, sous
+le nom) est ce que la liste affiche pour distinguer des configurations semblables.
+
+\subsection{Configuration}\label{sec:gui-config}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{config_frame.png}
+\caption{Page Configuration, onglet \emph{Frame and ROIs} : le formulaire à gauche,
+une image d'une vidéo avec les deux ROI à droite. Un rectangle tracé sur l'image
+après \menu{Draw surface ROI} / \menu{Draw dots ROI} définit la ROI.}
+\end{figure}
+
+\code{y\_max\_search} compte les lignes depuis le haut de la surface ROI. Quand la
+surface ROI est tracée à la souris avec un autre haut (sur cet onglet ou sur la ROI
+view), \code{y\_max\_search} et ceux des fréquences du tableau des essais sont
+décalés d'autant, si bien que la limite reste sur la même ligne de la vidéo ; une
+valeur égale ou supérieure à la hauteur de la ROI reste « toute la ROI ». La ligne
+d'état donne la nouvelle valeur et \key{Ctrl+Z} annule ensemble la ROI et les
+limites. Taper dans les champs de la ROI ne les décale pas.
+
+Tout le \code{.toml} dans un formulaire ; \emph{Analyses} en haut choisit ce qui est
+calculé ($\hat X$, $\hat Y$, rotation $\theta$, \S\ref{sec:rotation}). La barre du
+haut choisit un fichier (même liste que sur Processing) et propose \menu{New\ldots}
+(modèle avec commentaires), \menu{Open\ldots}, \menu{Revert}, \menu{Save as\ldots}
+et \menu{Save} (\key{Ctrl+S}).
+
+\begin{note}[Comment fonctionne l'enregistrement]
+\menu{Save} vérifie d'abord la configuration exactement comme \code{slosh run} la
+lirait (il écrit une copie temporaire et la charge avec
+\code{slosh.config.load\_config}). Si quelque chose ne va pas, rien n'est écrit et
+\emph{tous} les problèmes sont listés d'un coup, dans une fenêtre flottante qu'on
+peut déplacer, redimensionner et fermer pendant qu'on corrige le formulaire (le
+premier problème reste sous le formulaire, avec \menu{Show the problems} pour
+rouvrir la liste) : chaque cellule erronée de chaque ligne d'essai, une clé
+manquante, une valeur hors limites. \code{load\_config} lui-même rassemble tous les
+problèmes d'un fichier (\code{ConfigError.errors}), si bien que \code{slosh run} et
+\code{slosh doctor} les signalent aussi ensemble. Les commentaires, l'ordre et
+l'alignement du fichier sont conservés : seules les valeurs modifiées sont
+réécrites (\code{tomlkit}). Une valeur par défaut n'est pas ajoutée à un fichier
+qui n'a pas la clé.
+\end{note}
+
+Les groupes du formulaire :
+
+\begin{description}
+  \item[Videos and results] nom, motif des vidéos (\menu{Pick a video\ldots}
+        transforme un fichier en motif avec \code{\{freq\}}), dossier des résultats
+        (\menu{Choose folder\ldots} crée \code{data/} et \code{figures/} ;
+        \menu{slosh results/} utilise \code{results/<name>} du dépôt), fichier
+        d'étalonnage.
+  \item[Tank and regions] largeur, hauteur d'eau et les deux ROI.
+  \item[Surface detection] filtre (canal et sens), seuil, couleurs du liquide et
+        de l'air (\menu{From calibration} copie celles mesurées), fenêtre de
+        recherche, \code{y\_max\_search}, marge aux parois, exclusion pour
+        crête/creux, rehaussement des dots.
+  \item[Video reading and outputs] décodeur, mode de lecture, \menu{Parallel videos}
+        (\code{[processing] jobs} : \emph{auto} d'après les c\oe urs et la mémoire de
+        chaque ordinateur, ou un nombre utilisé sur tous les ordinateurs), méthode
+        d'amplitude (\menu{Amplitude}, \S\ref{sec:metrics}), barres d'erreur,
+        fichiers, préfixe des figures.
+  \item[Calibration] la section \code{[calibration]}.
+  \item[Runs] une ligne par vidéo : $t_\text{start}$, $t_\text{end}$,
+        \code{y\_max\_search} et plage en x optionnels par fréquence, $\Omega$,
+        existence de la vidéo. \menu{Find videos} ajoute toutes les vidéos du motif.
+\end{description}
+
+\paragraph{Les boutons \textcircled{\scriptsize i}.} À côté des réglages de
+détection et de lecture, un résumé d'une ligne apparaît au survol ; un clic ouvre un
+panneau avec le détail de chaque option, l'option courante mise en évidence.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{info_popup.png}
+\caption{Panneau d'information du réglage du décodeur, l'option choisie mise en évidence.}
+\end{figure}
+
+\paragraph{ROI view (as processed).} Le deuxième onglet lance la détection sur
+l'image choisie avec les réglages du formulaire, avant l'enregistrement : il montre
+exactement ce que l'animation de Processing dessinerait (liquide, surface, parois,
+colonnes analysées, $y_\text{ref}$, dots, CM) et la fraction des colonnes où une
+surface a été trouvée. Comme une image seule n'a pas d'image précédente, la
+détection se fait en deux passes : d'abord sur toute la bande, puis dans la fenêtre
+normale autour de ce premier profil. Sans étalonnage utilisable, toute la ROI est
+explorée et ni parois ni CM ne sont dessinés. Les dots sont cherchés avec les
+gabarits et, quand un gabarit ne correspond pas, comme taches sombres (comme dans
+le traitement, \S\ref{sec:dots}).
+
+La surface ROI remplit cette vue, si bien qu'un pixel de la vidéo y est plus grand
+que sur l'image entière : c'est l'endroit pour ajuster finement la ROI.
+\menu{Draw the surface ROI here} et un rectangle tracé dans la vue définissent la
+surface ROI, en pixels de la vidéo ; \code{y\_max\_search}, compté depuis le haut de
+la ROI, est décalé pour garder sa ligne de la vidéo. Quand la vidéo affichée a sa
+propre plage en $x$ dans le tableau des essais, c'est cette plage qui change.
+\menu{Set y\_max\_search here} et un clic sur une ligne fixent \code{y\_max\_search}
+(celui de cette fréquence quand elle a le sien). \key{Esc} annule le tracé,
+\key{Ctrl+Z} défait la modification, et le pixel sous le pointeur est affiché dans
+les coordonnées de la vidéo, comme les champs de la ROI.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\textwidth]{config_roiview_crop.png}\hfill
+\includegraphics[width=0.48\textwidth]{config_channel_crop.png}
+\caption{ROI view de la même image. À gauche : telle que l'animation la dessine. À
+droite : avec \emph{Show the filter channel}, les niveaux de gris sur lesquels
+travaille le filtre (la surface doit être un bord net). Utile pour comparer filtres
+et décodeurs.}
+\end{figure}
+
+\paragraph{Annuler et rétablir.} $\curvearrowleft$ / $\curvearrowright$ dans la
+barre du haut, \key{Ctrl+Z} / \key{Ctrl+Y} (ou \key{Ctrl+Shift+Z}). Chaque
+modification du formulaire est une étape : un champ, une ROI tracée sur l'image,
+une cellule du tableau des essais, les réglages copiés d'une autre série. Dans un
+champ texte ou numérique, \key{Ctrl+Z} annule d'abord la saisie de ce champ, puis le
+formulaire. L'infobulle des boutons dit ce que change l'étape ; revenir au fichier
+tel qu'enregistré efface la marque de modification non enregistrée.
+
+\paragraph{Une nouvelle série à partir d'une série déjà réglée.} Tant qu'une
+nouvelle configuration n'est pas enregistrée, une barre propose \menu{Start from an
+existing series} : une configuration de la même cuve et de la même caméra, la
+hauteur d'eau de la nouvelle série, et \menu{Copy its settings}. Sont copiés : cuve,
+ROI, détection et filtre, lecture, sorties et choix d'étalonnage ; la nouvelle
+configuration garde son nom, ses vidéos et son dossier de résultats. Les essais sont
+les fréquences des nouvelles vidéos : celles que la série de base avait gardent
+leurs fenêtres temporelles, les autres sont listées pour être remplies, et les
+fréquences de base sans vidéo ici sont signalées. L'étalonnage lui-même n'est jamais
+copié : les nouvelles vidéos ont besoin du leur. Vérifier la surface ROI sur l'image
+des nouvelles vidéos (avec une autre hauteur d'eau, la ligne d'eau se déplace), puis
+étalonner. \key{Ctrl+Z} annule la copie.
+
+Autres détails : la molette fait défiler le formulaire et ne modifie jamais un champ
+qui n'a pas été cliqué ; quitter la page ou le programme avec des modifications non
+enregistrées demande d'abord confirmation ; \menu{Edit\ldots} sur la page
+Processing ouvre ici le même fichier.
+
+\subsection{Calibration}\label{sec:gui-calibration}
+
+L'étalonnage du \S\ref{sec:calibration} sur l'image, sans la ligne de commande.
+
+\begin{enumerate}
+  \item \textbf{Image avec la cuve au repos} : une vidéo de la série et une image
+        (par défaut \code{wall\_video}, \code{wall\_frame}). La molette zoome là où
+        est la souris, un glisser déplace l'image, \key{F} ajuste la vue à la
+        surface ROI.
+  \item \textbf{Points} : \menu{Left wall}, \menu{Right wall} (bords intérieurs),
+        \menu{Left dot}, \menu{Right dot}. En choisir un et le cliquer sur
+        l'image ; le point manquant suivant est choisi automatiquement. \emph{Snap
+        dots to their centre} déplace le clic sur le centre sombre du dot (le
+        détecteur de taches du suivi, sous-pixel), pour que le gabarit soit centré ;
+        \emph{Snap walls to the edge} sur le bord vertical le plus fort à moins de
+        12~px. Les points de l'étalonnage en usage sont chargés avec la page.
+  \item \textbf{Échelle} : parois (recommandé), dots ou fixe ; les trois valeurs et
+        leurs écarts sont affichés pendant le marquage.
+  \item \textbf{Surface de l'eau au repos} : détectée au repos sur la vidéo de
+        lâcher libre (recommandé : le même algorithme que le traitement) ou marquée à
+        la main (une ligne cliquée sur l'image ; la valeur détectée est quand même
+        indiquée).
+  \item \textbf{Centre de la cuve} : origine du CM horizontal, entre les dots (V12)
+        ou entre les parois (\S\ref{sec:metrics}). Les deux points milieux sont
+        dessinés sur l'image et leur distance est affichée (d'après les points
+        marqués, ou d'après l'étalonnage en usage). \menu{Save the choice to the
+        .toml} écrit tout de suite \code{[calibration] tank\_center} : aucun nouvel
+        étalonnage n'est nécessaire, puisque le suivi et les parois ne changent pas.
+  \item \textbf{Run} (dans un fil d'exécution, avec Cancel) : le résultat est
+        comparé à l'étalonnage en usage (y\_ref, centre de la cuve au repos,
+        décalages des parois, échelle, images avec les deux dots, couleurs au repos)
+        et le profil médian, $y_\text{ref}$, le centre et les colonnes analysées sont
+        dessinés sur l'image ; la première image de repos de la vidéo de lâcher peut
+        être affichée dans la ROI.
+  \item \textbf{Save calibration} : \code{calibration.json} et
+        \code{calibration\_check.png} là où la configuration les attend ; les
+        réglages utilisés sont écrits dans \code{[calibration]} du \code{.toml}
+        (commentaires et fins de ligne conservés). Processing le recharge. Modifier
+        quoi que ce soit après un calcul demande de le relancer.
+\end{enumerate}
+
+\key{Ctrl+Z} / \key{Ctrl+Y} (et les boutons de la barre du haut) annulent et
+rétablissent chaque clic et chaque choix (échelle, eau au repos, centre, images de
+repos).
+
+\paragraph{Vérification de l'étalonnage en usage.} Sur chaque image affichée,
+l'étalonnage en usage est dessiné par-dessus (bleu foncé, pointillés : parois, dots
+au repos, eau au repos, centre) avec ce que montre l'image (vert : les bords des
+parois, les dots, l'eau au repos trouvés là), et vérifié (\code{slosh.calcheck}).
+Le verdict, \emph{ok} ou \emph{suspect}, est dans la barre du haut et, avec les
+raisons, sous le titre :
+
+\begin{itemize}
+  \item parois prises de \code{offsets\_paredes.mat} de MATLAB au lieu d'être marquées sur ce montage ;
+  \item une échelle fixe, ou l'échelle des dots, à plus de 0.5\,\% de l'échelle donnée par les parois ;
+  \item une paroi à plus de 3~px de l'endroit où l'étalonnage la place ; les dots
+        pas à leur distance au repos ($\pm$4~px : la caméra a bougé ou zoomé) ;
+        l'eau au repos à plus de 6~px de $y_\text{ref}$ ;
+  \item des ROI ou un rehaussement des dots différents de ceux de l'étalonnage.
+\end{itemize}
+
+Une image où la cuve est à quelques pixels du repos (les premières images d'une
+vidéo forcée) est prise en compte : les parois sont comparées à la cuve là où les
+dots la placent. Rien n'est corrigé : \emph{suspect} veut dire refaire l'étalonnage
+(la règle expérimentale du \S\ref{sec:calibration}). La pastille d'étalonnage de la
+page Processing montre le même verdict à partir des seuls fichiers.
+
+\subsection{Processing}\label{sec:gui-processing}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{processing.png}
+\caption{Page Processing après un traitement, en relecture de l'image 151 sur 240 :
+file et journal à gauche, l'animation au centre avec la barre de replay, les
+courbes CM X et CM Y synchronisées avec l'image relue, et le panneau Information.}
+\end{figure}
+
+\paragraph{Barre de configuration.} Choisir le \code{.toml} : la liste contient les
+configurations du dossier ouvert, les récentes et celles de \code{configs/} ; celle
+dont les vidéos sont dans le dossier ouvert dans Home est choisie automatiquement.
+Une configuration d'autres vidéos n'est jamais chargée d'elle-même : pour un dossier
+de vidéos qu'aucune configuration n'utilise, la page reste vide avec \menu{Create a
+configuration\ldots} (le guide de mise en place, section~\ref{sec:gui-guide}).
+Start est bloqué tant que la configuration est incomplète (largeur de la cuve ou
+hauteur d'eau non définie, une ROI non tracée ou hors de l'image, pas d'étalonnage
+ou un étalonnage fait pour d'autres ROI) ; \emph{Not ready} dit pourquoi et
+\menu{Fix} ouvre le guide à cette étape. \code{slosh run} refuse lui aussi une
+configuration incomplète. Des pastilles indiquent si chaque vidéo existe, si
+l'étalonnage est utilisable, le filtre / décodeur / hauteur d'eau / méthode
+d'amplitude / type d'erreur, et où vont les résultats. \menu{Results
+folder\ldots} $\to$ \menu{Save the results in another folder\ldots} enregistre les
+résultats de cette configuration ailleurs sans modifier le fichier ni toucher aux
+vidéos (retenu par configuration ; \menu{Save the results in the folders of the
+configuration file} l'annule).
+
+\paragraph{File d'attente.} Chaque essai avec $\Omega$ et son état : \emph{Waiting \#n},
+\emph{Running x\%}, \emph{Done}, \emph{Failed}, \emph{Stopped --- restarts from
+the beginning} (il reste coché ; rien du traitement interrompu n'est conservé),
+\emph{Video not found}. \menu{All}, \menu{None} et \menu{Not processed} aident à
+cocher. On peut cocher ou décocher des vidéos pendant que la file tourne.
+\textbf{Une vidéo qui échoue} reçoit au-dessus de la file un message qui
+l'explique simplement (\code{slosh.errors}) et propose en boutons ce qui la
+règle : \menu{Show in file explorer}, \menu{Try another decoder} (cette vidéo
+seulement ; la configuration n'est pas modifiée), \menu{Edit the time window},
+\menu{Edit the ROIs}, \menu{Open Calibration}, \menu{One video at a time},
+\menu{Another results folder\ldots}, \menu{Try again}, \menu{Skip}, \menu{Show in
+the log} (la trace d'appels) et \menu{Copy the error}. Une vidéo qui ne s'ouvre pas
+est distinguée : \emph{missing} (déplacée, disque non connecté) ou \emph{could not
+be read} (copie en cours, fichier endommagé ; un autre décodeur la lit souvent).
+Le message disparaît quand la vidéo est traitée, ou avec $\times$.
+\textbf{Résultats périmés} : chaque vidéo enregistrée garde, dans son
+\code{result\_<f>.npz}, les réglages avec lesquels elle a été traitée (ROI, fenêtre
+temporelle, cuve, filtre et détection, décodeur, centre de la cuve, analyses,
+barres d'erreur, méthode d'amplitude, une empreinte du fichier d'étalonnage, et si
+seules quelques images ont été traitées). Une vidéo traitée avec d'autres réglages
+que ceux de la configuration actuelle affiche \emph{Not selected $\cdot$ outdated}
+(ce qui a changé au survol) ; une pastille \emph{N videos outdated --- tick them} et
+le bouton \menu{Outdated (N)} ne cochent que celles-là. Les résultats enregistrés
+avant l'existence de cet enregistrement ne sont pas jugés. Pendant le traitement, la
+ligne au-dessus de la liste donne le temps restant de toute la file : les images
+encore à traiter (le reste des vidéos en cours et les fenêtres temporelles de celles
+en attente) divisées par les images par seconde du traitement (la somme des vitesses
+des vidéos en cours). Une vidéo avec trop d'images défectueuses reçoit un signe
+d'avertissement après son état, en direct et une fois terminée (\S\ref{sec:quality}).
+
+\paragraph{Animation.} Le même dessin que \code{MOSTRAR\_FRAMES} de MATLAB :
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Élément & Signification \\
+\midrule
+couleur translucide & liquide, de la surface jusqu'à \code{y\_max\_search} \\
+ligne rouge & profil de surface détecté (filtré) \\
+ligne orange en tirets & ligne de l'eau au repos $y_\text{ref}$ \\
+lignes verticales bleues & parois intérieures (d'après le centre de la cuve et les décalages des parois) \\
+lignes verticales cyan & première/dernière colonne analysée (parois moins \code{wall\_margin\_px}) \\
+ligne verte en tirets & centre de la cuve sur cette image (dots ou parois, \code{[calibration] tank\_center}) \\
+ligne magenta en pointillés & centre de la cuve au repos \\
+pointillés blancs pâles & centre de la ROI (fixe ; pas la cuve) \\
+cercles verts & dots suivis \\
+disque bleu & centre de masse \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Panneaux.} \emph{Queue}, \emph{Log}, \emph{CM X}, \emph{Tank} (la position
+de la cuve, c'est-à-dire le forçage mesuré à partir des dots), \emph{CM Y} (masqué
+par défaut) et \emph{Information} sont ancrables : tirer un bord pour redimensionner,
+tirer un titre pour déplacer un panneau ou l'empiler en onglet, $\times$ le ferme,
+le menu \menu{Panels} le rouvre ou rétablit la disposition par défaut.
+\menu{Animation only} (\key{F11}, ou un double clic sur l'animation) masque tous les
+panneaux et la même action les ramène. La disposition est retenue d'une session à
+l'autre.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{processing_focus.png}
+\caption{Mode \emph{Animation only}.}
+\end{figure}
+
+\paragraph{Replay.} Chaque image de l'animation est enregistrée dans un cache
+temporaire, si bien qu'on peut parcourir les vidéos traitées pendant cette session,
+même pendant que les images suivantes sont encore en cours de traitement :
+
+\begin{itemize}
+  \item tirer le curseur ou cliquer n'importe où dessus (il saute à ce point) ;
+        \key{$\leftarrow$}/\key{$\rightarrow$} après avoir cliqué sur l'animation
+        (\key{Shift} = 10 images) ; \menu{Play} de 0.1$\times$ à 4$\times$ ;
+  \item la liste de gauche choisit l'enregistrement (les vidéos arrêtées et en échec
+        sont conservées, utile pour voir où la détection a échoué) ;
+  \item les panneaux CM X, Tank et CM Y suivent le curseur : 10~s autour de l'image
+        relue avec un repère ; cliquer sur une courbe du CM amène la vidéo à cet
+        instant ;
+  \item \menu{Live} revient à l'image en cours de traitement.
+\end{itemize}
+
+\begin{note}[Où se trouve le replay]
+Les images sont des fichiers JPEG (environ 25~ko chacun, environ 40~Mo par vidéo de
+1800 images) dans \code{<system temp>/slosh-replay-cache/session-<pid>-*}, plus les
+données de superposition en mémoire. L'écriture coûte environ 3~ms par image dans le
+fil de travail. Le dossier est supprimé à la fermeture du programme ; les dossiers
+laissés par un plantage sont supprimés au démarrage suivant (un fichier verrou
+distingue les sessions actives). Au-delà de 6~Go, les enregistrements les plus
+anciens sont abandonnés. Le bouton corbeille les supprime plus tôt, et \menu{Replay}
+dans la barre du bas désactive l'enregistrement. Ces fichiers ne sont jamais des
+résultats.
+\end{note}
+
+\paragraph{Export.} Le bouton d'enregistrement de la barre de replay (ou \menu{File
+$\rightarrow$ Export replay\ldots}, \key{Ctrl+E}) écrit un enregistrement en vidéo
+ou une seule image en PNG.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{export_dialog.png}
+\caption{Boîte de dialogue d'export.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Frames} : plage de l'enregistrement (\menu{All}, \menu{From the current frame}).
+  \item \textbf{Speed} : de 0.1$\times$ à 4$\times$ le temps réel. Au-dessus de
+        60~images/s en sortie, des images sont sautées au lieu d'augmenter la cadence.
+  \item \textbf{Size} : 1$\times$, 1.5$\times$, 2$\times$ l'image enregistrée
+        (l'animation garde la ROI à demi-résolution, donc 2$\times$ correspond
+        environ à la taille d'origine de la ROI).
+  \item \textbf{Show} : superposition de la détection, ligne de légende, courbes
+        CM X et CM Y sous l'image (synchronisées, fenêtre de 10~s).
+  \item \textbf{File} : \code{.mp4} (H.264 via PyAV ; MPEG-4 Part~2 si H.264 n'est
+        pas disponible) ou \code{.avi} (MPEG-4). Le fichier est écrit sous un nom
+        temporaire et renommé à la fin, si bien qu'un export annulé ne laisse rien
+        derrière lui.
+\end{itemize}
+
+\paragraph{Analyse de la rotation.}\label{sec:rotation-anim} Avec \code{[analysis]
+rotation} activé, l'animation dessine la cuve là où elle est : les parois, les
+limites de détection et le centre de la cuve s'inclinent de l'angle de la cuve (le
+dernier angle mesuré), la ligne de l'eau au repos de l'étalonnage tourne avec elle,
+la droite des dots est en tirets (son angle par rapport au repos est $\theta$) et la
+légende donne $\theta$, ou « $\theta$ = --- » sur une image où un dot a été
+reconstruit. La ligne magenta en pointillés, le centre de la cuve au repos,
+appartient au laboratoire et reste verticale. Un panneau \menu{Angle $\theta$} (case
+\menu{Tank angle}) suit $\theta$ en direct et en replay, avec les mêmes lacunes que
+\code{angle\_<f>.dat} ; il n'est proposé que pour une configuration avec l'analyse
+de rotation activée. La file montre $\hat\theta$ avec les autres résultats d'une
+vidéo.
+
+\paragraph{Qualité.}\label{sec:quality} Chaque image dit ce qui a dû y être
+reconstruit ou y a été perdu. Comptés sur la vidéo, le panneau Information donne
+\emph{ok so far} ou les avertissements, et la file met un signe d'avertissement après
+l'état de la vidéo (raisons au survol) quand un compte dépasse sa limite ; rien n'est
+dit avant 60 images. Les avertissements sont écrits dans le \menu{Log} à la fin de
+la vidéo ; ils ne changent jamais les résultats.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Vérification & Sur une image & Limite \\
+\midrule
+un dot reconstruit & un dot non trouvé (ou violant la contrainte de rigidité), reconstruit à partir de l'autre & 5\,\% \\
+aucun dot trouvé & les deux perdus : la position de la cuve de l'image précédente est gardée & 1\,\% \\
+surface perdue & surface analysée mais pas de CM & 5\,\% \\
+profil précédent gardé & la vérification temporelle a gardé le profil de l'image précédente & 5\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Fin de la file.} Avec \menu{Notify} coché (barre du bas), quand la file
+se termine et que la fenêtre n'est pas au premier plan, une notification du système
+dit combien de vidéos ont été traitées, ont échoué ou ont des avertissements de
+qualité (un clic ramène la fenêtre) et le bouton de la barre des tâches clignote.
+Sous Windows, le bouton de la barre des tâches montre toujours la progression de la
+file (jaune en pause, rouge après un échec). Une fenêtre de \emph{résumé} liste
+ensuite les vidéos du traitement : $\Omega$, état, $\hat X$, $\Delta\varphi$, $\hat Y$
+(et $\hat\theta$ avec l'analyse de rotation), durée du traitement et les
+avertissements ou l'erreur, colorés quand quelque chose s'est mal passé.
+\menu{Show in Results} ouvre la page Results et \menu{Copy table} la copie, séparée
+par des tabulations, pour un tableur. Elle ne s'ouvre pas après \menu{Stop}, peut
+être désactivée dans la fenêtre, et \menu{Summary} (barre du bas) la rouvre.
+
+\paragraph{Barre du bas.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion}
+(= les panneaux) et \menu{Frame animation} choisissent ce qui est affiché et ne
+changent jamais les résultats. Activer CM Y fait de la place en réduisant CM X et
+Tank : les trois se partagent la hauteur qu'avaient les courbes (chacune garde une
+hauteur lisible) et l'animation garde sa taille ; le désactiver rend la place.
+Désactiver l'animation économise le temps de dessin (environ 4~ms par image) ;
+fermer des panneaux n'accélère pas le traitement. \menu{Frames} limite chaque vidéo
+pour un test rapide (\emph{all} = toute la fenêtre). Le nombre de vidéos traitées en
+même temps est \menu{Parallel videos} de la configuration (page Configuration ;
+\emph{auto} = selon cet ordinateur, \S\ref{sec:parallel} ; 1 = l'une après
+l'autre), affiché sur la pastille de la configuration ; après une erreur de mémoire,
+\menu{One video at a time} fixe 1 pour cette session seulement. \menu{Start},
+\menu{Pause}/\menu{Resume}, \menu{Next frame} (en pause, une vidéo à la fois
+seulement) et \menu{Stop} (les vidéos en cours ne sont pas enregistrées ; les vidéos
+terminées gardent leurs résultats). Stop est aussi vérifié avant et après
+l'ouverture d'une vidéo, si bien qu'il n'attend pas la première image d'un fichier
+4K. Quoi qui termine le traitement (fin de la file, Stop, une erreur hors d'une
+vidéo, un processus enfant qui meurt), aucune vidéo ne reste \emph{Running} : une
+vidéo inachevée revient à \emph{Stopped}, ou à \emph{Failed} avec l'erreur, aussi
+écrite dans le \menu{Log}. Dans la liste du replay, une vidéo interrompue est nommée
+\emph{$\cdot$ stopped (partial)} ou \emph{$\cdot$ failed (partial)}.
+
+\paragraph{Fermer la fenêtre.} Pendant un traitement, la fenêtre demande d'abord
+confirmation, et les questions sur une configuration ou un étalonnage non enregistré
+viennent \emph{avant} que quoi que ce soit ne soit arrêté : \menu{No} ou
+\menu{Cancel} laisse le traitement continuer. Ensuite le traitement est arrêté et la
+fenêtre attend qu'il se termine vraiment (sans se figer) puis se ferme d'elle-même.
+
+\paragraph{Plusieurs vidéos à la fois.} La file montre le pourcentage de chaque
+vidéo en cours ; l'animation, les courbes du CM, la liste du replay et le panneau
+Information suivent celle marquée $\odot$. Un \textbf{double clic} sur une autre
+vidéo en cours la suit. Pause et Stop agissent sur toutes. Le replay garde chaque
+image de chaque vidéo : les processus enfants écrivent les images directement dans
+le cache de la session, si bien qu'aucune image ne passe d'un processus à l'autre.
+
+\begin{note}[Séries partielles]
+Quand seules certaines fréquences sont traitées (ici ou avec \code{slosh run
+--freq}), les fichiers de réponse sont \emph{fusionnés} : les lignes des fréquences
+traitées sont remplacées, les autres sont gardées, les lignes restent dans l'ordre
+de $\Omega$, et les figures de réponse sont redessinées à partir des fichiers
+fusionnés. \code{slosh run --replace-summary} repart de fichiers de réponse vides.
+\end{note}
+
+\paragraph{Historique des traitements.}\label{sec:history} Chaque vidéo traitée ou
+en échec (ligne de commande, interface, processus parallèle) ajoute une ligne à
+\code{processing\_history.jsonl} dans le dossier des résultats : quand, qui (nom
+d'utilisateur de l'ordinateur), sur quel ordinateur, versions de slosh et de
+Python, interface ou ligne de commande, la vidéo (chemin, taille, date), le fichier
+de configuration et les réglages utilisés, les images, les résultats ($\hat X$,
+$\Delta\varphi$, $\hat Y$, crêtes, $\hat\theta$ avec leurs erreurs) et les
+avertissements de qualité, ou l'erreur, et le traitement auquel elle appartient (un
+identifiant par \menu{Start} de la file ou par \code{slosh run} ; pour les lignes
+plus anciennes, celles distantes de moins d'une heure), à partir duquel Home
+remontre le résumé du dernier traitement. Le \code{.toml} et le
+\code{calibration.json} exacts utilisés sont gardés dans \code{data/history/} sous
+les noms \code{config\_<hash>.toml} et \code{calibration\_<hash>.json}, si bien
+qu'une figure d'article peut être reliée aux fichiers qui l'ont produite même après
+leur modification. Rien n'en est supprimé. \menu{History\ldots} (et \menu{File
+$\rightarrow$ Processing history\ldots}) l'affiche en tableau avec un filtre,
+\menu{Open the configuration used} et \menu{Copy table} ; \code{slosh history
+<config>} l'imprime.
+
+\subsection{Results}\label{sec:gui-results}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_response.png}
+\caption{Page Results avec une série complète de MATLAB V12 chargée : déphasage du
+CM par rapport à la cuve. Le passage par $-90^\circ$ marque la résonance.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Chargement} : \menu{Add folder\ldots} (noms de slosh ou
+        \code{dados\_*.dat} de MATLAB ; un dossier sans \code{.dat} ajoute chacun de
+        ses sous-dossiers qui en contient), \menu{Add files\ldots}, glisser-déposer,
+        \menu{Show in Results} dans Home, et automatiquement après chaque vidéo
+        terminée sur la page Processing.
+  \item \textbf{Superposition} : chaque entrée cochée est tracée sur les mêmes axes
+        (comparer des hauteurs d'eau, Python et MATLAB, des fréquences). Un double
+        clic renomme, un clic droit change la couleur ou supprime.
+  \item \textbf{Tracés} : courbes de réponse $\times\,\Omega$ (déphasage,
+        $\hat X$, $\hat Y$, crêtes/creux, hauteur de vague, crête/creux en mm,
+        moyenne de $|\Delta X|$ et $|\Delta Y|$, barres d'erreur optionnelles) ;
+        séries temporelles par fréquence (CM X, CM Y, cuve, amplitude aux parois,
+        crêtes/creux, boucle d'hystérésis CM $\times$ cuve ; \menu{Align start}) ;
+        la surface libre $\eta(x,t)$ en carte espace-temps et son profil $\eta(x)$ à
+        un instant ; tout autre \code{.dat} (colonne 1 = $x$) et les tableaux
+        ci-dessous.
+  \item \textbf{Surface libre $\eta(x,t)$} : le profil d'une vidéo en carte,
+        position le long de la cuve $\times$ temps, colorée par $\zeta=\eta-h$
+        (rouge au-dessus du niveau moyen $h$, bleu en dessous, l'échelle de couleur
+        au 99\textsuperscript{e} centile de $|\zeta|$ ; la couleur de fond là où la
+        surface n'a pas été détectée). Elle est lue dans \code{result\_<f>.npz}
+        (position en mm, temps en s) ou dans \code{eta\_profile\_<f>.dat} /
+        \code{dados\_eta\_perfil\_<f>.dat} de MATLAB (position en fraction de la
+        largeur ; le temps de la fenêtre du CM quand elle a autant d'images). Le
+        survol donne $\xi$, $t$, $\zeta$ et $\eta$. Une fréquence à la fois.
+  \item \textbf{Profil de la surface libre $\eta(x)$} : la surface libre d'une
+        image en courbe continue, le long de la cuve de $0$ à $L$ (l'axe n'indique
+        que $0$ et $L$). La détection donne un échantillon par colonne de pixels avec
+        des hauteurs en pixels entiers, un escalier ; la courbe passe par le centre
+        de chaque marche avec une cubique monotone (PCHIP, sans dépassement), si bien
+        qu'elle reste à moins d'un pixel des échantillons. Elle ne couvre que la
+        partie où la surface a été détectée : rien n'est extrapolé vers les parois ;
+        une lacune intérieure est comblée et tracée en tirets. \menu{Instant}
+        choisit l'image, \menu{Detected points} montre les échantillons sous la
+        courbe, la ligne pointillée est le niveau moyen $h$ ; \menu{Export
+        data\ldots} écrit la courbe ($x/L$, $\eta$) et les échantillons de cet
+        instant.
+  \item \textbf{D'un point à sa vidéo} : un clic sur un point d'une courbe de
+        réponse ouvre un menu pour cette fréquence : ses séries temporelles, la
+        boucle d'hystérésis, $\eta(x,t)$, \menu{Replay in Processing} (vidéos
+        traitées depuis l'ouverture du programme, dont les résultats sont dans ce
+        dossier) et \menu{Open the video}. \menu{$\leftarrow$ back} revient à la
+        courbe de réponse.
+  \item \textbf{Différence} : avec deux entrées ou plus, \menu{Difference to} et une
+        entrée de référence ajoutent sous le tracé un panneau avec chaque courbe
+        moins la même courbe de la référence (même fréquence et même sous-courbe ; un
+        tableau venu d'ailleurs contre la seule courbe de la référence). La référence
+        est interpolée linéairement aux $x$ de l'autre courbe, jamais extrapolée ;
+        les barres d'erreur se combinent en $\sqrt{e_\text{ref}^2+e^2}$. Sous le
+        tracé : points comparés, moyenne, rms (aussi relatif au rms de la référence)
+        et $\max|\Delta|$.
+  \item \textbf{Tableaux venus d'ailleurs} (un article, MATLAB, un tableur, la
+        théorie) : \code{.dat}/\code{.txt} (espaces ou tabulations ; une dernière
+        ligne de commentaire \code{\% omega X} nomme les colonnes), \code{.csv}
+        (séparateur \code{,} \code{;} ou tabulation détecté ; une virgule décimale
+        est lue, comme Excel l'écrit en portugais ou en français) et Excel
+        \code{.xlsx}/\code{.xlsm}, chaque feuille contenant des nombres (lu avec la
+        bibliothèque standard ; les formules donnent la valeur enregistrée par
+        Excel ; l'ancien \code{.xls} : l'enregistrer en \code{.xlsx} ou \code{.csv}).
+        Les lignes de titre sont sautées : la ligne au-dessus des premiers nombres
+        nomme les colonnes (lettres Excel pour une feuille, \code{B: X (\%)}).
+        Ajouter ou déposer un tableau ouvre une boîte de dialogue avec ses premières
+        lignes et une première proposition de courbes : une colonne nommée comme
+        \code{Omega}, \code{f/f1}, \code{freq} ou \code{time} est un $x$ et prend les
+        colonnes à sa droite (des blocs côte à côte de longueurs différentes
+        deviennent chacun une courbe) ; une colonne nommée \code{err}, \code{std} ou
+        $\sigma$ est la barre d'erreur. Par courbe : X, Y, barre d'erreur, légende.
+        Pour le tableau : \menu{Plot on} son propre tracé ou une courbe de réponse ou
+        une série temporelle de slosh (le tracé affiché sur la page est proposé, pour
+        comparer avec lui), marqueurs ou ligne, et facteurs d'unités ($x\times$,
+        $y\times$, par ex. mm $\to$ \% d'une cuve de 500~mm : $y \times 0.2$).
+        \menu{Apply} le dessine derrière la boîte de dialogue ; \menu{Cancel} remet
+        ce qu'il y avait. Clic droit sur l'entrée $\to$ \menu{Columns and
+        plot\ldots} le modifie plus tard ; son nom à gauche est la légende sauf si on
+        en tape une.
+  \item \textbf{Export data\ldots} écrit les courbes du tracé affiché, $x$, $y$ (et
+        erreur) de chacune côte à côte, en \code{.csv} (virgule, point décimal,
+        UTF-8), \code{.xlsx} ou \code{.dat} (\code{NaN} là où une courbe est plus
+        courte) : pour les tracer dans un autre programme, ou pour les modifier et
+        les recharger.
+  \item \textbf{Lecture des valeurs} : le survol marque le point le plus proche et
+        affiche ses valeurs ; \menu{Peaks} marque un maximum et un minimum par cycle
+        et donne leur moyenne, leur dispersion, la demi-amplitude et la période ;
+        zoom et déplacement ; \menu{Export data\ldots} écrit les nombres.
+  \item \textbf{Save figure\ldots} : taille et aspect d'abord, à partir d'un
+        préréglage (\emph{Screen / report} ; \emph{Article} une colonne 8.6~cm ou
+        deux colonnes 17.8~cm ; \emph{Thesis} 15~cm ; \emph{Slides} 16:9) : largeur
+        et hauteur en cm, police (sans empattement, \emph{aspect LaTeX} avec Computer
+        Modern, ou Times) et taille, format (PDF, SVG, EPS avec le texte gardé en
+        texte, ou PNG et sa résolution), titre (désactivé dans les préréglages
+        d'article : la légende de la figure le dit), légende, zoom courant. Modifier
+        un préréglage le rend \emph{Custom} ; le dernier choix est retenu. L'aspect
+        LaTeX utilise les polices propres à Matplotlib, aucune installation de TeX
+        n'est donc nécessaire ; marqueurs et lignes s'affinent sur une figure étroite.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_series.png}
+\caption{Vue des séries temporelles : CM horizontal à $\Omega=0.900$, fréquences choisies à gauche.}
+\end{figure}
+
+\subsection{Damping}\label{sec:gui-damping}
+
+La page mesure l'amortissement du premier mode uniquement sur les vidéos de lâcher
+libre (\code{...d}) (\code{slosh.damping}) ; les essais forcés n'ont pas de
+décroissance et ne sont pas utilisés.
+
+\paragraph{Lâcher libre} (Bäuerlein \& Avila 2021, \S3.3). Après l'arrêt du moteur,
+\begin{equation}
+  X(t) = C\,e^{-\delta_1 t}\cos(\omega_1 t + \varphi_0),
+\end{equation}
+si bien que les pics et creux $A_i$ du centre de masse vérifient
+$\ln|A_i| = \ln C - \delta_1 t_i$. L'arrêt est trouvé dans le mouvement de la cuve
+(son amplitude crête à crête glissante tombe définitivement sous 10\,\% du maximum)
+ou donné à la main ; un transitoire (2~s par défaut, vagues déferlantes) et les pics
+sous un seuil de bruit (0.3~mm par défaut) sont écartés ; pics et creux sont aussi
+ajustés séparément. $\gamma_1 = \delta_1/\omega_1$ ; le spectre de la décroissance a
+son pic en $\omega_1$. Les vidéos de lâcher (\code{...d}) sont traitées sur toute
+leur durée (\menu{Process}) ; les séries sont enregistrées sous
+\code{cm\_x\_1000d.dat} etc. et aucune courbe de réponse n'est modifiée.
+\menu{Other video...} traite n'importe quelle vidéo comme un lâcher ; un nom qui ne
+finit pas par \code{d} (un essai forcé) fait d'abord l'objet d'un avertissement, et
+le résultat est enregistré sous le code de lâcher, si bien qu'aucune série d'essai
+forcé n'est écrasée.
+
+\paragraph{Amortissement effectif (bibliothèque seulement).} En régime établi, la
+puissance fournie par la cuve égale la puissance dissipée. Pour l'oscillateur
+$\ddot x_1 + 2\delta_1\dot x_1 + \omega_1^2 x_1 = \Omega^2 x_a\cos\Omega t$ avec
+$X = c_1 x_1$, $c_1 = 8\tanh(\pi h/w)/(\pi^3 h/w)$, cela donne, indépendamment de
+la raideur,
+\begin{equation}
+  \gamma_\text{eff}(\Omega) = \frac{c_1\,\Omega}{2}\,\frac{A}{\hat X}\,\sin\varphi ,
+\end{equation}
+avec $A = x_a/w$ (ajusté sur la série de la cuve), $\hat X$ l'amplitude du CM et
+$\varphi = -\Delta\varphi$ le retard. À la résonance cela se réduit à
+$\hat X = c_1 A/(2\gamma)$. La relation linéaire
+$\tan\varphi = 2\gamma\Omega/(1-\Omega^2)$ n'est pas utilisée : avec un mode
+assouplissant, la résonance se trouve sous $\Omega = 1$ et elle donne des valeurs
+négatives à côté. Elle est gardée dans \code{slosh.damping.effective\_damping} (la
+page Duffing utilise les amplitudes de la cuve qu'elle mesure) mais n'est pas
+affichée sur la page d'amortissement.
+
+\paragraph{Keulegan.} Couches limites laminaires sur les parois mouillées et le fond
+(profondeur de la cuve $l$ perpendiculaire au mouvement, \code{[tank] breadth\_mm}),
+$k = \pi/w$ :
+\begin{equation}
+  \zeta_1 = 2k\sqrt{\frac{\nu}{2\omega_1}}\;
+  \frac{lw/2 + l\,(\sinh 2kh/2k - h) + w\sinh 2kh/2k}{l\,w\sinh 2kh},
+\end{equation}
+ce qui donne le $5.57\times10^{-3}$ de l'article pour $w = 0.5$, $h = 0.4$, $l = 0.05$~m.
+
+Onglets : $\delta_1$ en fonction de $\Omega$ (figure 7a de l'article : un point par
+vidéo de lâcher), la décroissance avec son enveloppe (figure 6b), l'ajustement
+log-linéaire et le spectre (figure 7b). \menu{Compare with...} superpose un autre
+dossier (par ex. \code{dados\_brutos} de MATLAB) ; \menu{Save tables} écrit
+\code{damping\_decay.dat}. Ligne de commande :
+\code{slosh damping <config> [--process-decay 1000d] [--save]}.
+
+\subsection{Duffing}\label{sec:gui-duffing}
+
+L'oscillateur de Duffing (Bäuerlein \& Avila 2021, éq.~4.9 ; \code{slosh.duffing})
+\begin{equation}
+  X'' + 2\gamma_1 X' + X + \varepsilon X^3 = c_1 A\,\Omega^2\cos\Omega t
+\end{equation}
+est ajusté sur la courbe de réponse $\hat X(\Omega)$ du centre de masse. Avec
+$X \approx \hat X\cos(\Omega t-\varphi)$, l'équilibrage harmonique donne une cubique
+en $u = \hat X^2$,
+\begin{equation}
+  \tfrac{9}{16}\varepsilon^2u^3 + \tfrac32\varepsilon(1-\Omega^2)u^2
+  + \big[(1-\Omega^2)^2 + (2\gamma_1\Omega)^2\big]u - (c_1A\Omega^2)^2 = 0,
+\end{equation}
+dont les racines positives sont les branches inférieure, supérieure et (dans
+l'hystérésis) instable ; $\tan\varphi = 2\gamma_1\Omega/(1-\Omega^2+\frac34\varepsilon\hat X^2)$
+et la courbe squelette est $\Omega^2 = 1+\frac34\varepsilon\hat X^2$
+($\varepsilon<0$ : assouplissant, $\varepsilon>0$ : raidissant).
+
+$\varepsilon$ et $\gamma_1$ sont ajustés ensemble (la hauteur du pic,
+$\hat X\approx c_1A/2\gamma_1$, est fixée par le seul amortissement) par moindres
+carrés sur le résidu implicite
+$r_k = (a_3u_k^3 + a_2u_k^2 + a_1u_k)/(c_1A\Omega_k^2)^2 - 1$, à partir d'une grille
+de points de départ, dans $-500\le\varepsilon\le200$ et
+$10^{-4}\le\gamma_1\le0.5$. L'intervalle à 95\,\% de $\varepsilon$ vient de la
+jacobienne à l'optimum. L'ajustement est \emph{refusé, avec la raison affichée},
+quand il y a trop peu de points, que l'optimiseur n'a pas convergé, qu'un paramètre
+est sur sa borne, que l'erreur moyenne sur $\hat X$ dépasse 15\,\%, ou que
+l'intervalle de $\varepsilon$ contient 0 et est plus large que $|\varepsilon|$. Ce
+sont les critères de \code{FIT\_EPS\_ALTURAS.m}, dont les valeurs sont reproduites.
+$A$ est \code{[tank] forcing\_pct}, sinon l'amplitude médiane mesurée sur la cuve.
+Ligne de commande : \code{slosh duffing <config> [--forcing A] [--gamma g] [--save]}.
+
+\subsection{Réglages retenus par l'interface}
+
+Stockés avec \code{QSettings} (organisation \code{slosh}, application
+\code{slosh-gui} ; le registre de Windows ou le fichier de réglages de la
+plate-forme) : dossiers récents, thème, configurations récentes, dossier de sortie
+par configuration, disposition des panneaux, options de la barre du bas, options
+d'export et dernier dossier d'export. Rien de cela ne change les résultats.
+
+% ---------------------------------------------------------------------
+\section{La ligne de commande}\label{sec:cli}
+
+\begin{lstlisting}
+slosh run configs/my_test.toml                    # every frequency
+slosh run configs/my_test.toml --freq 0960 0970   # only some
+slosh run configs/my_test.toml --max-frames 300   # quick test
+slosh run configs/my_test.toml --show-frames      # frame-by-frame window
+slosh run configs/my_test.toml --filter Lab_b_rise --decoder auto
+slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, test1/figures
+slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
+slosh bench configs/my_test.toml                  # best number of parallel videos here
+slosh filters configs/my_test.toml                # rank the filters and decoders
+slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
+slosh calibrate configs/my_test.toml
+slosh plot configs/my_test.toml                   # redraw figures from the .dat files
+slosh gui [folder]                                # graphical interface
+slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
+\end{lstlisting}
+
+\paragraph{Vérifier une installation.} \code{slosh doctor} (\menu{Help} $\to$
+\menu{Check installation...} dans l'interface, \code{slosh.doctor}) liste, avec
+ok / avertissement / problème et ce qu'il faut faire : Python et les bibliothèques,
+les moteurs vidéo (FFmpeg dans OpenCV, H.264 dans PyAV), les dossiers de l'espace de
+travail (\S\ref{sec:workspace}), le dossier temporaire et l'espace disque libre, et,
+pour chaque configuration de la bibliothèque, si le fichier s'ouvre, si les vidéos
+sont trouvées, si la première image se décode et si les ROI y tiennent, si la vidéo
+de lâcher libre existe, si l'étalonnage (\slosh{}, MATLAB ou aucun) correspond aux
+ROI, et si les dossiers de résultats sont accessibles en écriture. Les dossiers
+manquants sont créés ; le code de sortie vaut 1 quand quelque chose doit être
+corrigé.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Option de \code{slosh run} & Effet \\
+\midrule
+\code{--freq F [F ...]} & traiter seulement ces codes de fréquence \\
+\code{--max-frames N} & au plus $N$ images par vidéo (à partir de \code{t\_start}) \\
+\code{--read-mode seek|sequential} & remplace \code{[reading] mode} \\
+\code{--decoder opencv|auto|bt709|bt601} & remplace \code{[reading] decoder} \\
+\code{--filter MODE} & remplace \code{[detection] filter\_mode} \\
+\code{--output DIR} & résultats dans \code{DIR/data} et \code{DIR/figures} \\
+\code{--show-frames}, \code{--display-step N} & fenêtre de détection (\key{space} pause, \key{$\rightarrow$} image suivante, \key{q} fermer) \\
+\code{--no-figures} & ne pas écrire les fichiers \code{.png} \\
+\code{--replace-summary} & supprimer d'abord les fichiers de réponse (par défaut les lignes des autres fréquences sont gardées) \\
+\code{--y-ref-mode flat|tilted} & remplace \code{[detection] y\_ref\_mode} \\
+\code{--temporal-check robust|v12} & remplace \code{[detection] temporal\_check} \\
+\code{--tank-center dots|walls} & remplace \code{[calibration] tank\_center} \\
+\code{--jobs auto|N} & vidéos en même temps (\S\ref{sec:parallel}) ; \code{--show-frames} impose 1 \\
+\midrule
+Option de \code{slosh bench} & \\
+\midrule
+\code{--frames N}, \code{--max-jobs N} & images par vidéo dans chaque mesure (300), nombre maximal de vidéos simultanées à essayer \\
+\midrule
+Option de \code{slosh filters} & (\S\ref{sec:filter-rank}) \\
+\midrule
+\code{--freq F [F ...]}, \code{--all-videos} & vidéos classées (par défaut : trois réparties sur la série) \\
+\code{--filters}, \code{--decoders} & seulement ceux-ci (par défaut : tous les filtres à gradient, tous les décodeurs disponibles) \\
+\code{--pairs N}, \code{--top N} & paires d'images par vidéo (8), lignes affichées (10) \\
+\code{--csv FILE} & tous les scores, une ligne par vidéo $\times$ décodeur $\times$ filtre \\
+\midrule
+Option de \code{slosh plot} & \\
+\midrule
+\code{--data DIR}, \code{--out DIR} & lire / écrire d'autres dossiers (les dossiers MATLAB conviennent) \\
+\code{--freq}, \code{--response-only} & limiter les figures \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Sorties}\label{sec:outputs}
+
+Tout va dans \code{output\_data} ; les figures vont dans \code{output\_figures}.
+Les fichiers \code{.dat} sont du texte brut avec des colonnes séparées par des
+espaces (\code{numpy.loadtxt}, Excel, MATLAB).
+
+\subsection{Courbes de réponse (une ligne par fréquence)}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Fichier & Colonnes \\
+\midrule
+\code{response\_cm\_x.dat} & $\Omega$, $\hat X$ (\%), erreur \\
+\code{response\_cm\_y.dat} & $\Omega$, $\hat Y$ (\%), erreur \\
+\code{response\_surface.dat} & $\Omega$, crête, creux, hauteur de vague, erreur de la crête, erreur du creux (\% de $w$) \\
+\code{response\_phase.dat} & $\Omega$, déphasage CM--cuve (degrés), erreur \\
+\code{response\_crest\_trough\_mm.dat} & $\Omega$, crête (mm), creux (mm, négatif) \\
+\code{response\_wave\_height.dat} & $\Omega$, hauteur de vague (mm), hauteur de vague (\% de $w$) \\
+\code{response\_mean\_abs\_cm\_x.dat}, \code{\_cm\_y} & $\Omega$, déplacement absolu moyen du CM (mm) \\
+\code{response\_angle.dat} & $\Omega$, $\hat\theta$ de la cuve (degrés), erreur (rotation) \\
+\code{response\_phase\_angle.dat} & $\Omega$, déphasage du CM par rapport à $\theta$ (degrés), erreur (rotation et $\hat X$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Séries temporelles (un fichier par fréquence \code{<f>})}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Fichier & Colonnes \\
+\midrule
+\code{cm\_x\_<f>.dat}, \code{cm\_y\_<f>.dat} & temps (s), CM (mm, moyenne retirée) \\
+\code{tank\_<f>.dat} & position de la cuve (mm, moyenne retirée) \\
+\code{amp\_left\_right\_<f>.dat} & temps, élévation de plus grande valeur absolue dans les moitiés gauche et droite (mm) \\
+\code{crests\_troughs\_<f>.dat} & temps, crête (\% de $w$), creux (\% de $w$) \\
+\code{eta\_profile\_<f>.dat} & $\eta(x,t)$ : une ligne par position, une colonne par image de la fenêtre (mm au-dessus du fond) \\
+\code{angle\_<f>.dat} & temps, angle de la cuve $\theta$ (degrés, par rapport au repos ; analyse de rotation) \\
+\code{result\_<f>.npz} & toutes les séries et tous les résultats scalaires dans une archive \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+En dehors de $[t_\text{start}, t_\text{end}]$ les séries valent \code{NaN}.
+
+\begin{lstlisting}[language=Python]
+import numpy as np
+r = np.load("results/064_4000/data/result_0960.npz")
+print(r["phase_deg"], "+-", r["err_phase_deg"])
+eta, x, t = r["eta"], r["xi_mm"], r["time"]
+\end{lstlisting}
+
+\subsection{Figures}
+
+Par vidéo : \code{cm\_x}, \code{cm\_y}, \code{tank}, \code{amp\_left\_right},
+\code{crests\_troughs}, \code{hysteresis} (nom de fichier
+\code{<kind>\_<prefix>\_<f>.png}). Par série, redessinées après chaque vidéo :
+\code{response\_surface}, \code{response\_phase}, \code{response\_cm\_x},
+\code{response\_cm\_y}.
+
+% =====================================================================
+\part*{Partie B --- Fonctionnement}
+\addcontentsline{toc}{part}{Partie B --- Fonctionnement}
+% =====================================================================
+
+\section{La chaîne de traitement}\label{sec:pipeline}
+
+Le c\oe ur du programme est \code{slosh.pipeline.analyze\_video}. Elle traite une
+vidéo ; \code{run\_batch} l'appelle pour chaque essai dans l'ordre et transmet les
+positions des dots trouvées à la fin d'une vidéo à la suivante (comme le fait V12).
+Les noms de blocs ci-dessous sont ceux de \code{COD\_IRPHE\_V12.m}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=4.5mm,
+  stp/.style={draw, rounded corners=2pt, fill=accent!7, text width=0.62\textwidth,
+               align=left, font=\small, inner sep=4pt},
+  tag/.style={font=\scriptsize\bfseries, text=accent, anchor=east},
+  arr/.style={-{Stealth[length=2mm]}, thick, accent}]
+  \node[stp] (a) {\textbf{Préparation} : $f_1$ (éq.~\ref{eq:f1}), ROI et \code{y\_max\_search} pour cette fréquence, fenêtre d'images $[k_s, k_e] = [\mathrm{round}(t_s\,\mathrm{fps}), \mathrm{round}(t_e\,\mathrm{fps})]$, ouverture de la vidéo (seules les ROI sont converties en RGB), création du \code{DotTracker}};
+  \node[stp, below=of a] (b) {\textbf{PARTIE 1 --- dots} : rehausser la bande des dots, suivre les deux dots, centre de la cuve $c$ = point milieu des dots (gardé de l'image précédente quand un dot manque ou que le saut dépasse 50~px)};
+  \node[stp, below=of b] (c) {\textbf{Colonnes} : $m = c - x_0$ ; parois en $m + \text{offset}_{L,R}$ ; colonnes analysées $[m+\text{offset}_L+\text{margin},\ m+\text{offset}_R-\text{margin}]$};
+  \node[stp, below=of c] (d) {\textbf{PARTIE 2 --- surface} : canal du filtre, moyenne glissante verticale, gradient, extremum dans une fenêtre autour du profil précédent};
+  \node[stp, below=of d] (e) {\textbf{PARTIE 3 --- filtre spatial} : valeurs aberrantes, comblement des lacunes, médiane glissante, contrôle des sauts temporels, masque hors des parois};
+  \node[stp, below=of e] (f) {\textbf{PARTIE 4 --- grandeurs} : CM $x$ et $y$, amplitudes aux parois, centiles de crête/creux, $\eta(x)$ dans le repère de la cuve};
+  \node[stp, below=of f] (g) {\textbf{PARTIE 5 --- affichage} (optionnel) : animation / replay / \code{--show-frames}};
+  \node[stp, below=of g, fill=OliveGreen!10] (h) {\textbf{Après la boucle} (BLOCS 4.5--4.8) : retrait de la composante continue, ajustement de la phase et son erreur, amplitudes du CM $\hat X$, $\hat Y$, crêtes et creux par cycle, barres d'erreur};
+  \node[stp, below=of h, fill=OliveGreen!10] (i) {\textbf{Enregistrement} (BLOCS 4.9, 6) : séries temporelles, \code{.npz}, fichiers de réponse (fusionnés pour les traitements partiels), figures};
+  \foreach \pa/\pb in {a/b,b/c,c/d,d/e,e/f,f/g,g/h,h/i} \draw[arr] (\pa) -- (\pb);
+  \draw[arr, dashed] (g.east) -- ++(6mm,0) |- node[pos=0.25, right, font=\scriptsize, black]{image suivante} (b.east);
+\end{tikzpicture}
+\caption{Déroulement de \code{analyze\_video}. Les étapes en bleu s'exécutent une fois par image.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Lecture de la vidéo}
+
+\code{slosh.video.VideoSource} fournit \code{(k, frame)} pour
+$k = k_s,\dots,k_e$ (à partir de 1, comme dans MATLAB). En mode \code{seek} il saute
+à $k_s$ ; en mode \code{sequential} il décode depuis la première image (V12 le
+faisait parce que le positionnement de MATLAB n'était pas fiable ; les résultats
+sont les mêmes, le temps non). Avec les décodeurs PyAV, seule l'union des deux ROI
+est convertie de YUV en RGB, si bien qu'une image 4K coûte à peu près autant
+qu'avec OpenCV (\S\ref{sec:decoders}). Avec \code{[reading] prefetch} $> 0$ (4 par
+défaut), un fil d'exécution décode les images suivantes pendant que l'image courante
+est analysée (\S\ref{sec:parallel}) ; les images et leur ordre ne changent pas.
+
+\subsection{PARTIE 1 --- position de la cuve}
+
+La bande des dots est réduite à un canal (\code{enhance\_dot} : le canal rouge, ou
+une image rehaussée quand \code{dot\_enhance} est activé) et passée à
+\code{DotTracker.update} (\S\ref{sec:dots}). Quand les deux dots sont valides, le
+centre global de la cuve est
+\begin{equation}
+  c_k = \frac{x_L + x_R}{2} + x_{0,\text{dots}},
+\end{equation}
+accepté s'il s'est déplacé de moins de 50~px par rapport à l'image précédente.
+Sinon le centre précédent est gardé. La position de la cuve en mm est
+$X_\text{tank} = (c_k - c_\text{rest})\,s$.
+
+\paragraph{Angle de la cuve.}\label{sec:rotation} Les deux dots sont fixés à la
+cuve, la droite qui les relie tourne donc avec elle. Avec $\varphi_\text{rest}$
+l'angle de cette droite au repos (étalonnage) et $\varphi_k$ son angle sur l'image
+$k$ (axes de l'image),
+\begin{equation}
+  \theta_k = -\left[\operatorname{atan2}(y_R - y_L,\ x_R - x_L) - \varphi_\text{rest}\right],
+\end{equation}
+en degrés, positif dans le sens antihoraire vu sur l'image (l'axe $y$ de l'image
+pointe vers le bas). Mesurer à partir de l'angle au repos le rend indépendant de la
+hauteur des dots et d'une caméra pas parfaitement horizontale (sur 064\_4000 la
+droite des dots est inclinée de $0.29^\circ$ au repos). Avec des dots distants de
+695~px, 0.1~px d'erreur sur un dot fait environ $0.01^\circ$ ; sur une cuve
+synthétique tournant de $\pm2^\circ$ l'erreur est de $0.011^\circ$ rms. $\theta_k$
+vaut NaN quand un dot a été reconstruit à partir de l'autre ou a touché le haut ou
+le bas de la ROI des dots, où la fenêtre de recherche le retient et où sa hauteur
+cesserait de suivre la cuve ; le journal compte ces images et demande une
+\code{[roi\_dots]} plus haute. La ROI est dimensionnée par l'utilisateur : elle doit
+laisser aux dots la place de monter et de descendre.
+
+\code{[analysis] rotation = true} écrit $\theta(t)$ (\code{angle\_<f>.dat}),
+$\hat\theta$ (amplitude de $\theta - \bar\theta$ selon \code{amplitude\_method} ;
+par défaut la demi-amplitude moyenne, pics et creux comme pour $\hat X$, avec la même
+barre d'erreur) et, avec $\hat X$ activé, le déphasage du CM horizontal par rapport
+à $\theta$ (l'ajustement conjoint du \S\ref{sec:metrics} avec $\theta$ à la place
+de la position de la cuve). Un dot caché est alors reconstruit le long de la droite
+tournée du dernier angle mesuré, au lieu du décalage au repos. Avec l'analyse de
+rotation désactivée, $\theta$ est quand même mesuré mais seulement signalé : le
+journal donne sa moyenne et sa dispersion $\pm$ (1--99\,\%), avec un avertissement
+au-dessus de $0.1^\circ$, car sans le repère de la cuve (\S\ref{sec:tankframe})
+$\hat X$ et $\hat Y$ supposent une cuve en translation. Il ne sert jamais à modifier
+les résultats.
+
+Avec \code{x\_hat} et \code{y\_hat} tous deux désactivés, la surface libre n'est pas
+détectée (les PARTIES 2--4 sont sautées) : seuls les dots sont suivis, par ex.\ pour
+mesurer le mouvement de l'hexapode. Les vidéos de lâcher libre de la page Damping
+calculent toujours le CM horizontal.
+
+\paragraph{Repère de la cuve.}\label{sec:tankframe} Avec l'analyse de rotation
+activée, le point milieu des dots $\mathbf m_k$ et l'angle $\varphi_k-\varphi_\text{rest}$
+donnent le mouvement rigide de la cuve sur l'image $k$, quel qu'il soit (rotation
+autour du pivot de l'hexapode, translation, ou les deux ; il n'est pas nécessaire de
+connaître le pivot). Avec $R_k$ la rotation de cet angle dans les axes de l'image, un
+point $\mathbf p$ de l'image se trouvait en
+\begin{equation}
+  \mathbf p_\text{rest} = \mathbf m_\text{rest} + R_k^{\mathsf T}\,(\mathbf p - \mathbf m_k)
+\end{equation}
+sur la cuve au repos. La surface est toujours détectée dans les colonnes de l'image
+(où l'eau est proche de l'horizontale), entre les parois de l'étalonnage ramenées sur
+l'image à la ligne de l'eau au repos ; chaque point du profil filtré est ensuite
+ramené sur la cuve au repos et rééchantillonné sur ses colonnes (quelques colonnes à
+chaque paroi qui tombent juste hors de la partie détectée prennent la ligne la plus
+proche, jusqu'à 10~px). La PARTIE~4 s'exécute là, avec le centre, les parois, la
+ligne de l'eau au repos et la grille de $\eta$ de l'étalonnage : le CM, les
+amplitudes aux parois, les crêtes et creux et $\eta$ sont ceux du repère de la cuve,
+le repère de la matrice de couplage. Une inclinaison statique est alors un
+déplacement du CM, puisque l'eau reste horizontale alors que la cuve ne l'est pas :
+avec de l'eau au repos et la cuve tournée de $\theta$,
+$X_\text{CM} = -\tan\theta\,\langle\xi^2\rangle/H$. Sur une cuve synthétique tournant
+de $\pm4^\circ$ autour d'un pivot situé 300~px sous les dots, le CM est à moins de
+0.02~mm de cette valeur image par image (la même vidéo sans le repère de la cuve :
+3.7~mm d'écart) ; avec une cuve seulement en translation, les deux repères donnent le
+même $\hat X$.
+
+Le suivi des dots remplace alors la contrainte de saut de V12 ($\pm20$~px en $x$
+par rapport à la position de repos, qu'une rotation autour d'un pivot lointain
+dépasse) par une contrainte de rigidité : les deux dots trouvés doivent rester à
+moins de 4~px de leur distance au repos, sinon celui qui a le plus bougé depuis
+l'image précédente est reconstruit à partir de l'autre. Un dot perdu avec son voisin
+est cherché autour de sa dernière position plutôt qu'autour de la moyenne de la
+première période. La position de la cuve utilisée pour le déphasage CM $\times$ cuve
+reste le mouvement horizontal du point milieu des dots. L'animation de la page
+Processing dessine la cuve dans ce repère (\S\ref{sec:rotation-anim}).
+
+\subsection{PARTIE 2 --- détection de la surface}\label{sec:detect}
+
+Pour chaque colonne $j$ entre les parois (\code{surface.detect\_surface}) :
+
+\begin{enumerate}
+  \item La ROI RGB est transformée en un canal scalaire $C(y,j)$ par le filtre
+        (\S\ref{sec:filters}).
+  \item Une moyenne glissante verticale sur 9 lignes la lisse : $S = \mathrm{movmean}_9(C)$.
+  \item Le gradient centré $G(y) = \tfrac12\,[S(y+1) - S(y-1)]$ est calculé.
+  \item Seule une fenêtre autour d'une ligne de référence est explorée :
+        $[\max(4, r_j - W),\ \min(y_\text{max}-1, r_j + W)]$, où
+        $W$ = \code{search\_window} et $r_j$ est la surface de l'image précédente
+        dans cette colonne (ou $y_\text{ref}$ là où il n'y en a pas). Cinq lignes à
+        chaque extrémité de la fenêtre (au plus un quart de celle-ci) sont ignorées.
+        Sur la \emph{première image} d'une vidéo il n'y a pas de surface précédente,
+        c'est donc toute la hauteur de la ROI qui est explorée (une fenêtre centrée
+        sur $y_\text{ref}$ manquait une crête située à plus de $W$ au-dessus de l'eau
+        au repos : 064\_4000/0960, image 3000 ; V12 a ce défaut).
+  \item La surface est la ligne du minimum de $G$ (\code{\_drop}) ou du maximum
+        (\code{\_rise}), acceptée seulement si elle passe le seuil
+        ($G < \text{thr} < 0$ ou $G > \text{thr} > 0$). En cas d'égalité, la première
+        ligne est prise, comme \code{min}/\code{max} de MATLAB.
+\end{enumerate}
+
+Toutes les colonnes sont traitées d'un coup avec NumPy. Pour les canaux entiers (V,
+RG, M) les sommes se font en entiers, si bien que la comparaison de gradients égaux
+est exacte et indépendante des arrondis en virgule flottante. Le mode spécial
+\code{M\_zero\_cross} cherche plutôt le passage par zéro du canal M lissé.
+
+\subsection{PARTIE 3 --- filtrage spatial}
+
+\code{surface.filter\_profile} et \code{surface.TemporalCheck} nettoient le profil
+brut. Avec \code{[detection] temporal\_check = "v12"} les étapes sont exactement
+celles de V12 :
+
+\begin{enumerate}
+  \item \code{filloutliers} avec une médiane glissante sur 25 colonnes (valeurs aberrantes remplacées par interpolation linéaire) ;
+  \item \code{fillmissing} avec interpolation PCHIP ;
+  \item médiane glissante sur 21 colonnes ;
+  \item contrôle temporel : si une colonne s'est déplacée de plus de 300~px par
+        rapport à l'image précédente, le profil précédent est gardé ;
+  \item les colonnes hors de la plage analysée sont mises à \code{NaN}.
+\end{enumerate}
+
+Ces fonctions sont des portages exacts de celles de MATLAB (\code{slosh.matlab\_compat}).
+
+\paragraph{Mode robuste (par défaut).}\label{sec:temporal} V12 applique les filtres
+sur toute la largeur de la ROI, et les deux comblements extrapolent aux extrémités.
+Près d'une paroi, la détection suit souvent le ménisque ou le reflet sur la paroi ;
+l'extrapolation prolonge alors cette pente au-delà de la paroi, et la médiane
+glissante la ramène dans les dernières colonnes. Sur la 0955 de 064\_4000 (image
+4728), la dernière colonne finit à la ligne 1150 d'une ROI de 1011 lignes, alors que
+la surface est à la ligne 630. L'image suivante diffère de plus de 300~px dans cette
+seule colonne, le profil précédent est donc gardé ; comme chaque image suivante est
+comparée à ce profil gardé, la surface reste figée pendant 30 images (0.5~s) pendant
+que la vague traverse la cuve : crête, creux et CM s'arrêtent. Avec
+\code{temporal\_check = "robust"} :
+\begin{enumerate}
+  \item les trois filtres ne s'appliquent qu'aux colonnes entre les parois, avec les
+        valeurs d'extrémité maintenues (\code{'EndValues','nearest'}) : pas
+        d'extrapolation, le profil reste donc dans la plage des lignes détectées ;
+  \item une image n'est un saut que si plus de 5\,\% des colonnes se sont déplacées
+        de plus de 300~px (une seule mauvaise colonne ne rejette plus toute la
+        surface) ;
+  \item un profil rejeté est quand même accepté quand il s'accorde avec le profil
+        détecté à l'image précédente (deux images de suite qui s'accordent sont un
+        mouvement réel), et après 5 images gardées de suite.
+\end{enumerate}
+Une erreur de détection sur une seule image reste rejetée. Le journal de chaque
+vidéo donne le nombre d'images où le profil précédent a été gardé. Utiliser
+\code{"v12"} pour reproduire exactement les résultats de MATLAB.
+
+\subsection{PARTIE 4 --- grandeurs par image}\label{sec:metrics}
+
+Soient $y_s(j)$ le profil filtré, $h_\text{px} = h/s$ la hauteur au repos en pixels,
+$m$ la colonne du centre de la cuve et $N$ le nombre de colonnes valides
+(\code{physics.frame\_metrics}).
+
+\paragraph{Élévation et hauteur de colonne.}
+\begin{equation}
+  \zeta_j = y_\text{ref} - y_s(j),\qquad H_j = \max(0,\ h_\text{px} + \zeta_j).
+\end{equation}
+
+\paragraph{Centre de masse horizontal} (éq.~7.1 de B\"auerlein \& Avila) :
+\begin{equation}
+  X_\text{CM} = \frac{\sum_j (j - m)\,H_j}{N\,h_\text{px}}\; s .
+\end{equation}
+
+\paragraph{Centre de masse vertical.} Chaque colonne est un rectangle de hauteur
+$H_j$ posé sur le fond $y_b = y_\text{ref} + h_\text{px}$ ; son centroïde est en
+$y_b - H_j/2$. Avec la ligne moyenne pondérée par l'aire
+$\bar y = \sum_j H_j\,(y_b - H_j/2) / \sum_j H_j$,
+\begin{equation}
+  Y_\text{CM} = \left[\Big(y_\text{ref} + \frac{h_\text{px}}{2}\Big) - \bar y\right] s ,
+\end{equation}
+positif vers le haut et nul pour l'eau au repos.
+
+\paragraph{Amplitude aux parois.} Dans chaque moitié de la cuve, la valeur de
+$\zeta$ de plus grande valeur absolue (avec son signe), en mm.
+
+\paragraph{Centre de la cuve $m$.} La cuve est suivie grâce aux deux dots, et les
+parois sont placées à partir de leur point milieu $c$ avec les décalages de
+l'étalonnage : $c + o_L$ et $c + o_R$. Avec \code{[calibration] tank\_center = "dots"}
+(V12) $m = c$ ; avec \code{"walls"}, $m = c + (o_L + o_R)/2$, le point milieu des
+parois. Les deux bougent avec la cuve, le mouvement de la cuve est donc le même ;
+seules l'origine de $X_\text{CM}$ et la limite entre les deux moitiés pour les
+amplitudes aux parois changent. Quand les dots ne sont pas symétriques par rapport à
+la cuve, $m = c$ donne à l'eau au repos un $X_\text{CM}$ non nul : sur 064\_4000 les
+parois sont en $o_L = -574$ et $o_R = +582$~px, 4~px (1.7~mm) d'écart. $\hat X$,
+$\hat Y$ et $\Delta\varphi$ n'en dépendent pas (la moyenne du CM est retirée
+d'abord, voir le retrait de la composante continue ci-dessous) ; les courbes brutes
+du CM, le marqueur du CM de l'animation et les amplitudes gauche/droite en
+dépendent.
+
+\paragraph{Crête et creux de l'image.} Au lieu du simple maximum et minimum de
+$\zeta$ sur les colonnes, les centiles $100-p$ et $p$ sont utilisés,
+$p$ = \code{crest\_trough\_exclude\_pct} (V12 : 1). Cela écarte la remontée sur le
+ménisque et les colonnes erronées isolées. $p=0$ donne le simple max/min.
+
+\paragraph{Eau au repos : plate ou inclinée.}\label{sec:tilted} Avec
+\code{y\_ref\_mode = "flat"} (V12) $y_\text{ref}$ est une seule ligne. La surface au
+repos est horizontale, mais sur l'image elle peut être une droite inclinée
+(perspective de la caméra, objectif) : sur le montage 064\_4000 elle descend de
+17~px d'une paroi à l'autre, constante sur les images de repos (1.7~px d'oscillation
+résiduelle), alors que les parois penchent dans des sens opposés (perspective, pas
+un roulis de la caméra). Avec une seule ligne, l'eau au repos montre déjà
+$\zeta \approx +4$~mm à une paroi et $\approx -3$~mm à l'autre. Avec
+\code{"tilted"}, l'étalonnage ajuste une droite sur le profil médian au repos
+(robuste au ménisque : les points au-delà de $3\sigma$ sont écartés),
+\begin{equation}
+  y_\text{ref}(x) = r_c + a\,(x - x_\text{rest}),
+\end{equation}
+en $x$ global (une ROI par fréquence continue donc de fonctionner), et chaque
+colonne est mesurée à partir de sa propre ligne : $\zeta_j = y_\text{ref}(x_j) -
+y_s(j)$. C'est aussi le centre de la fenêtre de recherche quand il n'existe pas de
+surface précédente. Le CM vertical utilise les mêmes lignes par colonne (l'eau au
+repos donne $Y_\text{CM}=0$) ; le CM horizontal et la phase ne voient qu'un décalage
+constant, retiré avec la moyenne. Les étalonnages faits par \slosh{} contiennent le
+profil de repos, les fichiers plus anciens obtiennent donc la droite sans
+réétalonner ; les étalonnages MATLAB ne l'ont pas.
+
+\paragraph{Profil dans le repère de la cuve.} La hauteur d'eau
+$\eta = h + \zeta\,s$ est interpolée sur une grille fixe de la paroi gauche à la
+paroi droite (environ un point par pixel), si bien que $\eta(x,t)$ est exprimé comme
+si la cuve était immobile.
+
+\subsection{Après la boucle --- la réponse d'une vidéo}
+
+\paragraph{Retrait de la composante continue (BLOC 4.5).} Les moyennes sur la
+fenêtre sont retirées de $X_\text{tank}$, $X_\text{CM}$, $Y_\text{CM}$ et des
+amplitudes aux parois.
+
+\paragraph{Déphasage (BLOC 4.6).} Avec $\omega = 2\pi\,\Omega f_1$, les deux signaux
+sans tendance sont ajustés ensemble par moindres carrés à
+$A\cos\omega t + B\sin\omega t$ :
+\begin{equation}
+  \varphi = \operatorname{atan2}(-B, A),\qquad
+  \Delta\varphi = \operatorname{wrap}_{(-180^\circ,180^\circ]}\big(\varphi_\text{CM} - \varphi_\text{tank}\big).
+\end{equation}
+$\Delta\varphi \approx 0^\circ$ bien en dessous de la résonance, $-90^\circ$ à la
+résonance et $\approx -180^\circ$ bien au-dessus. La barre d'erreur vient du même
+ajustement répété sur des segments de deux périodes de forçage : les écarts
+$\Delta\varphi_\text{seg} - \Delta\varphi$ (ramenés dans l'intervalle) alimentent la
+formule d'erreur du \S\ref{sec:stats}.
+
+\paragraph{Amplitudes du CM (BLOC 4.7).} Les pics et creux des séries du CM sont
+trouvés avec une proéminence de $\max(0.05,\ 0.1\,\hat a)$ ($\hat a$ = la moitié de
+l'amplitude crête à crête). La demi-amplitude est la moyenne du pic moyen et de la
+profondeur moyenne des creux, et
+\begin{equation}
+  \hat X = \frac{\text{demi-amplitude de } X_\text{CM}}{w}\times 100\,\%,\qquad
+  \hat Y = \frac{\text{demi-amplitude de } Y_\text{CM}}{h}\times 100\,\%.
+\end{equation}
+Chaque pic et chaque creux est un échantillon de la barre d'erreur.
+
+C'est la méthode par défaut, \code{[output] amplitude\_method = "peaks"} (comme
+V12). Deux autres façons de mesurer l'amplitude de $X_\text{CM}$, $Y_\text{CM}$ et
+$\theta$ (\menu{Amplitude} sur la page Configuration) donnent la même valeur pour
+une sinusoïde pure et diffèrent quand le mouvement contient des harmoniques ou du
+bruit :
+\begin{itemize}
+  \item \code{"rms"} : $\hat a = \sqrt{2}\,\mathrm{RMS}(x-\bar x)$, l'amplitude
+        d'une sinusoïde de même énergie ; chaque échantillon compte, les harmoniques
+        aussi. La barre d'erreur vient de la même valeur sur chaque période de
+        forçage.
+  \item \code{"harmonic"} : $\hat a = \sqrt{A^2+B^2}$ d'après l'ajustement par
+        moindres carrés $x \approx c_0 + c_1 t + A\cos\omega t + B\sin\omega t$ à la
+        fréquence de forçage (l'ajustement du déphasage) : harmoniques et bruit sont
+        écartés. La barre d'erreur vient du même ajustement sur des segments de deux
+        périodes.
+\end{itemize}
+Avec \code{peaks}, de petits pics secondaires dus à un harmonique comptent comme des
+pics et tirent la moyenne vers le bas. Changer de méthode rend périmées les vidéos
+déjà traitées ; les résultats enregistrés avant l'existence de ce réglage ont été
+obtenus avec \code{peaks}. \code{offline\_error\_bars(..., method=...)}
+(\code{slosh.analysis.error\_bars}) compare les méthodes sur les séries enregistrées
+sans les vidéos.
+
+\paragraph{Crêtes et creux (BLOC 4.8).} Les séries de crête et de creux par image
+(en mm) passent d'abord par un filtre temporel de valeurs aberrantes (médiane
+glissante sur 5 images, $3\sigma$). Ensuite \emph{un pic par cycle de forçage} est
+gardé (pics distants d'au moins $\lfloor 0.75\,\mathrm{fps}/f_\text{exc}\rfloor$
+images). La crête est la moyenne de ces pics, le creux la moyenne des minima par
+cycle ; la hauteur de vague est crête $-$ creux. Tous sont aussi donnés en \% de $w$.
+
+% ---------------------------------------------------------------------
+\section{Filtres de surface et décodeurs vidéo}\label{sec:filters}
+
+\subsection{Filtres}
+
+Un mode de filtre est \code{<channel>\_drop} (le liquide est plus bas dans le canal
+que l'air au-dessus) ou \code{<channel>\_rise} (plus haut), ou le mode spécial
+\code{M\_zero\_cross}. Tous les canaux sont ramenés à peu près à $[0,1]$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Canal & Formule & Usage typique \\
+\midrule
+\code{V} & $\max(R,G,B)$ & \code{V\_drop} : eau ambrée plus sombre que le fond (défaut de V12) \\
+\code{S} & saturation HSV & \code{S\_rise} : lumière blanche, liquide coloré \\
+\code{RG} & $R - G$ & \code{RG\_rise} : magenta/violet sur gris \\
+\code{M} & $R + B - 2G$ & \code{M\_rise}, \code{M\_zero\_cross} : magenta sur crème \\
+\code{L} & $0.2126R + 0.7152G + 0.0722B$ & \code{L\_drop} : tout liquide plus sombre que le fond \\
+\code{R}, \code{G}, \code{B} & un seul canal & \code{B\_drop} jaune/ambre, \code{R\_drop} bleu/vert, \code{G\_drop} rouge/magenta \\
+\code{Lab\_L} & CIE $L^*$ & comme \code{L}, uniforme pour la perception \\
+\code{Lab\_a} & CIE $a^*$ & \code{Lab\_a\_rise} colorant rouge/rose, \code{Lab\_a\_drop} colorant vert \\
+\code{Lab\_b} & CIE $b^*$ & \code{Lab\_b\_rise} colorant jaune/ambre, \code{Lab\_b\_drop} colorant bleu \\
+\code{color} & projection sur la couleur air$\to$liquide & \code{color\_rise} : tout colorant ; demande \code{liquid\_rgb}, \code{air\_rgb} \\
+\bottomrule
+\end{tabularx}
+\caption{Canaux (\code{surface.detection\_channel}).}
+\end{table}
+
+Seuils par défaut : les filtres de V12 gardent leurs valeurs de V12 (\code{V\_drop}
+$-0.001$, \code{S\_rise} $0.005$, \code{RG\_rise} et \code{M\_rise} $0.01$,
+\code{M\_zero\_cross} 0) ; tout autre filtre utilise $\pm0.002$. Diminuer
+$|\text{thr}|$ si la surface est perdue, l'augmenter si du bruit est pris pour la
+surface. Les filtres de couleur dépendent moins du niveau d'éclairage que \code{V},
+ce qui aide contre les reflets et les ombres. Réétalonner après un changement de
+filtre, car $y_\text{ref}$ est mesuré avec lui.
+
+\subsection{Choisir un filtre : \code{slosh filters}}\label{sec:filter-rank}
+
+\code{slosh filters <config>} (\code{filter\_rank.py}) applique chaque filtre à
+gradient avec chaque décodeur sur $N$ paires d'images consécutives (8 par défaut)
+réparties sur \code{t\_start}--\code{t\_end} de trois vidéos de la série. La
+première image d'une paire explore toute la hauteur de la ROI, la seconde la fenêtre
+habituelle autour d'elle. Les colonnes sont celles entre les parois de l'étalonnage
+moins 8\,\% de la largeur de chaque côté (la cuve bouge ; les dots ne sont pas
+suivis ici), ou les 80\,\% centraux de la ROI sans étalonnage. Chaque paire reçoit
+\begin{equation}
+\text{score} = c \cdot s \cdot \bigl(1 - e^{-\text{snr}/8}\bigr) \cdot e^{-j/3} \cdot e^{-d/15},
+\end{equation}
+avec $c$ la fraction des colonnes où le gradient a passé le seuil, $s$ la fraction
+à moins de 3~px de la médiane glissante sur 21 colonnes du profil, snr la médiane
+sur les colonnes du gradient à la ligne choisie divisé par $1.4826\,\mathrm{MAD}$
+du gradient de cette colonne (plancher : un niveau 8 bits), $j$ la moyenne de
+$|\Delta y - \Delta y_\text{consensus}|$ entre les deux images (le mouvement de la
+vague elle-même n'est pas du bruit) et $d$ la distance à la surface de
+\emph{consensus}. Le consensus est la médiane par colonne sur les filtres avec
+$c \ge 0.5$, une voix par filtre (son profil est la médiane sur ses décodeurs, si
+bien que le même canal lu quatre fois ne l'emporte pas sur les autres). Pour $d$, le
+décalage constant $o$ de chaque profil (médiane sur les colonnes) est retiré et
+seul $\max(|o| - 5, 0)$ est rajouté :
+$d = \overline{|y - y_\text{cons} - o|} + \max(|o| - 5\,\text{px}, 0)$, plafonné à
+100~px par colonne. Quelques pixels de décalage constant ne sont que le côté du même
+bord que marque un filtre --- sur 064\_4000/0945 une ligne sombre de ménisque
+d'environ 5~px d'épaisseur longe la surface ; \code{V\_drop} en marque le haut,
+\code{S\_rise} et \code{B\_drop} le milieu, avec des pointes de 4--5~px dedans --- et
+s'annulent dans les résultats, car $y_\text{ref}$ est mesuré avec le même filtre.
+Aucune image annotée n'est nécessaire. La sortie est un tableau par vidéo, un
+classement global (score moyen et pire score), la place de la paire configurée et
+la commande pour essayer la meilleure ; \code{--csv} garde chaque composante, base
+d'un choix par apprentissage automatique plus tard. Sur les vidéos 064\_4000, les
+filtres de luminosité et de couleur sont à égalité à quelques centièmes près
+(0.49--0.84 selon la vidéo) et les filtres de mauvais sens tombent à 0--0.2. Quand
+plusieurs sont à égalité, garder celui avec lequel l'étalonnage a été fait et
+regarder les images avant de changer ; réétalonner après un changement.
+
+\subsection{Décodeurs}\label{sec:decoders}
+
+Les caméras enregistrent du YUV ; le transformer en RGB demande une matrice de
+couleur, et la matrice change les couleurs que voit chaque filtre.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\code{decoder} & Ce qu'il fait \\
+\midrule
+\code{opencv} & conversion OpenCV/FFmpeg, toujours BT.601. Gardé pour que les anciens résultats restent comparables. \\
+\code{auto} & lit la matrice et la plage dans le fichier (PyAV). Pour les vidéos HEVC 4K de l'IRPHE (BT.709) il reproduit \code{VideoReader} de MATLAB : 95\,\% des pixels identiques, 99.7\,\% à un niveau près (OpenCV : 25\,\% et 56\,\%). \textbf{Recommandé.} \\
+\code{bt709}, \code{bt601} & imposent une matrice, pour les fichiers aux étiquettes absentes ou fausses \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Les décodeurs PyAV convertissent dans NumPy avec des tables de correspondance :
+chrominance par réplication de pixels (ce que fait Windows Media Foundation) et
+arrondi au niveau le plus proche ; les métadonnées de rotation sont respectées.
+Mesuré sur 4000/0960 par rapport à MATLAB, \code{auto} a réduit l'écart RMS du CM-x
+de 0.177 à 0.112~mm.
+
+% ---------------------------------------------------------------------
+\section{Suivi des dots}\label{sec:dots}
+
+\code{dots.DotTracker} est la machine à états de la PARTIE~1 de V12, avec un
+secours par taches ajouté dans \slosh.
+
+\subsection{Corrélation de gabarits}
+
+Chaque dot est cherché dans sa moitié de la bande des dots par corrélation croisée
+normalisée (\code{cv2.matchTemplate}, \code{TM\_CCOEFF\_NORMED}, la même formule que
+\code{normxcorr2} de MATLAB) dans une fenêtre autour d'une ancre, avec un
+affinement sous-pixel par une parabole passant par le pic.
+
+\begin{description}
+  \item[Acquisition] (première image d'une vidéo) : une recherche ciblée autour de
+        l'ancre héritée de la vidéo précédente ($\pm70\times45$~px, score
+        $\ge 0.45$), puis une recherche dans toute la moitié pour un dot non trouvé ;
+        un résultat est accepté à moins de 150~px ($x$) et 80~px ($y$) de la position
+        de repos.
+  \item[Suivi] : fenêtre de $\pm25\times20$~px autour de la dernière position (ou
+        de l'ancre de la vidéo), score $\ge 0.6$.
+  \item[Contraintes] : une détection est rejetée si elle s'est déplacée de plus de
+        10~px par rapport à l'image précédente (\emph{pas}) ou se trouve à plus de
+        20~px de l'ancre de la vidéo (\emph{saut}).
+  \item[Reconstruction] : quand un seul dot est valide, l'autre est reconstruit à
+        partir de la distance entre les dots mesurée au repos (la cuve est
+        rigide). C'est le mécanisme « anti-vague » de V12.
+  \item[Affinement de l'ancre] : pendant les $\max(30,\,3\,\mathrm{fps}/f_\text{exc})$
+        premières images avec deux vraies détections, l'ancre devient leur moyenne.
+\end{description}
+
+\subsection{Détection de taches et secours}
+
+\code{detect\_dots\_blobs} est le portage de \code{detectar\_dots.m} (V12
+\code{METODO\_DOTS='morfologico'}) : dans chaque moitié, le 1\,\% des pixels les plus
+sombres est seuillé, les composantes connexes touchant le bord ou de moins de 10~px
+sont supprimées, et les taches d'aire comprise dans $(20, 600)$~px et
+d'excentricité inférieure à 0.9 sont gardées ; celle la plus proche en $x$ de la
+position précédente est prise (rejetée au-delà de 50~px).
+
+\begin{itemize}
+  \item \textbf{Dot sans gabarit} (étalonnage fait par taches) : ce dot est trouvé
+        par détection de taches sur chaque image, avec les mêmes contraintes et la
+        même reconstruction.
+  \item \textbf{Secours} (absent de V12) : quand le gabarit perd \emph{les deux}
+        dots sur une image, si bien qu'aucun ne peut être reconstruit à partir de
+        l'autre, les taches sont essayées avant de garder la dernière position. Une
+        tache doit aussi rester à moins de 20~px de la dernière ligne.
+        \code{TrackerParams.blob\_fallback} le désactive.
+\end{itemize}
+
+À la fin de chaque vidéo, le journal indique le pourcentage d'images reconstruites
+par dot (avertissement au-dessus de 30\,\%) et, le cas échéant, les images où les
+deux dots ont été perdus, combien le secours en a trouvé et combien ont gardé la
+dernière position (avertissement au-dessus de 5\,\%).
+
+% ---------------------------------------------------------------------
+\section{Traitement en parallèle}\label{sec:parallel}
+
+Environ 60\,\% du temps d'une image 4K est le décodage (HEVC vers RGB des ROI,
+$\approx 40$~ms) ; la détection prend $\approx 18$~ms et le reste quelques ms. Deux
+couches indépendantes accélèrent cela. Les deux donnent \textbf{les mêmes
+fichiers} qu'une vidéo après l'autre : c'est vérifié par les tests, fichier par
+fichier, sur une expérience synthétique, et cela a été vérifié sur les vidéos
+064\_4000.
+
+\subsection{Couche 1 --- lecture anticipée dans une vidéo}
+
+\code{video.Prefetcher} exécute l'itérateur d'images dans un fil d'exécution,
+quelques images (\code{[reading] prefetch}, 4 par défaut) en avance sur l'analyse.
+Le décodage FFmpeg et le travail NumPy/OpenCV libèrent le GIL de Python, si bien que
+le décodage de l'image $k+1$ se superpose à l'analyse de l'image $k$. Le temps par
+image devient le plus grand des deux au lieu de leur somme. Sur les vidéos de
+l'IRPHE : 13.8 $\rightarrow$ 19.8 images/s, avec des résultats identiques bit à bit.
+Les erreurs du lecteur sont levées dans l'analyse, et le fil s'arrête quand la vidéo
+est fermée (aussi sur Stop).
+
+\subsection{Couche 2 --- plusieurs vidéos à la fois}
+
+Chaque vidéo exécute \code{analyze\_video} dans son propre processus
+(\code{parallel.ParallelRun}, un \code{ProcessPoolExecutor}). Le nombre de vidéos
+simultanées est \code{--jobs}, ou \code{[processing] jobs} (\menu{Parallel videos}
+sur la page Configuration) ; \code{auto} est choisi par \code{parallel.plan\_jobs}
+d'après ce que \code{resources.detect()} trouve sur l'ordinateur :
+
+\begin{itemize}
+  \item \textbf{C\oe urs utilisables par ce processus} : \code{os.process\_cpu\_count}
+        (Python 3.13+) ou l'affinité CPU, limités par un quota de conteneur
+        (cgroups \code{cpu.max}).
+  \item \textbf{C\oe urs physiques}, car l'Hyper-Threading apporte peu au décodage
+        vidéo (Windows \code{GetLogicalProcessorInformation}, sysfs sous Linux,
+        \code{sysctl hw.physicalcpu} sous macOS).
+  \item \textbf{Apple Silicon} : seulement les c\oe urs \emph{performance}
+        (\code{sysctl hw.perflevel0.physicalcpu}). Une vidéo sur un c\oe ur
+        d'efficacité lent retiendrait toute la file.
+  \item \textbf{Une vidéo par c\oe ur}, avec un c\oe ur laissé à l'interface et au
+        processus parent (4 c\oe urs $\to$ 3 vidéos). L'Hyper-Threading permet à une
+        vidéo d'utiliser plus que sa part d'un c\oe ur : sur un portable à 4 c\oe urs
+        / 8 fils, \code{slosh bench} a mesuré 13.5, 15.5, 19.2 et 20.8~images/s avec
+        1, 2, 3 et 4 vidéos.
+  \item \textbf{Mémoire libre} : environ 550~Mo par vidéo (pic mesuré 290--480~Mo)
+        plus 500~Mo gardés libres (Windows \code{GlobalMemoryStatusEx}, Linux
+        \code{MemAvailable}, macOS \code{vm\_stat} ; le cache de fichiers compte comme
+        libre, puisque le système le rend). Un ordinateur avec beaucoup de programmes
+        ouverts traite moins de vidéos à la fois.
+  \item Le journal du traitement dit toujours ce qui a été choisi et pourquoi, même
+        quand c'est une vidéo à la fois.
+\end{itemize}
+
+Aucune dépendance supplémentaire n'est nécessaire ; une sonde qui échoue se replie
+sur moins de vidéos.
+
+\paragraph{Budget de fils d'exécution.} Chaque processus reçoit
+$\lfloor \text{c\oe urs logiques} / \text{jobs}\rfloor$ fils pour le décodeur (PyAV
+\code{thread\_count}, OpenCV \code{CAP\_PROP\_N\_THREADS}), OpenCV
+(\code{cv2.setNumThreads}) et le BLAS de NumPy (\code{OMP\_NUM\_THREADS}, \ldots).
+Sans cela, $N$ processus lanceraient chacun un fil par c\oe ur, et tout serait plus
+lent.
+
+\paragraph{Pareil sur tous les systèmes.} Les processus sont lancés avec
+\code{spawn} (le défaut de Windows et macOS ; sous Linux, \code{fork} avec Qt ou des
+fils actifs peut se bloquer). L'enfant n'importe pas Qt et ne reçoit que des données
+simples (configuration, étalonnage, essai). \code{multiprocessing.freeze\_support()}
+est appelé pour les applications empaquetées. Python, NumPy, OpenCV, PyAV et PySide6
+ont des versions natives pour x86-64 et ARM64 (puces Apple M), si bien que le même
+code tourne sur les deux.
+
+\paragraph{Qui écrit quoi.} Chaque enfant écrit les fichiers de \emph{sa} vidéo
+(\code{cm\_x\_<f>.dat}, \ldots, des noms distincts). Les fichiers de réponse et les
+figures ne sont écrits que par le parent, après chaque vidéo terminée. Les
+événements (lignes du journal, progression avec les échantillons du CM, images du
+replay) reviennent par une seule file ; chaque enfant envoie un marqueur final
+\code{"end"} pour qu'aucun événement tardif ne soit perdu. L'ancre des dots que V12
+transmet d'une vidéo à la suivante n'est pas transmise entre vidéos parallèles. Elle
+ne sert qu'à amorcer la recherche sur la première image, et les résultats sont
+identiques.
+
+\paragraph{Interface.} Le fil de travail exécute le même \code{ParallelRun}. Les
+enfants écrivent les images du replay (JPEG) directement dans le cache de la session
+et n'envoient que les données de superposition ; le parent les enregistre et relit
+l'image de la vidéo suivie pour l'animation. Sans \menu{Replay}, ces enregistrements
+n'existent que pendant le traitement de la vidéo.
+
+\paragraph{Mesurer.} \code{slosh bench <config>} traite 300 images de 1, 2, 3,
+\ldots{} vidéos à la fois, mesure le débit total et recommande le plus petit nombre
+à moins de 5\,\% du plus rapide :
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+vidéos à la fois & 1 & 2 & 3 & 4 \\
+\midrule
+images/s (portable Windows 4 c\oe urs / 8 fils, HEVC 4K) & 17.9 & 27.3 & 29.9 & 30.5 \\
+accélération & 1.00 & 1.53 & 1.67 & 1.70 \\
+\bottomrule
+\end{tabular}
+\caption{\code{slosh bench} sur les vidéos 064\_4000 (avec la couche 1). Avec la
+couche 1, toute la série est traitée environ 2$\times$ plus vite qu'avant.}
+\end{table}
+
+\section{Statistiques et barres d'erreur}\label{sec:stats}
+
+Chaque point d'une courbe de réponse est une moyenne sur la fenêtre de régime
+établi ; sa barre d'erreur mesure la variation autour de cette moyenne
+(\code{stats.error\_bar}, portage de \code{erro\_media.m}) :
+\begin{equation}
+  \text{std :}\quad \sigma = \sqrt{\frac{1}{n-1}\sum_i (x_i - \bar x)^2},\qquad
+  \text{sem :}\quad \frac{\sigma}{\sqrt{n_\text{eff}}},
+\end{equation}
+où les échantillons $x_i$ sont des grandeurs par cycle (pics, creux, phases de
+segments) et $n_\text{eff}$ est le nombre de \emph{cycles} indépendants, pas
+d'images (des images consécutives sont corrélées). \code{std} décrit la dispersion
+de la réponse d'un cycle à l'autre ; \code{sem} l'incertitude de la moyenne. Avec
+moins de deux échantillons, l'erreur vaut \code{NaN}.
+
+% =====================================================================
+\part*{Partie C --- Le code}
+\addcontentsline{toc}{part}{Partie C --- Le code}
+% =====================================================================
+
+\section{Organisation du paquet}\label{sec:code}
+
+{\small
+\begin{longtable}{@{}p{0.3\textwidth}p{0.65\textwidth}@{}}
+\toprule
+Module & Rôle \\
+\midrule
+\endhead
+\code{cli.py} & la commande \code{slosh} : \code{run}, \code{calibrate}, \code{plot}, \code{gui} \\
+\code{config.py} & lecture et validation du \code{.toml} ; anciennes clés ; \code{Region} (ROI) \\
+\code{calibration.py} & fichiers d'étalonnage (JSON de slosh, \code{.mat} de MATLAB), chargement, contrôles de compatibilité \\
+\code{calibrate.py} & l'étalonnage lui-même (parois/dots à partir de quatre points, état de repos) \\
+\code{calibration\_plot.py}, \code{calibration\_picker.py} & image de vérification ; fenêtre de clics \\
+\code{video.py} & \code{VideoSource} : lecture OpenCV ou PyAV, conversion YUV$\to$RGB propre, seek/sequential \\
+\code{dots.py} & rehaussement, gabarits, corrélation de gabarits, taches, \code{DotTracker} \\
+\code{surface.py} & filtres, \code{detect\_surface}, \code{postprocess\_profile} \\
+\code{filter\_rank.py} & \code{slosh filters} : classement des filtres et décodeurs sur une vidéo \\
+\code{physics.py} & $f_1$, grandeurs par image, ajustement de phase, amplitudes (peaks, rms, harmonic) \\
+\code{stats.py} & barres d'erreur, un pic par cycle \\
+\code{pipeline.py} & \code{analyze\_video}, \code{run\_batch}, enregistrement, fichiers de réponse, fusion \\
+\code{parallel.py} & plusieurs vidéos à la fois : planification, budget de fils, processus enfants, \code{slosh bench} \\
+\code{library.py} & bibliothèque de configurations : liste avec un résumé de chacune, duplication \\
+\code{matlab\_params.py} & fichiers de paramètres MATLAB (BLOC 0 de V12) $\rightarrow$ configuration \\
+\code{resources.py} & c\oe urs (utilisables, physiques, c\oe urs performance Apple) et mémoire, sans dépendance supplémentaire \\
+\code{filenames.py} & noms des sorties et anciens noms MATLAB \\
+\code{plots.py} & figures par vidéo et courbes de réponse \\
+\code{viewer.py} & fenêtre OpenCV de \code{--show-frames} \\
+\code{matlab\_compat.py} & équivalents exacts de fonctions MATLAB (\code{movmedian}, \code{filloutliers}, \code{fillmissing}, \code{prctile}, \code{findpeaks}, arrondi) \\
+\code{analysis/} & analyses sur les fichiers \code{.dat}, sans vidéo \\
+\midrule
+\code{gui/app.py} & point d'entrée, thème, boîte de dialogue d'erreur \\
+\code{gui/main\_window.py} & fenêtre, barre latérale, menus, changement de page, vérifications à la fermeture \\
+\code{gui/home.py}, \code{scan.py}, \code{preview.py} & page Home ; exploration du dossier (sans Qt) ; aperçus \\
+\code{gui/configuration.py} & page Configuration et tracé des ROI \\
+\code{gui/config\_doc.py} & édition du \code{.toml} avec \code{tomlkit} (sans Qt) \\
+\code{gui/library\_dialog.py} & la fenêtre de la bibliothèque de configurations et la boîte de duplication \\
+\code{gui/roi\_view.py} & détection sur une image pour la ROI view (sans Qt) \\
+\code{gui/calibration\_page.py} & page Calibration : image zoomable, points, échelle, fil de calcul, enregistrement \\
+\code{gui/info.py}, \code{help\_texts.py} & boutons \textcircled{\scriptsize i} et leurs textes \\
+\code{gui/wheel.py} & protection de la molette pour les listes déroulantes et champs numériques \\
+\code{gui/processing.py} & page Processing : file, panneaux ancrables, barre de replay, entrée de l'export \\
+\code{gui/worker.py} & \code{ProcessingWorker} (fil ; une vidéo à la fois ou \code{ParallelRun}) et \code{FrameSink} \\
+\code{gui/frames.py} & données des images de l'animation et écriture du replay des processus enfants (sans Qt) \\
+\code{gui/jobs.py} & file de tâches (sans Qt) \\
+\code{gui/live.py} & \code{FrameView} (animation), \code{TracePlot} (courbes du CM), \code{paint\_frame} \\
+\code{gui/replay.py} & cache temporaire des images (\code{SessionCache}, \code{Recording}) \\
+\code{gui/export.py}, \code{export\_dialog.py} & export du replay (rendu + encodage PyAV) et sa boîte de dialogue \\
+\code{gui/results.py}, \code{results\_data.py} & page Results ; chargement, vues, pics (sans Qt) \\
+\code{gui/tables.py}, \code{table\_dialog.py} & tableaux venus d'ailleurs (\code{.dat}, \code{.csv}, \code{.xlsx}) lus et écrits (sans Qt) ; leurs colonnes et leur tracé \\
+\code{gui/theme.py} & thèmes sombre/clair/système (QSS) \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Modèle de données}
+
+\begin{description}
+  \item[\code{Config}] tout le \code{.toml}, avec des chemins absolus, la liste des
+        \code{Run} (\code{freq}, \code{video}, \code{t\_start}, \code{t\_end}) et les
+        aides \code{roi\_for(freq)}, \code{y\_max\_for(freq)},
+        \code{set\_output\_folder(dir)}.
+  \item[\code{Calibration}] \code{y\_ref}, \code{rest\_center\_x}, \code{offset\_l},
+        \code{offset\_r}, \code{px\_to\_mm}, \code{rest} (positions des dots),
+        \code{tpl\_l}, \code{tpl\_r}, plus ce avec quoi il a été fait (ROI,
+        décodeur, filtre, rehaussement).
+  \item[\code{VideoResult}] les séries et grandeurs scalaires d'une vidéo (voir
+        \S\ref{sec:outputs}), les temps de calcul et l'ancre des dots pour la vidéo
+        suivante.
+\end{description}
+
+\section{Architecture de l'interface}\label{sec:gui-arch}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 10mm,
+  ui/.style={draw, rounded corners=2pt, fill=accent!8, align=center, font=\small, minimum height=10mm, text width=30mm},
+  th/.style={draw, rounded corners=2pt, fill=OliveGreen!10, align=center, font=\small, minimum height=10mm, text width=30mm},
+  st/.style={draw, rounded corners=2pt, fill=black!5, align=center, font=\small, minimum height=10mm, text width=30mm},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+  \node[ui] (page) {\code{ProcessingPage}\\(fil de l'interface)};
+  \node[th, right=25mm of page] (worker) {\code{ProcessingWorker}\\(QThread)};
+  \node[th, below=of worker] (pipe) {\code{pipeline.}\\\code{analyze\_video}};
+  \node[th, below=of pipe] (sink) {\code{FrameSink}};
+  \node[st, below=of sink] (cache) {\code{SessionCache}\\JPEG + superposition};
+  \node[ui, below=of page] (view) {\code{FrameView},\\\code{TracePlot}};
+  \node[ui, left=25mm of cache] (exp) {\code{ExportDialog}\\\code{export\_recording}};
+  \draw[arr] (page) -- node[lab]{start / stop / pause} (worker);
+  \draw[arr] (worker) -- node[lab]{une tâche à la fois} (pipe);
+  \draw[arr] (pipe) -- node[lab]{viewer.show(frame)} (sink);
+  \draw[arr] (sink) -- node[lab]{chaque image} (cache);
+  \draw[arr] (sink.north west) -- node[lab, sloped]{signaux : image ($\le$30/s), progression, journal} (view.east);
+  \draw[arr] (cache) -- node[lab]{export} (exp);
+  \draw[arr] (cache.north west) -- node[lab, sloped]{replay} (view.south east);
+\end{tikzpicture}
+\caption{Fils d'exécution et flux de données de la page Processing.}
+\end{figure}
+
+\begin{itemize}
+  \item La chaîne de traitement s'exécute dans un fil de travail ; le fil de
+        l'interface ne fait que dessiner.
+  \item La chaîne appelle un \emph{viewer} (\code{FrameSink}) pour chaque image. Il
+        enregistre chaque image dans le cache du replay (environ 3~ms) et envoie une
+        image à l'interface au plus 30 fois par seconde, et seulement quand la
+        précédente a été dessinée (indicateur \code{busy}), si bien que l'animation ne
+        ralentit jamais le traitement.
+  \item Les rappels \code{progress} portent le CM brut de chaque image vers les
+        courbes en direct et le panneau Information ; lever une exception dans l'un
+        d'eux est la façon dont \menu{Stop} interrompt une vidéo.
+  \item Les résultats sont enregistrés par le fil de travail après chaque vidéo
+        (\code{save\_video\_result}, \code{merge\_summary}, figures) ; la page Results
+        recharge ce dossier.
+  \item Les modules sans Qt (\code{jobs}, \code{scan}, \code{config\_doc},
+        \code{roi\_view}, \code{replay}, \code{results\_data}) contiennent la logique,
+        si bien qu'elle peut être testée sans écran.
+\end{itemize}
+
+\section{Parité avec MATLAB}\label{sec:parity}
+
+\slosh{} est un portage de V12, et les différences sont voulues et documentées dans
+\code{docs/matlab\_parity.md}. Les points principaux :
+
+\begin{itemize}
+  \item Les fonctions MATLAB sont reproduites exactement dans \code{matlab\_compat.py}
+        (arrondi des demis loin de zéro, traitement des extrémités de
+        \code{movmedian}, \code{filloutliers}, \code{fillmissing(pchip)},
+        \code{prctile}, \code{findpeaks}, excentricité et ordre des étiquettes de
+        \code{regionprops}).
+  \item \code{normxcorr2} est remplacé par \code{cv2.matchTemplate} (même formule,
+        seulement les positions de recouvrement complet : plus rapide, pas de faux
+        pics au bord).
+  \item Lecture \code{seek} au lieu de décoder depuis l'image 1 (\code{sequential}
+        garde la parité stricte).
+  \item Le décodeur \code{auto} reproduit les couleurs de MATLAB ; \code{opencv}
+        (BT.601) non.
+  \item Ajouts de \slosh : plus de filtres et de décodeurs, le secours par taches du
+        suivi des dots, l'exclusion configurable pour crête/creux, la fusion des
+        séries partielles, d'autres méthodes d'amplitude, l'interface.
+\end{itemize}
+
+\section{Tests et développement}\label{sec:dev}
+
+\begin{lstlisting}
+pip install -e ".[dev,gui]"
+pytest                     # about 160 tests, synthetic images, no video needed
+pytest tests/test_dots_tracker.py -q
+\end{lstlisting}
+
+Les tests de l'interface s'exécutent avec la plate-forme \code{offscreen} de Qt.
+Conventions : indices à partir de 0 partout sauf dans les fichiers de configuration
+et d'étalonnage ; noms en anglais dans le code, les fichiers et l'interface ; les
+commentaires expliquent le \emph{pourquoi}.
+
+\subsection{Étendre le code}
+
+\begin{description}
+  \item[Un nouveau canal de surface] l'ajouter à \code{CHANNELS} et à
+        \code{detection\_channel} dans \code{surface.py} (ramené à environ
+        $[0,1]$), le décrire dans \code{gui/help\_texts.py}, ajouter un test dans
+        \code{tests/test\_video\_filters.py}. La page Configuration le liste
+        automatiquement.
+  \item[Une nouvelle sortie] ajouter le champ à \code{VideoResult}, le calculer dans
+        \code{analyze\_video}, l'écrire dans \code{save\_video\_result} ou
+        \code{\_summary\_tables}, le nommer dans \code{filenames.py}, ajouter une vue
+        dans \code{gui/results\_data.py}.
+  \item[Un nouveau réglage] l'ajouter à \code{Config} et à \code{load\_config}
+        (validation), à \code{FIELDS} et \code{TEMPLATE} de
+        \code{gui/config\_doc.py}, au formulaire de \code{gui/configuration.py} (avec
+        un texte \textcircled{\scriptsize i}), au tableau du README, et à ce manuel
+        (versions anglaise et française).
+\end{description}
+
+\subsection{Feuille de route}
+
+\begin{itemize}
+  \item Filtre et décodeur choisis automatiquement (apprentissage automatique sur des images annotées).
+  \item Détection de surface sous-pixel, échelle étalonnée et $y_\text{ref}$ par colonne.
+  \item Ajustement du modèle de Duffing aux courbes de réponse.
+  \item Vidéo d'exemple et intégration continue.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Dépannage}\label{sec:trouble}
+
+{\small
+\begin{longtable}{@{}p{0.42\textwidth}p{0.53\textwidth}@{}}
+\toprule
+Symptôme & Cause / solution \\
+\midrule
+\endhead
+Échec peu clair & \code{slosh doctor} / \menu{Help} $\to$ \menu{Check installation...} liste ce qui manque \\
+\code{Calibration INCOMPATIBLE with the dot ROI} & \code{[roi\_dots]} modifiée après l'étalonnage : la corriger ou réétalonner \\
+\code{Dot enhancement INCOMPATIBLE} & \code{dot\_enhance} diffère de l'étalonnage \\
+\code{Calibration INCOMPATIBLE with the surface ROI} & \code{[roi] y\_min} modifié ($y_\text{ref}$ est une ligne de la ROI) : réétalonner \\
+\code{No calibration found} & lancer \code{slosh calibrate} (ou pointer vers les fichiers MATLAB) \\
+\code{Set [calibration] decay\_video} & aucune ou plusieurs vidéos \code{*d} : indiquer laquelle \\
+\code{The free surface was not found on the rest frames} & vérifier \code{[roi]}, \code{filter\_mode}, \code{y\_max\_search} sur la vidéo de lâcher \\
+\code{TOMLDecodeError} à la ligne 1, colonne 1 & fichier enregistré en UTF-8 \emph{avec BOM} (PowerShell 5.1) : enregistrer sans BOM \\
+La surface plonge jusqu'au fond & diminuer \code{y\_max\_search} ou le fixer par fréquence \\
+Surface fausse près des parois & augmenter \code{wall\_margin\_px} \\
+La surface est perdue ou saute & un autre filtre (\code{--filter \ldots\ --show-frames} ou la ROI view), ajuster \code{threshold}, utiliser \code{decoder = "auto"} \\
+\code{a dot was reconstructed in >30\%} & vérifier la ROI des dots et les gabarits dans \code{calibration\_check.png} \\
+\code{position held \ldots\ >5\%} & les deux dots souvent perdus : ROI des dots, éclairage, réétalonner \\
+\code{calibration made with decoder = \ldots} & réétalonner avec le décodeur/filtre actuel \\
+L'interface ne démarre pas & supprimer \code{.venv} et relancer le lanceur (connexion internet nécessaire) \\
+Traitement lent & tester avec \code{--max-frames 300} et une seule \code{--freq} ; désactiver l'animation ; lancer \code{slosh bench} et utiliser le \code{--jobs} recommandé \\
+Ordinateur lent ou à court de mémoire pendant le traitement & moins de vidéos en parallèle (\code{--jobs 1} ou 2, \menu{Parallel videos}) \\
+\bottomrule
+\end{longtable}
+}
+
+% ---------------------------------------------------------------------
+\appendix
+\section{Glossaire}
+
+\begin{description}[style=nextline]
+  \item[$\Omega$] fréquence de forçage divisée par $f_1$ ; code de fréquence $=1000\,\Omega$.
+  \item[$y_\text{ref}$] ligne de l'eau au repos dans la surface ROI (issue de l'étalonnage).
+  \item[$s$, \code{px\_to\_mm}] échelle en mm par pixel.
+  \item[$\zeta$] élévation de la surface libre au-dessus de l'eau au repos (mm, positif = crête).
+  \item[$\eta(x,t)$] hauteur d'eau au-dessus du fond dans le repère de la cuve (mm).
+  \item[$\hat X$, $\hat Y$] amplitudes du CM normalisées par $w$ et $h$ (\%), selon \code{amplitude\_method}.
+  \item[$\Delta\varphi$] phase du CM par rapport au mouvement de la cuve.
+  \item[Gabarit (template)] morceau d'image d'un dot, retrouvé par corrélation croisée normalisée.
+  \item[Tache (blob)] région sombre connexe trouvée par seuillage (méthode morphologique).
+  \item[Fenêtre de régime établi] $[t_\text{start}, t_\text{end}]$, où chaque moyenne est prise.
+  \item[Replay] enregistrement temporaire de l'animation, supprimé à la fermeture.
+\end{description}
+
+\section{Référence}
+
+B.~B\"auerlein et K.~Avila (2021). Phase lag predicts nonlinear response maxima in
+liquid-sloshing experiments. \emph{Journal of Fluid Mechanics} 925, A22.
+\url{https://doi.org/10.1017/jfm.2021.576}
+
+\end{document}

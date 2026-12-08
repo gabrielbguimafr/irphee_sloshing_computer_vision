@@ -5,6 +5,15 @@ conventions, calibration, configuration reference, interface, command line,
 outputs, the processing pipeline with its equations, filters and decoders,
 dot tracking, error bars, code architecture, parity with MATLAB, troubleshooting.
 
+`slosh_manual_fr.tex` — the same manual in French (*manuel de l'utilisateur
+et du développeur*). Names of menus, buttons and fields stay in English, as
+the interface shows them; code, configuration keys, listings and the
+`\label{…}` names are the same as in the English file (so the **?** of each
+page works with either PDF). When the English manual changes, change the
+French one too. It uses `babel` (french) and the TikZ `babel` library;
+compile it the same way (`latexmk -pdf slosh_manual_fr.tex`). The interface
+opens `slosh_manual.pdf` (English).
+
 Compile (TeX Live or MiKTeX):
 
 ```

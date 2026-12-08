@@ -350,7 +350,7 @@ class HomePage(QWidget):
         self.start_title = QLabel("Start here: open the folder of the videos")
         self.start_title.setObjectName("infoStrong")
         self.start_text = QLabel(
-            "Choose the folder that holds the videos (.avi) of a series, "
+            "Choose the folder that holds the videos of a series (.mp4, .avi, .mov…), "
             "for example …\\0_64_por_cento\\4000. Home then shows its videos, calibration and "
             "results, and the next step to take. You can also drop the folder on the window.")
         self.start_text.setObjectName("mutedText")
@@ -358,7 +358,7 @@ class HomePage(QWidget):
         bt = QPushButton("Open the videos folder…")
         bt.setObjectName("primary")
         bt.setCursor(Qt.PointingHandCursor)
-        bt.setToolTip("Choose the folder with the .avi videos of a series (Ctrl+O)")
+        bt.setToolTip("Choose the folder with the videos of a series (Ctrl+O)")
         bt.clicked.connect(self.choose_folder)
         self.open_button = bt
         self.welcome_manual_button = QPushButton("Manual (PDF)")
@@ -988,7 +988,7 @@ class HomePage(QWidget):
     # ------------------------------------------------------------------ folders
     def choose_folder(self):
         start = str(self.current or (recent_folders() or [str(Path.home())])[0])
-        p = QFileDialog.getExistingDirectory(self, "Open the folder of the videos (.avi) of a series", start)
+        p = QFileDialog.getExistingDirectory(self, "Open the folder of the videos of a series", start)
         if p:
             self.open_folder(p)
 
