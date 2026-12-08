@@ -111,6 +111,55 @@ class JumpSlider(QSlider):
         super().mousePressEvent(ev)
 
 
+class WrapBar(QFrame):
+    """Two groups of controls on one line, or on two lines when the window is too narrow for both:
+    a check box or a button is never squeezed until its text is cut (1920 × 1080 at 125 %)."""
+
+    def __init__(self, left: QWidget, right: QWidget, parent=None):
+        super().__init__(parent)
+        self.left, self.right = left, right
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(4, 6, 4, 6)
+        self.grid.setHorizontalSpacing(10)
+        self.grid.setVerticalSpacing(6)
+        self.two_rows: bool | None = None
+        self._place(False)
+
+    def _place(self, two: bool) -> None:
+        if two == self.two_rows:
+            return
+        self.two_rows = two
+        g = self.grid
+        g.removeWidget(self.left)
+        g.removeWidget(self.right)
+        g.addWidget(self.left, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        if two:
+            g.addWidget(self.right, 1, 0, Qt.AlignRight | Qt.AlignVCenter)
+            g.setColumnStretch(0, 1)
+            g.setColumnStretch(1, 0)
+        else:
+            g.addWidget(self.right, 0, 1, Qt.AlignRight | Qt.AlignVCenter)
+            g.setColumnStretch(0, 0)
+            g.setColumnStretch(1, 1)
+        self.updateGeometry()
+
+    def one_row_width(self) -> int:
+        m = self.grid.contentsMargins()
+        return (self.left.sizeHint().width() + self.right.sizeHint().width()
+                + self.grid.horizontalSpacing() + m.left() + m.right())
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt API)
+        s = super().minimumSizeHint()
+        m = self.grid.contentsMargins()
+        s.setWidth(max(self.left.minimumSizeHint().width(), self.right.minimumSizeHint().width())
+                   + m.left() + m.right())
+        return s
+
+    def resizeEvent(self, ev):  # noqa: N802 (Qt API)
+        self._place(self.one_row_width() > ev.size().width())
+        super().resizeEvent(ev)
+
+
 def recent_configs() -> list[str]:
     v = _settings().value("recent_configs", [])
     v = [v] if isinstance(v, str) else list(v or [])
@@ -722,11 +771,14 @@ class ProcessingPage(QWidget):
 
 
     def _build_bottom_bar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("bottomBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(4, 6, 4, 6)
+        # what is shown (left) and what to do (right): one line, or two on a narrow window
+        view_group, action_group = QWidget(), QWidget()
+        h = QHBoxLayout(view_group)
+        h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(10)
+        a = QHBoxLayout(action_group)
+        a.setContentsMargins(0, 0, 0, 0)
+        a.setSpacing(10)
         self.show_x = QCheckBox("CM X motion")
         self.show_x.setToolTip("Live trace of the horizontal centre of mass (CM X panel)")
         self.show_y = QCheckBox("CM Y motion")
@@ -830,14 +882,12 @@ class ProcessingPage(QWidget):
         h.addWidget(self.max_frames)
         h.addWidget(self.record_box)
         h.addWidget(self.notify_box)
-        h.addStretch(1)
-        h.addWidget(self.history_button)
-        h.addWidget(self.summary_button)
-        h.addWidget(self.results_button)
-        h.addWidget(self.start_button)
-        h.addWidget(self.pause_button)
-        h.addWidget(self.step_button)
-        h.addWidget(self.stop_button)
+        for b in (self.history_button, self.summary_button, self.results_button, self.start_button,
+                  self.pause_button, self.step_button, self.stop_button):
+            a.addWidget(b)
+        bar = WrapBar(view_group, action_group)
+        bar.setObjectName("bottomBar")
+        self.bottom_bar = bar
         return bar
 
     # ================================================================ options

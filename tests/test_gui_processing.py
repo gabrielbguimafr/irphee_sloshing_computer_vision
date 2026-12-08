@@ -771,3 +771,22 @@ def test_one_video_at_a_time_is_for_this_session_only(app, page, tmp_path):
     assert page.jobs_override is None
     chips = " ".join(w.text() for w in page.findChildren(type(page.count_label)))
     assert "parallel 2 at once" in chips
+
+
+def test_the_bottom_bar_wraps_instead_of_cutting_its_texts(app, page):
+    """1920 × 1080 at 125 % leaves ~1300 px for the bar: the view options and the buttons go on two
+    lines, and no check box or button is squeezed below its text."""
+    bar = page.bottom_bar
+    page.resize(bar.one_row_width() + 400, 700)
+    page.show()
+    app.processEvents()
+    if bar.width() >= bar.one_row_width():
+        assert bar.two_rows is False
+    page.resize(1300, 700)
+    app.processEvents()
+    assert bar.two_rows is True
+    for w in (page.show_x, page.show_tank, page.show_angle, page.show_y, page.show_anim, page.max_frames,
+              page.record_box, page.notify_box, page.start_button, page.step_button, page.stop_button,
+              page.results_button):
+        assert w.width() >= w.sizeHint().width(), w
+    page.hide()

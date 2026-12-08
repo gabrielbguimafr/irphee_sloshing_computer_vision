@@ -726,6 +726,12 @@ page Results). Elle est lue en arrière-plan, de nouveau en y revenant
 pendant qu'elle est affichée ; deux configurations écrivant dans le même dossier
 de résultats comptent comme une seule série.
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home_lab.png}
+\caption{Home sans dossier ouvert : \emph{Start here} et le bouton pour ouvrir le dossier des vidéos, une carte par série de la bibliothèque (ici 064\_4000 traitée, les autres encore à configurer), ce qui reste à faire dans toutes les séries et l'activité récente.}
+\end{figure}
+
 \paragraph{Vue d'ensemble d'une série.} Le dossier d'une série s'ouvre sur
 l'onglet \menu{Overview} : la série (nom, description, hauteur d'eau, largeur de la
 cuve, $f_1$, les essais et leur plage de $\Omega$, la configuration, $\varepsilon$
@@ -740,6 +746,12 @@ des avertissements de qualité, vidéos que la configuration ne liste pas, noms 
 du motif, étalonnage absent ou suspect, configuration incomplète) ; et les
 dernières lignes de l'historique des traitements (\S\ref{sec:history}). Elle n'est
 lue qu'à partir de petits fichiers, de nouveau à chaque changement du dossier.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home_overview.png}
+\caption{Overview de la série 064\_4000 : bande de progression, étape suivante (ici la vidéo de lâcher libre), informations, raccourcis, $\hat X$, $\Delta\varphi$ et $\hat Y$ en fonction de $\Omega$, ce qui reste à faire et l'activité récente.}
+\end{figure}
 
 \paragraph{Raccourcis d'une série.} Sous les informations de l'Overview, et dans
 le menu de chaque carte de la page d'accueil, seulement ceux qui s'appliquent :
@@ -1045,6 +1057,12 @@ Processing ouvre ici le même fichier.
 
 L'étalonnage du \S\ref{sec:calibration} sur l'image, sans la ligne de commande.
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{calibration.png}
+\caption{Page Calibration sur l'image 5 de 0900 : les quatre points de l'étalonnage en usage, l'échelle d'après les parois et d'après les dots, et la vérification de l'étalonnage en usage (en pointillés) par rapport à ce que montre l'image. Ici la paroi droite est vue à 5~px de l'endroit où l'étalonnage la place : l'étalonnage est signalé \emph{suspect}.}
+\end{figure}
+
 \begin{enumerate}
   \item \textbf{Image avec la cuve au repos} : une vidéo de la série et une image
         (par défaut \code{wall\_video}, \code{wall\_frame}). La molette zoome là où
@@ -1303,7 +1321,9 @@ par des tabulations, pour un tableur. Elle ne s'ouvre pas après \menu{Stop}, pe
 
 \paragraph{Barre du bas.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion}
 (= les panneaux) et \menu{Frame animation} choisissent ce qui est affiché et ne
-changent jamais les résultats. Activer CM Y fait de la place en réduisant CM X et
+changent jamais les résultats. Quand la fenêtre est trop étroite pour une seule ligne
+(écran 1920 $\times$ 1080 à 125\,\%), ces options et les boutons passent sur deux
+lignes, si bien qu'aucun texte n'est coupé. Activer CM Y fait de la place en réduisant CM X et
 Tank : les trois se partagent la hauteur qu'avaient les courbes (chacune garde une
 hauteur lisible) et l'animation garde sa taille ; le désactiver rend la place.
 Désactiver l'animation économise le temps de dessin (environ 4~ms par image) ;
@@ -1475,11 +1495,23 @@ CM par rapport à la cuve. Le passage par $-90^\circ$ marque la résonance.}
 \caption{Vue des séries temporelles : CM horizontal à $\Omega=0.900$ (15~s de la fenêtre), fréquences choisies à gauche.}
 \end{figure}
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_eta_profile.png}
+\caption{Profil de la surface libre $\eta(x)$ de 0960 à $t = 58.3$~s : une courbe continue le long de la cuve de $0$ à $L$, \menu{Instant} au-dessus du tracé, la ligne pointillée au niveau moyen $h$.}
+\end{figure}
+
 \subsection{Damping}\label{sec:gui-damping}
 
 La page mesure l'amortissement du premier mode uniquement sur les vidéos de lâcher
 libre (\code{...d}) (\code{slosh.damping}) ; les essais forcés n'ont pas de
 décroissance et ne sont pas utilisés.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{damping.png}
+\caption{Page Damping, onglet \emph{Decay} : le lâcher libre 1000d de 064\_4000 (ici les séries du traitement MATLAB dans \code{dados\_brutos}) après l'arrêt du moteur, avec l'enveloppe ajustée $\pm C e^{-\delta_1 t}$ ; $\delta_1 = 0.0637$~1/s, $R^2 = 0.999$.}
+\end{figure}
 
 \paragraph{Lâcher libre} (Bäuerlein \& Avila 2021, \S3.3). Après l'arrêt du moteur,
 \begin{equation}
@@ -1563,6 +1595,12 @@ l'intervalle de $\varepsilon$ contient 0 et est plus large que $|\varepsilon|$. 
 sont les critères de \code{FIT\_EPS\_ALTURAS.m}, dont les valeurs sont reproduites.
 $A$ est \code{[tank] forcing\_pct}, sinon l'amplitude médiane mesurée sur la cuve.
 Ligne de commande : \code{slosh duffing <config> [--forcing A] [--gamma g] [--save]}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{duffing.png}
+\caption{Page Duffing sur 064\_4000 : $\varepsilon = -60.2 \pm 3.9$ (assouplissant) et $\gamma_1 = 0.0134$ ajustés ensemble sur les 18 points de $\hat X$ ; branches stable et instable, réponse linéaire et courbe squelette.}
+\end{figure}
 
 \subsection{Réglages retenus par l'interface}
 

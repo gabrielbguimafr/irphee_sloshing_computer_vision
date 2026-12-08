@@ -706,6 +706,12 @@ background, again when coming back to it (\menu{\guilsinglleft{} All series}) an
 something is saved while it is shown; two configurations writing to the same
 results folder count as one series.
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home_lab.png}
+\caption{Home with no folder open: \emph{Start here} and the button to open the folder of the videos, a card per series of the library (here 064\_4000 processed, the others still to configure), what is pending in every series and the recent activity.}
+\end{figure}
+
 \paragraph{Overview of a series.} The folder of a series opens on the
 \menu{Overview} tab: the series (name, description, depth, tank width, $f_1$,
 the runs and their $\Omega$ range, the configuration, $\varepsilon$ of the
@@ -720,6 +726,12 @@ list, names outside the pattern, the calibration missing or suspect, a
 configuration not complete); and the last lines of the processing history
 (\S\ref{sec:history}). It is read from small files only, again whenever the
 folder changes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{home_overview.png}
+\caption{Overview of the 064\_4000 series: progress strip, next step (here the free-decay video), facts, shortcuts, $\hat X$, $\Delta\varphi$ and $\hat Y$ against $\Omega$, what is to do and the recent activity.}
+\end{figure}
 
 \paragraph{Shortcuts of a series.} Under the facts of the Overview, and in
 the menu of each card of the start page, only those that apply:
@@ -1015,6 +1027,12 @@ file here.
 
 The calibration of \S\ref{sec:calibration} on the frame, without the command line.
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{calibration.png}
+\caption{Calibration page on frame 5 of 0900: the four points of the calibration in use, the scale from the walls and from the dots, and the check of the calibration in use (dashed) against what the frame shows. Here the right wall is seen 5~px from where the calibration puts it, so the calibration is reported \emph{suspect}.}
+\end{figure}
+
 \begin{enumerate}
   \item \textbf{Frame with the tank at rest}: a video of the series and a frame
         (default \code{wall\_video}, \code{wall\_frame}). The wheel zooms where
@@ -1264,6 +1282,8 @@ up after \menu{Stop}, can be switched off in the window, and \menu{Summary}
 
 \paragraph{Bottom bar.} \menu{CM X motion}, \menu{Tank motion}, \menu{CM Y motion} (= the panels)
 and \menu{Frame animation} choose what is shown and never change the results.
+When the window is too narrow for one line (a 1920 $\times$ 1080 screen at 125\,\%), these
+options and the buttons go on two lines, so no text is cut.
 Turning CM Y on makes room by reducing CM X and Tank: the three share the
 height the traces had (each keeps a readable height) and the animation keeps
 its size; turning it off gives the room back.
@@ -1433,11 +1453,23 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
 \caption{Time series view: horizontal CM at $\Omega=0.900$ (15~s of the window), frequencies chosen on the left.}
 \end{figure}
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results_eta_profile.png}
+\caption{Free surface profile $\eta(x)$ of 0960 at $t = 58.3$~s: a continuous curve along the tank from $0$ to $L$, \menu{Instant} above the plot, the dotted line at the mean level $h$.}
+\end{figure}
+
 \subsection{Damping}\label{sec:gui-damping}
 
 The page measures the damping of the first mode on the free-decay videos
 (\code{...d}) only (\code{slosh.damping}); the forced runs have no decay and
 are not used.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{damping.png}
+\caption{Damping page, \emph{Decay} tab: the free decay 1000d of 064\_4000 (here the series of the MATLAB processing in \code{dados\_brutos}) after the motor stop, with the fitted envelope $\pm C e^{-\delta_1 t}$; $\delta_1 = 0.0637$~1/s, $R^2 = 0.999$.}
+\end{figure}
 
 \paragraph{Free decay} (Bäuerlein \& Avila 2021, \S3.3). After the motor stops,
 \begin{equation}
@@ -1518,6 +1550,12 @@ of $\varepsilon$ includes 0 and is wider than $|\varepsilon|$. These are the
 criteria of \code{FIT\_EPS\_ALTURAS.m}, whose numbers are reproduced.
 $A$ is \code{[tank] forcing\_pct}, else the median amplitude measured on the
 tank. Command line: \code{slosh duffing <config> [--forcing A] [--gamma g] [--save]}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{duffing.png}
+\caption{Duffing page on 064\_4000: $\varepsilon = -60.2 \pm 3.9$ (softening) and $\gamma_1 = 0.0134$ fitted together on the 18 points of $\hat X$; stable and unstable branches, the linear response and the backbone.}
+\end{figure}
 
 \subsection{Settings remembered by the interface}
 
