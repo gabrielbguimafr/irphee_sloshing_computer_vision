@@ -16,13 +16,14 @@ from .dots import DotTracker, enhance_dot
 from .filenames import RESPONSE, find_response, response_name, series_name
 from .matlab_compat import round_half_away, save_ascii
 from .physics import (
+    AMPLITUDE_TEXT,
     FrameMetrics,
+    amplitude_samples,
     clean_crest_series,
     frame_metrics,
     natural_frequency,
     phase_fit,
     phase_segment_deviations,
-    semi_amplitude_samples,
 )
 from .provenance import provenance_text, record
 from .quality import Quality, frame_flags
@@ -424,9 +425,10 @@ def analyze_video(
     else:
         log("  Phase: not enough valid points")
 
-    # --- BLOCK 4.7 / 4.7-Y: CM amplitudes (+ spread of peaks and troughs) ---
-    xh, xs = semi_amplitude_samples(cm_xc[win])
-    yh, ys = semi_amplitude_samples(cm_yc[win])
+    # --- BLOCK 4.7 / 4.7-Y: CM amplitudes (+ their spread), by [output] amplitude_method ---
+    am = cfg.amplitude_method
+    xh, xs = amplitude_samples(cm_xc[win], am, fps, f_exc_hz)
+    yh, ys = amplitude_samples(cm_yc[win], am, fps, f_exc_hz)
     res.x_hat_pct = xh / cfg.tank_width_mm * 100
     res.y_hat_pct = yh / cfg.water_depth_mm * 100
     res.err_x_hat_pct = error_bar(xs, kind, xs.size) / cfg.tank_width_mm * 100
@@ -437,9 +439,12 @@ def analyze_video(
         res.y_hat_pct = res.err_y_hat_pct = np.nan
     parts = []
     if cfg.analysis_x_hat:
-        parts.append(f"X_hat semi = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.err_x_hat_pct:.2f}%")
+        name = {"peaks": "X_hat semi", "rms": "X_hat √2·RMS", "harmonic": "X_hat 1st harmonic"}[am]
+        parts.append(f"{name} = {xh:.2f} mm -> X_hat = {res.x_hat_pct:.2f}% ± {res.err_x_hat_pct:.2f}%")
     if cfg.analysis_y_hat:
         parts.append(f"Y_hat = {res.y_hat_pct:.2f}% ± {res.err_y_hat_pct:.2f}%")
+    if parts and am != "peaks":
+        parts.append(f"amplitude: {AMPLITUDE_TEXT[am]}")
     log("  " + " | ".join(parts))
 
     # --- BLOCK 4.8: crests and troughs — mean of ONE PEAK PER CYCLE ---
@@ -509,7 +514,7 @@ def _tank_angle(cfg: Config, res: VideoResult, win: slice, fps: float, omega: fl
             log(f"  WARNING: the tank is tilted {res.angle_mean_deg:+.2f}° from the calibration — "
                 "recalibrate if it was moved.")
         return
-    th, ts = semi_amplitude_samples(a - res.angle_mean_deg)
+    th, ts = amplitude_samples(a - res.angle_mean_deg, cfg.amplitude_method, fps, f_exc_hz)
     res.theta_hat_deg = float(th)
     res.err_theta_hat_deg = float(error_bar(ts, cfg.error_type, ts.size))
     lost = 100 * (1 - n / max(a.size, 1))

@@ -87,3 +87,66 @@ def test_phase_segment_deviations_without_noise():
     rng = np.random.default_rng(0)
     dev_noise = phase_segment_deviations(t, tank, cm + rng.normal(0, 0.5, t.size), om, f, fps, np.radians(d))
     assert error_bar(dev_noise, "std") > error_bar(dev, "std")
+
+
+# ------------------------------------------------------------------ [output] amplitude_method
+FPS_A, F_A = 60.0, 1.1
+
+
+def _signal(a1=10.0, a2=0.0, noise=0.0, n=1800, seed=0):
+    t = np.arange(n) / FPS_A
+    rng = np.random.default_rng(seed)
+    return (a1 * np.sin(2 * np.pi * F_A * t + 0.3) + a2 * np.sin(2 * np.pi * 2 * F_A * t)
+            + noise * rng.normal(size=n) + 5.0)                 # + an offset: removed by every method
+
+
+def test_the_three_amplitude_methods_agree_on_a_sine():
+    from slosh.physics import amplitude_samples
+    x = _signal()
+    vals = {m: amplitude_samples(x, m, FPS_A, F_A) for m in ("peaks", "rms", "harmonic")}
+    for m, (a, s) in vals.items():
+        assert a == pytest.approx(10.0, rel=2e-3), m
+    n_cycles = int(1800 // (FPS_A / F_A))
+    assert vals["rms"][1].size == n_cycles                      # one sample per forcing period
+    assert vals["harmonic"][1].size == n_cycles // 2            # one per two periods
+    assert vals["peaks"][1].size >= 2 * (n_cycles - 1)          # every peak and trough (V12)
+
+
+def test_harmonics_and_noise_separate_the_methods():
+    from slosh.physics import amplitude_samples
+    x = _signal(a1=10.0, a2=2.0, noise=0.5)
+    h, hs = amplitude_samples(x, "harmonic", FPS_A, F_A)
+    r, _ = amplitude_samples(x, "rms", FPS_A, F_A)
+    assert h == pytest.approx(10.0, abs=0.05)                   # the forcing component only
+    assert r == pytest.approx(np.sqrt(10 ** 2 + 2 ** 2 + 2 * 0.5 ** 2), abs=0.1)   # every component
+    assert error_bar(hs, "std") < 0.2
+
+
+def test_amplitude_methods_skip_gaps_and_need_the_forcing_frequency():
+    from slosh.physics import amplitude_samples
+    x = _signal()
+    x[:200] = np.nan                                            # outside the window
+    x[700:760] = np.nan                                         # a gap inside
+    for m in ("rms", "harmonic"):
+        a, s = amplitude_samples(x, m, FPS_A, F_A)
+        assert a == pytest.approx(10.0, rel=5e-3) and np.all(np.isfinite(s)), m
+    a, s = amplitude_samples(x, "rms")                          # no frequency: the value, no error bar
+    assert a == pytest.approx(10.0, rel=5e-3) and s.size == 0
+    assert np.isnan(amplitude_samples(x, "harmonic")[0])
+    assert np.isnan(amplitude_samples(np.full(5, 1.0), "rms", FPS_A, F_A)[0])
+    with pytest.raises(ValueError):
+        amplitude_samples(x, "median", FPS_A, F_A)
+
+
+def test_amplitude_method_in_config(tmp_path):
+    from pathlib import Path
+    from slosh.config import load_config
+    example = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+    assert load_config(example).amplitude_method == "peaks"     # not in the file: V12
+    text = example.read_text(encoding="utf-8").replace('error_type = "std"', 'error_type = "std"\namplitude_method = "RMS"')
+    p = tmp_path / "c.toml"
+    p.write_text(text, encoding="utf-8")
+    assert load_config(p).amplitude_method == "rms"
+    p.write_text(text.replace('"RMS"', '"mean"'), encoding="utf-8")
+    with pytest.raises(Exception, match="amplitude_method"):
+        load_config(p)

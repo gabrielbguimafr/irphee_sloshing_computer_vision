@@ -891,6 +891,14 @@ a frame of a video with both ROIs on the right. A rectangle dragged on the
 frame after \menu{Draw surface ROI} / \menu{Draw dots ROI} sets the ROI.}
 \end{figure}
 
+\code{y\_max\_search} counts rows from the top of the surface ROI. When the
+surface ROI is drawn with the mouse with another top (on this tab or on the ROI
+view), \code{y\_max\_search} and those of the frequencies in the runs table
+move by the same amount, so the limit stays on the same row of the video; a
+value of the whole ROI height or more stays ``the whole ROI''. The status line
+gives the new value and \key{Ctrl+Z} undoes the ROI and the limits together.
+Typing in the ROI fields does not move them.
+
 The whole \code{.toml} in a form; \emph{Analyses} at the top chooses what is
 computed ($\hat X$, $\hat Y$, rotation $\theta$, \S\ref{sec:rotation}). The bar at the top chooses a file (same list
 as on Processing) and offers \menu{New\ldots} (template with comments),
@@ -1730,7 +1738,8 @@ for a taller \code{[roi\_dots]}. The ROI is sized by the user: it must leave the
 dots room to go up and down.
 
 \code{[analysis] rotation = true} writes $\theta(t)$ (\code{angle\_<f>.dat}),
-$\hat\theta$ (mean semi-amplitude of $\theta - \bar\theta$, peaks and troughs as
+$\hat\theta$ (amplitude of $\theta - \bar\theta$ by \code{amplitude\_method}; by default the mean
+semi-amplitude, peaks and troughs as
 for $\hat X$, with the same error bar) and, with $\hat X$ on, the phase lag of
 the horizontal CM relative to $\theta$ (the joint fit of \S\ref{sec:metrics} with
 $\theta$ in place of the tank position). A hidden dot is then rebuilt along the
@@ -1947,6 +1956,25 @@ mean trough depth, and
   \hat Y = \frac{\text{semi-amplitude of } Y_\text{CM}}{h}\times 100\,\%.
 \end{equation}
 Every peak and trough is one sample of the error bar.
+
+This is the default, \code{[output] amplitude\_method = "peaks"} (as V12).
+Two other ways to measure the amplitude of $X_\text{CM}$, $Y_\text{CM}$ and
+$\theta$ (\menu{Amplitude} on the Configuration page) give the same value for a
+pure sine and differ when the motion has harmonics or noise:
+\begin{itemize}
+  \item \code{"rms"}: $\hat a = \sqrt{2}\,\mathrm{RMS}(x-\bar x)$, the amplitude
+        of a sine with the same energy; every sample counts, harmonics too. The
+        error bar comes from the same value over each forcing period.
+  \item \code{"harmonic"}: $\hat a = \sqrt{A^2+B^2}$ from the least-squares fit
+        $x \approx c_0 + c_1 t + A\cos\omega t + B\sin\omega t$ at the forcing
+        frequency (the fit of the phase lag): harmonics and noise are left out.
+        The error bar comes from the same fit on segments of two periods.
+\end{itemize}
+With \code{peaks}, small secondary peaks of a harmonic count as peaks and
+pull the mean down. Changing the method makes the processed videos out of
+date; results saved before the setting existed were made with \code{peaks}.
+\code{offline\_error\_bars(..., method=...)} (\code{slosh.analysis.error\_bars})
+compares the methods on saved series without the videos.
 
 \paragraph{Crests and troughs (BLOCK 4.8).} The per-frame crest and trough
 series (in mm) first go through a temporal outlier filter (moving median of 5

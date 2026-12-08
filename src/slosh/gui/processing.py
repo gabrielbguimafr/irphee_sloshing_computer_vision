@@ -1174,7 +1174,8 @@ class ProcessingPage(QWidget):
         par = (f"{self.jobs_override} at once (this session)" if self.jobs_override else
                "auto" if str(cfg.jobs) == "auto" else f"{cfg.jobs} at once")
         self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · decoder {cfg.decoder} · "
-                                              f"depth {cfg.water_depth_mm:g} mm · errors: {cfg.error_type} · "
+                                              f"depth {cfg.water_depth_mm:g} mm · amplitude: {cfg.amplitude_method} · "
+                                              f"errors: {cfg.error_type} · "
                                               f"parallel {par}", "",
                                               f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
                                               f"Video decoder: {decoder_info(cfg.decoder)}\n\n"

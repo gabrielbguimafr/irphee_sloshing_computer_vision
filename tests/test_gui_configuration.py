@@ -394,3 +394,43 @@ def test_the_x_range_of_a_frequency_is_drawn_in_its_row(page, tmp_path):
     assert page.runs.item(r, 5).text() == "1100" and page.runs.item(r, 6).text() == "2199"   # 1100 columns
     assert page.roi_spins["roi"]["x_min"].value() == x_glob          # the global ROI keeps its x
     assert "range of 0900 only" in page.status.text()
+
+
+def test_y_max_search_keeps_its_row_when_the_roi_is_drawn_on_the_frame(page, tmp_path):
+    """y_max_search counts rows from the top of the surface ROI: a ROI drawn with another top
+    moves it (and those of the frequencies) so that the limit stays on the same row of the video."""
+    page.open(_series(tmp_path))
+    s = page.roi_spins["roi"]
+    top, ymax = s["y_min"].value(), page.ymax_spin.value()
+    page._set_run_cell(0, 4, 700)
+    page._record_timer.stop()
+    page._record()
+    page.preview.set_image(np.zeros((2160, 3840, 3), np.uint8))
+    page.draw_buttons["roi"].setChecked(True)
+    page.preview.roi_drawn.emit("roi", (top + 50, 2000, 380, 1580))
+    assert s["y_min"].value() == top + 50
+    assert page.ymax_spin.value() == ymax - 50 and page.runs.item(0, 4).text() == "650"
+    assert f"still row {top + ymax} of the video" in page.status.text()
+    assert "1 frequency too" in page.status.text()
+    page.undo()                                                   # one step undoes the ROI and the limits
+    assert s["y_min"].value() == top and page.ymax_spin.value() == ymax and page.runs.item(0, 4).text() == "700"
+
+    page.ymax_spin.setValue(5000)                                 # the whole ROI stays the whole ROI
+    page.preview.roi_drawn.emit("roi", (top - 30, 2000, 380, 1580))
+    assert page.ymax_spin.value() == 5000
+    page.preview.roi_drawn.emit("roi_dots", (1700, 1950, 400, 1500))   # the dots ROI changes nothing
+    assert page.ymax_spin.value() == 5000 and s["y_min"].value() == top - 30
+
+
+def test_amplitude_method_field(page, tmp_path):
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    assert page.amplitude_box.currentData() == "peaks"            # not in the file: V12
+    page.depth_spin.setValue(410)
+    assert page.save()
+    assert "amplitude_method" not in cfg.read_text(encoding="utf-8")   # the default is not added
+    page._select(page.amplitude_box, "harmonic")
+    assert page.dirty and page.save()
+    assert load_config(cfg).amplitude_method == "harmonic"
+    page.open(cfg)
+    assert page.amplitude_box.currentData() == "harmonic"

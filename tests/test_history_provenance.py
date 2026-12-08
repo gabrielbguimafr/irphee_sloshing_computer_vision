@@ -88,6 +88,25 @@ def test_old_results_without_a_record_are_not_judged(tmp_path):
     assert outdated(cfg, ["0960"]) == {}
 
 
+
+def test_the_amplitude_method_makes_results_out_of_date_only_when_changed(tmp_path):
+    """Results saved before the setting existed were made with "peaks": not out of date because
+    of it. Another method is recorded and judged both ways."""
+    cfg = _cfg(tmp_path)
+    run = next(r for r in cfg.runs if r.freq == "0960")
+    fs, fe = round(run.t_start * 60), round(run.t_end * 60)
+    save_video_result(cfg, _result("0960", fs=fs, fe=fe))
+    assert "amplitude method" not in stored(cfg.output_data, "0960")       # the default is not written
+    assert outdated(cfg, ["0960"]) == {}
+    cfg.amplitude_method = "rms"
+    assert outdated(cfg, ["0960"]) == {"0960": ["amplitude method"]}
+    save_video_result(cfg, _result("0960", fs=fs, fe=fe))
+    assert stored(cfg.output_data, "0960")["amplitude method"] == "rms"
+    assert outdated(cfg, ["0960"]) == {}
+    cfg.amplitude_method = "peaks"                                          # back to the default
+    assert outdated(cfg, ["0960"]) == {"0960": ["amplitude method"]}
+
+
 # ------------------------------------------------------------------ a new series from one set up
 def test_series_values_copy_what_does_not_change():
     from slosh.gui.config_doc import ConfigDoc

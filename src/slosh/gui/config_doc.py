@@ -71,6 +71,7 @@ FIELDS: list[tuple[str, str, object]] = [
     ("processing", "jobs", "auto"),
     ("output", "save_eta", True),
     ("output", "error_type", "std"),
+    ("output", "amplitude_method", "peaks"),
     ("output", "save_figures", True),
     ("output", "figure_prefix", ""),
     ("runs", "freq", []),
@@ -142,6 +143,7 @@ jobs = "auto"         # videos processed at the same time: "auto" (cores and mem
 [output]
 save_eta = true
 error_type = "std"
+amplitude_method = "peaks"   # X̂, Ŷ, θ̂: "peaks" (mean semi-amplitude, V12) | "rms" (√2·RMS) | "harmonic" (1st harmonic)
 save_figures = true
 figure_prefix = ""
 

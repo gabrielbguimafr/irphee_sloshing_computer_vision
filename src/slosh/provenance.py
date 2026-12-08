@@ -4,9 +4,9 @@ When a video is saved (:func:`slosh.pipeline.save_video_result`, the same
 for the CLI, the interface and the parallel processes), :func:`record` goes
 into its ``result_<f>.npz`` as ``provenance`` (a JSON text): every setting
 that changes its results — ROIs, time window, tank, filter and detection,
-decoder, tank centre, analyses, error bars, the calibration file (its
-fingerprint) — and whether the run was limited to a few frames (a quick
-test).
+decoder, tank centre, analyses, error bars, amplitude method, the
+calibration file (its fingerprint) — and whether the run was limited to a
+few frames (a quick test).
 
 :func:`outdated` compares these records with the configuration as it is now:
 a video processed with other settings is *out of date*, with the names of
@@ -28,6 +28,9 @@ from .matlab_compat import round_half_away
 
 # not settings: they say how the video was processed, not with what
 META = ("frames", "limited", "slosh", "when")
+# settings added later, recorded only when not at their default: a record without one was made
+# with the default (results saved before the setting existed are not out of date because of it)
+OPTIONAL = {"amplitude method": "peaks"}
 
 
 def calibration_fingerprint(cfg) -> str | None:
@@ -66,6 +69,8 @@ def settings(cfg, freq: str, calibration: str | None | bool = False) -> dict:
         "error bars": cfg.error_type,
         "calibration": calibration_fingerprint(cfg) if calibration is False else calibration,
     }
+    if cfg.amplitude_method != OPTIONAL["amplitude method"]:
+        s["amplitude method"] = cfg.amplitude_method
     return json.loads(json.dumps(s))                  # tuples -> lists, as read back
 
 
@@ -99,8 +104,9 @@ def stored(folder, freq: str) -> dict | None:
 
 def changes(old: dict, now: dict) -> list[str]:
     """What differs between a record and the settings of now ("surface ROI", "calibration"…)."""
-    out = [k for k in now if k not in META and k in old and old[k] != now[k]]
-    out += [k for k in now if k not in META and k not in old]
+    out = [k for k in now if k not in META and k not in OPTIONAL and k in old and old[k] != now[k]]
+    out += [k for k in now if k not in META and k not in OPTIONAL and k not in old]
+    out += [k for k, d in OPTIONAL.items() if old.get(k, d) != now.get(k, d)]
     if old.get("limited"):
         f = old.get("frames") or [0, -1]
         out.append(f"only {f[1] - f[0] + 1} frames (a quick test)")

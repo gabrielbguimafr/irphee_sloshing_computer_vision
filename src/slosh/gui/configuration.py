@@ -817,6 +817,13 @@ class ConfigurationPage(QWidget):
         self.error_box = QComboBox()
         self.error_box.addItem("std — cycle-to-cycle spread", "std")
         self.error_box.addItem("sem — standard error of the mean", "sem")
+        self.amplitude_box = QComboBox()
+        self.amplitude_box.addItem("peaks — mean of the semi-amplitudes (V12)", "peaks")
+        self.amplitude_box.addItem("rms — √2 × RMS", "rms")
+        self.amplitude_box.addItem("harmonic — 1st harmonic at the forcing frequency", "harmonic")
+        self.amplitude_box.setToolTip("How X̂, Ŷ and θ̂ are measured on the steady-state window "
+                                      "([output] amplitude_method).\nChanging it makes the processed videos "
+                                      "out of date.")
         self.save_eta_check = QCheckBox("profile η(x, t)")
         self.save_eta_check.setToolTip("Save the full surface profile η(x, t) (large file)")
         self.save_fig_check = QCheckBox("figures")
@@ -836,6 +843,8 @@ class ConfigurationPage(QWidget):
                                       lambda: self.decoder_box.currentData()))
         f.addRow("Reading", with_info(self.read_mode_box, "read_mode", "Reading mode"))
         f.addRow("Parallel videos", self.jobs_spin)
+        f.addRow("Amplitude", with_info(self.amplitude_box, "amplitude_method", "Amplitude method",
+                                        lambda: self.amplitude_box.currentData()))
         f.addRow("Error bars", with_info(self.error_box, "error_type", "Error bars"))
         ow = QWidget()
         h = QHBoxLayout(ow)
@@ -845,7 +854,7 @@ class ConfigurationPage(QWidget):
         h.addStretch(1)
         f.addRow("Files", with_info(ow, "files", "Optional outputs"))
         f.addRow("Figure prefix", self.prefix_edit)
-        self._watch(self.decoder_box, self.read_mode_box, self.error_box, self.save_eta_check,
+        self._watch(self.decoder_box, self.read_mode_box, self.error_box, self.amplitude_box, self.save_eta_check,
                     self.save_fig_check, self.prefix_edit, self.jobs_spin)
         return g
 
@@ -1530,6 +1539,7 @@ class ConfigurationPage(QWidget):
             self.jobs_spin.setValue(0 if str(jobs) == "auto" else int(jobs))
             o = v["output"]
             self._select(self.error_box, o["error_type"])
+            self._select(self.amplitude_box, o.get("amplitude_method", "peaks"))
             self.save_eta_check.setChecked(bool(o["save_eta"]))
             self.save_fig_check.setChecked(bool(o["save_figures"]))
             self.prefix_edit.setText(str(o["figure_prefix"]))
@@ -1627,6 +1637,7 @@ class ConfigurationPage(QWidget):
         v.setdefault("processing", {})["jobs"] = self.jobs_spin.value() or "auto"
         o = v["output"]
         o["error_type"] = self.error_box.currentData()
+        o["amplitude_method"] = self.amplitude_box.currentData()
         o["save_eta"] = self.save_eta_check.isChecked()
         o["save_figures"] = self.save_fig_check.isChecked()
         o["figure_prefix"] = self.prefix_edit.text().strip()
@@ -2246,18 +2257,7 @@ class ConfigurationPage(QWidget):
         y_min, y_max = roi.y0 + r0 + 1, roi.y0 + r1            # 1-based inclusive, as the fields
         x_min, x_max = roi.x0 + c0 + 1, roi.x0 + c1
         s = self.roi_spins["roi"]
-        # y_max_search counts rows from the top of the ROI: it keeps its row of the video
-        old_h = s["y_max"].value() - s["y_min"].value() + 1
-        shift = y_min - s["y_min"].value()
-
-        def moved(v: int) -> int:
-            return v if v >= old_h else max(10, v - shift)     # "the whole ROI" stays the whole ROI
-
-        self.ymax_spin.setValue(moved(self.ymax_spin.value()))
-        for r in range(self.runs.rowCount()):
-            it = self.runs.item(r, 4)
-            if it is not None and it.text().strip().isdigit():
-                self._set_run_cell(r, 4, moved(int(it.text())))
+        kept = self._keep_ymax_rows(y_min)
         s["y_min"].setValue(y_min)
         s["y_max"].setValue(y_max)
         where = ""
@@ -2270,10 +2270,42 @@ class ConfigurationPage(QWidget):
             s["x_min"].setValue(x_min)
             s["x_max"].setValue(x_max)
         self.roi_view_buttons["roi"].setChecked(False)
-        self._status(f"Surface ROI: y {y_min}–{y_max}, x {x_min}–{x_max}{where}, drawn on the ROI view "
-                     "(Ctrl+Z undoes it; remember to Save; the calibration must be redone when the ROIs "
-                     "change).")
+        self._status(f"Surface ROI: y {y_min}–{y_max}, x {x_min}–{x_max}{where}, drawn on the ROI view"
+                     f"{kept} (Ctrl+Z undoes it; remember to Save; the calibration must be redone when the "
+                     "ROIs change).")
         self._schedule_roi_view(0)
+
+    def _keep_ymax_rows(self, new_y_min: int) -> str:
+        """Before the surface ROI gets a new top (a ROI drawn with the mouse): y_max_search counts rows
+        from the top of the ROI, so it is moved by the same amount and keeps its row of the video (the
+        general one and those of the frequencies in the runs table). A value of the whole ROI height
+        or more means "the whole ROI" and is kept. Returns what changed, for the status line."""
+        s = self.roi_spins["roi"]
+        old_top = s["y_min"].value()
+        old_h = s["y_max"].value() - old_top + 1
+        shift = new_y_min - old_top
+        if shift == 0:
+            return ""
+
+        def moved(v: int) -> int:
+            return v if v >= old_h else max(10, v - shift)
+
+        changed = []
+        v = self.ymax_spin.value()
+        if moved(v) != v:
+            self.ymax_spin.setValue(moved(v))
+            changed.append(f"y_max_search {v} → {moved(v)} (still row {old_top + v} of the video)")
+        n = 0
+        for r in range(self.runs.rowCount()):
+            it = self.runs.item(r, 4)
+            if it is not None and it.text().strip().isdigit():
+                v = int(it.text())
+                if moved(v) != v:
+                    self._set_run_cell(r, 4, moved(v))
+                    n += 1
+        if n:
+            changed.append(f"the y_max_search of {n} frequenc{'ies' if n != 1 else 'y'} too")
+        return ("; " + ", ".join(changed)) if changed else ""
 
     def _roi_view_row(self, y):
         """A row clicked on the ROI view becomes y_max_search (rows from the top of the ROI)."""
@@ -2302,11 +2334,12 @@ class ConfigurationPage(QWidget):
         self.roi_cursor.setText(f"x {g['roi'].x0 + x + 1}, y {g['roi'].y0 + y + 1}  ·  row {y + 1} of the ROI")
 
     def _roi_drawn(self, key, r):
+        kept = self._keep_ymax_rows(r[0]) if key == "roi" else ""
         for s, val in zip(self.roi_spins[key].values(), r):
             s.setValue(val)
         self.draw_buttons[key].setChecked(False)
-        self._status(f"{ROI_NAMES[key]}: y {r[0]}–{r[1]}, x {r[2]}–{r[3]} (remember to Save; the calibration "
-                     "must be redone when the ROIs change).")
+        self._status(f"{ROI_NAMES[key]}: y {r[0]}–{r[1]}, x {r[2]}–{r[3]}{kept} (Ctrl+Z undoes it; remember to "
+                     "Save; the calibration must be redone when the ROIs change).")
 
 
 def _same(a, b) -> bool:

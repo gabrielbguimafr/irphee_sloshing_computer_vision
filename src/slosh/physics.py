@@ -125,6 +125,83 @@ def semi_amplitude(x: np.ndarray) -> float:
     return semi_amplitude_samples(x)[0]
 
 
+# How X̂, Ŷ and θ̂ are measured on the steady-state window ([output] amplitude_method)
+AMPLITUDE_METHODS = ("peaks", "rms", "harmonic")
+AMPLITUDE_TEXT = {
+    "peaks": "mean of the peaks and troughs (semi-amplitudes)",
+    "rms": "√2 × RMS",
+    "harmonic": "first harmonic at the forcing frequency",
+}
+MIN_VALID = 0.8          # a cycle / segment with fewer valid samples than this fraction is left out
+
+
+def _segments(n: int, length: float) -> list[slice]:
+    """Consecutive whole segments of ``length`` samples (not rounded cumulatively) in ``n`` samples."""
+    if not (np.isfinite(length) and length >= 2):
+        return []
+    k = int(n // length)
+    edges = [round_half_away(i * length) for i in range(k + 1)]
+    return [slice(a, b) for a, b in zip(edges[:-1], edges[1:]) if b - a >= 2]
+
+
+def _harmonic_fit(t: np.ndarray, x: np.ndarray, omega: float) -> float:
+    """Amplitude of A cos ωt + B sin ωt fitted together with a straight line (slow drift)."""
+    C = np.column_stack([np.ones_like(t), t - t.mean(), np.cos(omega * t), np.sin(omega * t)])
+    coef, *_ = np.linalg.lstsq(C, x, rcond=None)
+    return float(np.hypot(coef[2], coef[3]))
+
+
+def amplitude_samples(x: np.ndarray, method: str = "peaks", fps: float = np.nan,
+                      f_exc_hz: float = np.nan) -> tuple[float, np.ndarray]:
+    """Amplitude of an oscillation on its steady-state window, and the samples its error bar is
+    computed from (their spread; for 'sem' their number is the number of independent samples).
+
+    * ``peaks`` — mean of the peaks and of the trough depths (:func:`semi_amplitude_samples`, V12);
+      samples: every peak and trough.
+    * ``rms`` — √2 · RMS of the signal around its mean (the amplitude of a sine with the same
+      energy: harmonics and noise count too); samples: the same over each forcing period.
+    * ``harmonic`` — amplitude of the component at the forcing frequency (least-squares
+      A cos ωt + B sin ωt with a straight line, as the phase lag): harmonics and noise left out;
+      samples: the same fit on segments of two periods.
+
+    ``rms`` and ``harmonic`` need ``fps`` and the forcing frequency ``f_exc_hz`` (``rms`` only for
+    its samples); a cycle or segment with less than 80 % valid samples is left out."""
+    if method == "peaks":
+        return semi_amplitude_samples(np.asarray(x, float))
+    if method not in AMPLITUDE_METHODS:
+        raise ValueError(f"amplitude method must be one of {AMPLITUDE_METHODS} (got {method!r})")
+    x = np.asarray(x, float).ravel()
+    ok = np.isfinite(x)
+    empty = np.empty(0)
+    if ok.sum() <= 10:
+        return np.nan, empty
+    period = fps / f_exc_hz if (np.isfinite(fps) and fps > 0 and np.isfinite(f_exc_hz) and f_exc_hz > 0) \
+        else np.nan
+    if method == "rms":
+        m = float(np.mean(x[ok]))
+        a = float(np.sqrt(2.0 * np.mean((x[ok] - m) ** 2)))
+        samples = []
+        for s in _segments(x.size, period):
+            v = x[s]
+            good = np.isfinite(v)
+            if good.mean() >= MIN_VALID:
+                samples.append(np.sqrt(2.0 * np.mean((v[good] - m) ** 2)))
+        return a, np.asarray(samples, float)
+    # harmonic
+    if not np.isfinite(period):
+        return np.nan, empty
+    omega = 2 * np.pi * f_exc_hz
+    t = np.arange(x.size) / fps
+    a = _harmonic_fit(t[ok], x[ok], omega)
+    samples = []
+    for s in _segments(x.size, 2 * period):
+        v, ts = x[s], t[s]
+        good = np.isfinite(v)
+        if good.mean() >= MIN_VALID:
+            samples.append(_harmonic_fit(ts[good], v[good], omega))
+    return a, np.asarray(samples, float)
+
+
 def phase_segment_deviations(t, tank, cm, omega, f_exc_hz, fps, delta_phi_rad, n_per_seg=2):
     """Per-segment Δφ deviations (BLOCK 4.6, phase error bar), in DEGREES.
 

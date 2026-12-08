@@ -235,7 +235,8 @@ def test_comma_decimal_in_runs_is_saved_as_a_number(page, tmp_path):
 def test_save_lists_every_problem_at_once(page, tmp_path, monkeypatch):
     """Before: "Runs, row 1: 0900: t start is empty" and nothing more; fixing it
     revealed the next problem. Now one Save lists all of them (each bad row and
-    cell, and what the loader finds in the rest of the form)."""
+    cell, and what the loader finds in the rest of the form), in a window that can
+    be closed; the status line gives the count and the first one."""
     shown = []
     monkeypatch.setattr(QMessageBox, "warning", lambda _p, _t, text, *a, **k: shown.append(text) or QMessageBox.Ok)
     cfg = _series(tmp_path)
@@ -252,8 +253,10 @@ def test_save_lists_every_problem_at_once(page, tmp_path, monkeypatch):
     page.dots_check.setChecked(False)                                           # no dot distance
     assert not page.save()
     st = page.status.text()
-    assert "problems" in st
+    assert "problems" in st and "row 1" in st and "t start is empty" in st
+    listed = page.problems_dialog.text.toPlainText()
     for part in ("row 1", "t start is empty", "row 2", "t end is empty", "whole number", "dots_distance_mm"):
-        assert part in st, (part, st)
-    assert len(shown) == 1 and all(p in shown[0] for p in ("row 1", "row 2", "whole number", "dots_distance_mm"))
+        assert part in listed, (part, listed)
+    assert not shown                                   # no message box: the window can be closed
+    page.problems_dialog.close()
     assert cfg.read_text(encoding="utf-8") == before

@@ -186,6 +186,29 @@ HELP: dict[str, dict] = {
             "<li><b>sem</b>: standard error of the mean, std / √(number of cycles) — how precisely the mean "
             "is known. Smaller with longer windows.</li></ul>"),
     },
+    "amplitude_method": {
+        "summary": "How X̂, Ŷ and θ̂ are measured on the steady-state window",
+        "body": lambda c=None: (
+            "<p>The CM (and the tank angle) oscillates on the steady-state window; its amplitude can be "
+            "measured in three ways. For a pure sine they give the same value; they differ when the motion "
+            "has harmonics (nonlinear sloshing) or noise.</p>"
+            + _choice_table(c, [
+                ("peaks", "peaks",
+                 "Mean of the peaks and of the trough depths (semi-amplitudes), as V12. The error bar is the "
+                 "spread of the peaks and troughs. Small secondary peaks of a harmonic count as peaks and pull "
+                 "the mean down."),
+                ("rms", "rms",
+                 "√2 × RMS of the signal around its mean: the amplitude of a sine with the same energy. Uses "
+                 "every sample (less sensitive to noise than the peaks); harmonics count. Error bar: the same "
+                 "over each forcing period."),
+                ("harmonic", "harmonic",
+                 "Amplitude of the component at the forcing frequency (least-squares A cos ωt + B sin ωt, the "
+                 "same fit as the phase lag): harmonics and noise are left out. Error bar: the same fit on "
+                 "segments of two periods."),
+            ])
+            + "<p>Crests and troughs keep one peak per cycle. Changing the method makes the processed videos "
+            "out of date (they are processed again).</p>"),
+    },
     "files": {
         "summary": "Optional outputs: the full profile η(x, t) and the .png figures",
         "body": lambda _c=None: (

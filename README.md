@@ -298,7 +298,12 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
 - **Tank and regions**: tank size and the two ROIs. On the right, a frame of
   one of the videos (choose the video and the frame number):
   - *Frame and ROIs*: the whole frame with both ROIs; *Draw surface ROI* /
-    *Draw dots ROI* and a rectangle dragged on the frame set them.
+    *Draw dots ROI* and a rectangle dragged on the frame set them. When the
+    surface ROI is drawn with another top, `y_max_search` (rows from the top
+    of the ROI) and those of the frequencies move by the same amount, so the
+    limit stays on the same row of the video (a value of the whole ROI height
+    or more stays "the whole ROI"); the status line says so and Ctrl+Z
+    undoes it all. Typing in the fields does not move them.
   - *ROI view (as processed)*: the surface ROI with the detection run on
     that frame with the settings of the form, also before saving — the same
     drawing as the Processing animation (liquid, surface, walls, columns,
@@ -1123,6 +1128,7 @@ t_end   = [  90,     90,     90  ]   # end of the steady state (s)
 | `[paths] output_figures` | = `output_data` | figures folder |
 | `[output] save_eta` | `true` | writes the full profile η(x, t) |
 | `[output] error_type` | `"std"` | error bars: `"std"` (cycle-to-cycle spread) or `"sem"` (standard error of the mean) |
+| `[output] amplitude_method` | `"peaks"` | how X̂, Ŷ and θ̂ are measured: `"peaks"` (mean of the semi-amplitudes, V12), `"rms"` (√2 × RMS) or `"harmonic"` (1st harmonic at the forcing frequency); see Conventions |
 | `[output] save_figures` | `true` | writes the `.png` figures (turn off with `--no-figures`) |
 | `[output] figure_prefix` | `""` | goes into per-video figure names, e.g. `"064"` → `cm_x_064_0960.png` |
 | `[display] show_frames` | `false` | opens the frame-by-frame window (same as `--show-frames`) |
@@ -1241,8 +1247,25 @@ Only the files of the analyses switched on in `[analysis]` are written (X̂:
 
 Conventions:
 
-- **X̂**: semi-amplitude of the horizontal CM divided by the tank width `w`.
-- **Ŷ**: semi-amplitude of the vertical CM divided by the water depth `h`.
+- **X̂**: amplitude of the horizontal CM divided by the tank width `w`.
+- **Ŷ**: amplitude of the vertical CM divided by the water depth `h`.
+- **Amplitude** (X̂, Ŷ and θ̂), by `[output] amplitude_method` (*Amplitude*
+  on the Configuration page). For a pure sine the three give the same value;
+  they differ when the motion has harmonics or noise:
+  - `peaks` (default, V12): mean of the peaks and of the trough depths
+    (semi-amplitudes); every peak and trough is a sample of the error bar.
+    Small secondary peaks of a harmonic count as peaks and pull it down.
+  - `rms`: √2 × RMS of the signal around its mean, the amplitude of a sine
+    with the same energy (harmonics count); error bar from the value of each
+    forcing period.
+  - `harmonic`: amplitude of the component at the forcing frequency
+    (least-squares A cos ωt + B sin ωt with a straight line, the fit of the
+    phase lag); harmonics and noise are left out; error bar from the same
+    fit on segments of two periods.
+  Changing it makes the processed videos out of date. Results processed
+  before this setting existed were made with `peaks`.
+  `slosh.analysis.error_bars.offline_error_bars(..., method=...)` compares
+  the methods on saved series without the videos.
 - **Crest / trough**: mean of the peak of every forcing cycle, divided by `w`.
 - **Phase lag**: ≈ 0° well below resonance, −90° at resonance and ≈ −180° well
   above.

@@ -27,6 +27,7 @@ else:  # pragma: no cover
     import tomli as tomllib
 
 from .paths import portable_path
+from .physics import AMPLITUDE_METHODS
 from .stats import ERROR_TYPES
 from .surface import parse_mode
 from .video import DECODERS, READ_MODES
@@ -236,6 +237,7 @@ class Config:
     analysis_rotation: bool = False
     save_eta: bool = True
     error_type: str = "std"       # error bars: 'std' (spread) | 'sem' (standard error of the mean)
+    amplitude_method: str = "peaks"   # X̂, Ŷ, θ̂: 'peaks' (V12) | 'rms' (√2·RMS) | 'harmonic' (1st harmonic)
     save_figures: bool = True     # the 10 V12 figures (.png in output_figures)
     figure_prefix: str = ""       # goes into per-video figure names, e.g. cm_x_064_0960.png
     show_frames: bool = False     # frame-by-frame detection window (V12 MOSTRAR_FRAMES)
@@ -467,6 +469,8 @@ def load_config(path: str | Path) -> Config:
         jobs=get(lambda: _jobs(proc.get("jobs", "auto")), "auto"),
         save_eta=out.get("save_eta", True),
         error_type=get(lambda: _error_type(out.get("error_type", "std")), "std"),
+        amplitude_method=get(lambda: _choice(out.get("amplitude_method", "peaks"), AMPLITUDE_METHODS,
+                                             "[output] amplitude_method"), "peaks"),
         save_figures=bool(out.get("save_figures", True)),
         figure_prefix=get(lambda: _file_part(out.get("figure_prefix", ""), "[output] figure_prefix"), ""),
         show_frames=bool(disp.get("show_frames", False)),
