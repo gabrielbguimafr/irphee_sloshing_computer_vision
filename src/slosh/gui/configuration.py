@@ -341,7 +341,17 @@ class ConfigurationPage(QWidget):
 
         self.status = QLabel()
         self.status.setWordWrap(True)
-        lay.addWidget(self.status)
+        self.problems_button = QPushButton("Show the problems")
+        self.problems_button.setToolTip("The list of what keeps the configuration from being saved")
+        self.problems_button.clicked.connect(lambda: self._show_problems_window(self._problems))
+        self.problems_button.hide()
+        self._problems: list[str] = []
+        self.problems_dialog = None
+        self._whole_video: list[str] = []         # runs whose empty times became the whole video
+        srow = QHBoxLayout()
+        srow.addWidget(self.status, 1)
+        srow.addWidget(self.problems_button, 0, Qt.AlignTop)
+        lay.addLayout(srow)
         self._set_enabled(False)
         self._fill_file_box()
         install_undo_keys(self, form, self.undo, self.redo)
@@ -1123,15 +1133,15 @@ class ConfigurationPage(QWidget):
         return True
 
     def add_runs(self, codes: list[str]) -> list[str]:
-        """Adds a row (times to fill in) for each code not listed yet; returns those added."""
+        """Adds a row for each code not listed yet (window: the whole video, to change); returns those added."""
         listed = {self.runs.item(r, 0).text().strip() for r in range(self.runs.rowCount()) if self.runs.item(r, 0)}
         added = [c for c in codes if c not in listed]
         for c in added:
-            self._add_run(c, "", "")
+            self._add_run(c, *self._full_window(c))
         if added:
             self.runs.setCurrentCell(self.runs.rowCount() - len(added), 2)
-            self._status(f"{len(added)} run(s) added ({', '.join(added)}): fill in t start and t end "
-                         "(the steady-state window of each video).")
+            self._status(f"{len(added)} run(s) added ({', '.join(added)}) with the whole video as their window: "
+                         "change t start and t end to the steady-state window of each video.")
             self.edited.emit()
         return added
 
@@ -1239,6 +1249,7 @@ class ConfigurationPage(QWidget):
         bad cells of every run row, then everything the loader finds in the rest
         of the form (a missing value, a value out of range…)."""
         errors: list[str] = []
+        self._whole_video = []
         values = self._relative(self._collect(errors), path.parent)
         try:                                   # the rest of the form, checked as `slosh run` reads it
             trial = ConfigDoc(__import__("tomlkit").parse(self.doc.dumps()), self.doc.path)
@@ -1274,7 +1285,17 @@ class ConfigurationPage(QWidget):
         self._update_title()
         self._fill_file_box()
         self._banner("")
-        self._status(f"Saved: {path}")
+        self._problems = []
+        self.problems_button.hide()
+        if self.problems_dialog is not None:
+            self.problems_dialog.close()
+        whole = self._whole_video
+        if whole:
+            self._status(f"Saved: {path}\nThe whole video is the time window of {', '.join(whole[:10])}"
+                         f"{' …' if len(whole) > 10 else ''}: change t start / t end to the steady-state window "
+                         "when you know it.")
+        else:
+            self._status(f"Saved: {path}")
         self.message.emit(f"Configuration saved: {path.name}")
         self.config_saved.emit(path)
         self.edited.emit()
@@ -1283,16 +1304,23 @@ class ConfigurationPage(QWidget):
     MAX_ERRORS_SHOWN = 20
 
     def _show_errors(self, errors: list[str]):
-        """All the problems that keep the configuration from being saved, in the
-        status line under the form and in one message (not one at a time)."""
+        """All the problems that keep the configuration from being saved: the first one in the
+        status line under the form, the whole list in a floating window (gui.problems_dialog) that can
+        be moved, resized and closed while the form is fixed."""
         n = len(errors)
-        shown = errors[:self.MAX_ERRORS_SHOWN]
-        more = f"\n… and {n - len(shown)} more" if n > len(shown) else ""
+        self._problems = list(errors)
         head = "Not saved: " + ("1 problem" if n == 1 else f"{n} problems")
-        self._status(head + "\n" + "\n".join(f"• {e}" for e in shown) + more, error=True)
-        QMessageBox.warning(self, "Configuration not saved",
-                            f"The configuration was NOT saved. Fix {'this' if n == 1 else 'these'} first:\n\n"
-                            + "\n".join(f"• {e}" for e in shown) + more)
+        self._status(f"{head} — {errors[0]}" + (" (the list is in its window)" if n > 1 else ""), error=True)
+        self.problems_button.show()
+        self._show_problems_window(errors)
+
+    def _show_problems_window(self, errors: list[str]):
+        if not errors:
+            return
+        if self.problems_dialog is None:
+            from .problems_dialog import ProblemsDialog
+            self.problems_dialog = ProblemsDialog(self)
+        self.problems_dialog.show_problems(errors)
 
     # ================================================================ widgets <-> values
     def _set_enabled(self, on: bool):
@@ -1481,8 +1509,14 @@ class ConfigurationPage(QWidget):
             label = f or "?"
             if not re.fullmatch(r"[0-9]{4}", f):
                 bad.append(f"frequency code {f[:10]!r} must have 4 digits (0900 = 0.900)")
-            a = num(cell(2), "float", f"{label}: t start")
-            b = num(cell(3), "float", f"{label}: t end")
+            t0_text, t1_text = cell(2), cell(3)
+            if (not t0_text or not t1_text) and re.fullmatch(r"[0-9]{4}", f):
+                w0, w1 = self._full_window(f)         # times not given: the whole video (changed later)
+                if w1 != "":
+                    t0_text, t1_text = t0_text or f"{w0:g}", t1_text or f"{w1:g}"
+                    self._whole_video.append(f)
+            a = num(t0_text, "float", f"{label}: t start")
+            b = num(t1_text, "float", f"{label}: t end")
             if a is not None and b is not None and b <= a:
                 bad.append(f"{label}: t end ({b:g}) must be after t start ({a:g})")
             y = num(cell(4), "int", f"{label}: y_max_search", required=False)
@@ -1693,6 +1727,14 @@ class ConfigurationPage(QWidget):
                 s.setValue(int(x))
 
     # ---- videos
+    def _full_window(self, code: str) -> tuple:
+        """(0, length of the video) of a run, or ("", "") when its video cannot be read."""
+        v = self._video_of(code)
+        dur = readiness.video_duration(v) if v is not None and v.is_file() else None
+        if not dur:
+            return "", ""
+        return 0.0, int(dur * 100) / 100          # rounded down: never past the last frame
+
     def _video_of(self, code: str) -> Path | None:
         pat = self.video_edit.text().strip()
         if not pat or "{freq}" not in pat:
@@ -1756,10 +1798,10 @@ class ConfigurationPage(QWidget):
         listed = {self.runs.item(r, 0).text().strip() for r in range(self.runs.rowCount()) if self.runs.item(r, 0)}
         found = [c for c, _ in self._existing_videos() if not c.endswith("d") and c not in listed]
         for code in found:
-            self._add_run(code, "", "")
+            self._add_run(code, *self._full_window(code))
         if found:
-            self._status(f"{len(found)} video(s) added: fill in t start and t end "
-                         "(the steady-state window of each video).")
+            self._status(f"{len(found)} video(s) added with the whole video as their window: change t start "
+                         "and t end to the steady-state window of each video.")
         else:
             self._status("No new video found with this pattern.")
 

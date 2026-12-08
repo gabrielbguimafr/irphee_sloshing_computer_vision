@@ -278,3 +278,49 @@ def test_parallel_videos_are_a_setting_of_the_configuration(app, page, tmp_path)
     page.jobs_spin.setValue(0)
     assert page.save() and load_config(cfg).jobs == "auto"
 
+
+
+def test_the_problems_are_in_a_window_that_can_be_closed(page, tmp_path):
+    cfg = _series(tmp_path)
+    page.open(cfg)
+    for r in range(page.runs.rowCount()):                            # many bad rows: a long list
+        page.runs.item(r, 3).setText("1")
+    assert not page.save()
+    dlg = page.problems_dialog
+    assert dlg.isVisible() and not dlg.isModal()                     # floating: the form stays usable
+    assert dlg.text.toPlainText().count("•") == 18                   # every problem, scrolling inside
+    assert "\n" not in page.status.text() and page.status.text().startswith("Not saved: 18 problems")
+    assert page.problems_button.isVisible() or not page.isVisible()
+    dlg.close()
+    assert not dlg.isVisible()
+    page.problems_button.click()                                     # opened again
+    assert dlg.isVisible()
+    for r in range(page.runs.rowCount()):
+        page.runs.item(r, 3).setText("120")
+    assert page.save() and not dlg.isVisible() and page.problems_button.isHidden()
+
+
+def _avi(path, seconds=2.0, fps=10.0):
+    import cv2
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (32, 24))
+    for _ in range(int(seconds * fps)):
+        vw.write(np.zeros((24, 32, 3), np.uint8))
+    vw.release()
+
+
+def test_runs_without_times_take_the_whole_video(page, tmp_path):
+    cfg = _series(tmp_path)
+    for f in ("0900", "0950"):
+        _avi(tmp_path / "videos" / f"t_{f}.avi", seconds=2.5)
+    page.open(cfg)
+    page.video_edit.setText("../videos/t_{freq}.avi")
+    page.runs.setRowCount(0)
+    page._find_videos()                                              # added with the whole video
+    rows = [[page.runs.item(r, c).text() for c in (0, 2, 3)] for r in range(page.runs.rowCount())]
+    assert rows == [["0900", "0", "2.5"], ["0950", "0", "2.5"]]
+    page.runs.item(1, 2).setText("")                                 # times left empty: the whole video on save
+    page.runs.item(1, 3).setText("")
+    assert page.save()
+    c = load_config(cfg)
+    assert [(r.freq, r.t_start, r.t_end) for r in c.runs] == [("0900", 0, 2.5), ("0950", 0, 2.5)]
+    assert "whole video" in page.status.text() and "0950" in page.status.text()

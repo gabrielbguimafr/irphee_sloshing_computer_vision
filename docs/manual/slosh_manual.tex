@@ -666,7 +666,10 @@ a default silently. For the time windows, \menu{Show the motion over the video}
 plots the mean absolute difference of consecutive frames at every key frame
 (about one per second, \code{slosh.motion}) inside the surface ROI (liquid) and
 the dots ROI (tank): the steady state is where the liquid curve is flat; a left
-click sets $t_\text{start}$, a right click $t_\text{end}$. The calibration
+click sets $t_\text{start}$, a right click $t_\text{end}$. A run added starts
+with the whole video as its window (0 to its length), and times left empty are
+saved as the whole video too (the status line says which runs), to be
+narrowed to the steady state later. The calibration
 follows the save, since it is written into the file. The last step opens
 Processing with the videos ticked; it starts only with \menu{Start}.
 
@@ -889,8 +892,10 @@ as on Processing) and offers \menu{New\ldots} (template with comments),
 \menu{Save} first checks the configuration exactly as \code{slosh run} would
 read it (it writes a temporary copy and loads it with
 \code{slosh.config.load\_config}). If something is wrong nothing is written
-and \emph{every} problem is listed at once, under the form and in one
-message: each bad cell of each run row, a missing key, a value out of range.
+and \emph{every} problem is listed at once, in a floating window that can be
+moved, resized and closed while the form is fixed (the first problem stays
+under the form, with \menu{Show the problems} to open the list again): each bad
+cell of each run row, a missing key, a value out of range.
 \code{load\_config} itself collects all the problems of a file
 (\code{ConfigError.errors}), so \code{slosh run} and \code{slosh doctor} report
 them together too. The comments, the order and the alignment of the file

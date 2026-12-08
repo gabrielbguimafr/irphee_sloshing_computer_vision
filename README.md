@@ -240,7 +240,11 @@ its ROIs must be drawn on the frame and fit inside it. For the time windows,
 liquid (surface ROI) and the tank (dots ROI) move along the video of the
 selected run — about one point per second, 10–30 s to compute: the steady
 state is where the liquid curve is flat; **left click = t start, right click =
-t end**, and the frame of that moment is shown. The calibration comes after
+t end**, and the frame of that moment is shown. A run added (*Find videos*,
+*Add … to this configuration…*) starts with **the whole video** as its window
+(0 to its length), and times left empty are saved as the whole video too
+(the status line says which runs): the configuration can be saved and
+processed at once, and the window narrowed later. The calibration comes after
 *Save* (it is written into the saved file). *Open in Processing* opens the
 queue with the videos ticked; nothing starts before you press **Start**.
 
@@ -253,7 +257,10 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
   *Save* (Ctrl+S). *Save* first checks the configuration exactly as
   `slosh run` reads it: if something is wrong, nothing is written and
   **every** problem is listed at once (each bad cell of each run row, a
-  missing or out-of-range value…), so the form is fixed in one go.
+  missing or out-of-range value…), so the form is fixed in one go. The list
+  opens in a floating window (it can be moved, resized and closed while the
+  form is fixed, and scrolls when long); the first problem stays under the
+  form with *Show the problems* to open the list again.
   `slosh run` and `slosh doctor` also report every problem of a file
   together. The comments and the layout of the file are kept: only the
   values that changed are rewritten. A saved configuration is used by

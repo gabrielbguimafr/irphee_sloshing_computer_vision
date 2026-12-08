@@ -78,7 +78,8 @@ def report_text(rep: dict, depth_mm: float) -> str:
              "calibration choices."]
     runs = f"{len(rep['kept'])} run(s) keep the time windows of {rep['base']}"
     if rep["new"]:
-        runs += f"; {len(rep['new'])} new to fill in ({', '.join(rep['new'][:8])}{'…' if len(rep['new']) > 8 else ''})"
+        runs += (f"; {len(rep['new'])} new with the whole video as their window "
+                 f"({', '.join(rep['new'][:8])}{'…' if len(rep['new']) > 8 else ''})")
     if rep["dropped"]:
         runs += (f"; not in this folder: {', '.join(rep['dropped'][:8])}{'…' if len(rep['dropped']) > 8 else ''}")
     parts.append(runs + ".")

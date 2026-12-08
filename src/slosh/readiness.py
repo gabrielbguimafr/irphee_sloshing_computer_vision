@@ -52,6 +52,38 @@ def video_size(path: Path) -> tuple[int, int] | None:
     return _size_cache[key]
 
 
+_duration_cache: dict = {}
+
+
+def video_duration(path: Path) -> float | None:
+    """Length of a video in seconds (frames / fps), or None when it cannot be read."""
+    path = Path(path)
+    try:
+        key = (str(path), path.stat().st_mtime)
+    except OSError:
+        return None
+    if key not in _duration_cache:
+        dur = None
+        try:
+            import cv2
+            cap = cv2.VideoCapture(str(path))
+            try:
+                n, fps = cap.get(cv2.CAP_PROP_FRAME_COUNT), cap.get(cv2.CAP_PROP_FPS)
+            finally:
+                cap.release()
+            if n > 0 and fps > 0:
+                dur = float(n) / float(fps)
+            else:
+                from .video import VideoSource
+                with VideoSource(path, "auto") as vs:
+                    if vs.n_frames > 0 and vs.fps > 0:
+                        dur = vs.n_frames / vs.fps
+        except Exception:  # noqa: BLE001 — an unreadable video: no length
+            dur = None
+        _duration_cache[key] = dur
+    return _duration_cache[key]
+
+
 def roi_problem(name: str, roi: Roi, size: tuple[int, int] | None) -> str | None:
     """Why ``roi`` cannot be used (None = fine)."""
     if roi == PLACEHOLDER_ROI:
