@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QDialog, QLineEdit, QTreeWidget, QTreeWidgetItem, 
 SHORTCUTS: list[tuple[str, str, str]] = [
     ("Anywhere", "Ctrl+K", "Command palette: go to a page, a frequency, an action…"),
     ("Anywhere", "Ctrl+/", "This list of shortcuts"),
-    ("Anywhere", "Ctrl+O", "Open an experiment folder"),
+    ("Anywhere", "Ctrl+O", "Open the folder of the videos"),
     ("Anywhere", "F5", "Refresh the folder"),
     ("Anywhere", "Ctrl+L", "Configuration library"),
     ("Anywhere", "Ctrl+E", "Export the replay"),

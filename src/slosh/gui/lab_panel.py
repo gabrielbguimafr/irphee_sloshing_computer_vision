@@ -171,7 +171,7 @@ class LabPanel(QWidget):
     def show_lab(self, lab: LabOverview):
         self.lab = lab
         n = len(lab.series)
-        self.status.setText("" if n else "No series yet: open a folder of videos to set one up.")
+        self.status.setText("" if n else "No series yet: click Open the videos folder… above to set one up.")
         self.status.setVisible(not n)
         self._clear(self.cards)
         for k, card in enumerate(lab.series):

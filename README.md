@@ -59,6 +59,12 @@ the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 
+- **Home, the first step: open the folder of the videos.** The start page
+  begins with *Start here: open the folder of the videos* and the button
+  **Open the videos folder…** (**Ctrl+O**, also *File → Open the videos
+  folder…*): choose the folder with the `.avi` videos of a series (for
+  example `…\0_64_por_cento\4000`), or drop it on the window. Home then shows
+  its videos, calibration and results, and the next step to take.
 - **Home, start page: the laboratory at a glance.** With no folder open,
   Home shows every series the program knows (the library, the recent and
   the example configurations) whose videos or results are on this computer:

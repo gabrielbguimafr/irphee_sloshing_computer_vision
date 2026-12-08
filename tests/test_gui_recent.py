@@ -173,3 +173,24 @@ def test_the_list_is_drawn_with_two_lines(settings, tmp_path):
     assert not h.grab().isNull()                     # the delegate paints without error
     h.close()
     assert Path(v).is_dir()
+
+
+def test_the_welcome_card_says_to_open_the_folder_of_the_videos(settings, tmp_path, monkeypatch):
+    from slosh.gui import home as home_mod
+    from slosh.gui.home import HomePage
+    v = _experiment(tmp_path)
+    h = HomePage()
+    assert "open the folder of the videos" in h.start_title.text()
+    assert ".avi" in h.start_text.text() and "drop the folder" in h.start_text.text()
+    assert h.open_button.text() == "Open the videos folder…"
+    asked = []
+
+    def pick(parent, title, start):
+        asked.append(title)
+        return str(v)
+
+    monkeypatch.setattr(home_mod.QFileDialog, "getExistingDirectory", staticmethod(pick))
+    h.open_button.click()                            # the button opens the folder chosen
+    assert asked and "videos" in asked[0]
+    assert h.current is not None and h.current == v
+    h.close()

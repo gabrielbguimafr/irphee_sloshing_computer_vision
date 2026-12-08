@@ -55,7 +55,7 @@ def _settings() -> QSettings:
 # Workflow steps: (name, tooltip, page key or None). Steps without a page are
 # shown disabled to make the direction of the integration visible.
 STEPS = [
-    ("Home", "Open the experiment folder and browse its files", "home"),
+    ("Home", "Open the folder of the videos of a series and browse its files", "home"),
     ("Configuration", "Videos, results folder, ROIs, detection and the runs of a test series", "configuration"),
     ("Calibration", "Walls, dots, scale and still-water surface of the setup", "calibration"),
     ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
@@ -205,7 +205,7 @@ class MainWindow(QMainWindow):
         self._progress: list = []
         self._folder_changed(None)
         self.setAcceptDrops(True)        # a folder (or a file of it) dropped on the window opens it
-        self.statusBar().showMessage("Ready. Open an experiment folder (Ctrl+O).")
+        self.statusBar().showMessage("Ready. Start by opening the folder of the videos (Ctrl+O).")
 
     def show_library(self):
         """The saved configurations: open one, use it, duplicate, import, remove."""
@@ -243,7 +243,7 @@ class MainWindow(QMainWindow):
 
     def _menus(self):
         m = self.menuBar().addMenu("&File")
-        m.addAction(QAction("&Open folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
+        m.addAction(QAction("&Open the videos folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
         m.addAction(QAction("&Refresh", self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
         m.addSeparator()
         m.addAction(QAction("Configuration &library…", self, shortcut="Ctrl+L", triggered=self.show_library))

@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFileIconProvider,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -337,15 +338,29 @@ class HomePage(QWidget):
         c.setSpacing(12)
         t = QLabel("slosh")
         t.setObjectName("bigTitle")
-        s = QLabel("Liquid sloshing analysis with computer vision.\n"
-                   "Open an experiment folder to see its videos, calibration and results "
-                   "(or drop the folder on the window).")
+        s = QLabel("Liquid sloshing analysis with computer vision.")
         s.setObjectName("mutedText")
         s.setWordWrap(True)
-        bt = QPushButton("Open folder…")
+        # the first step, said plainly: everything starts from the folder of the videos
+        start = QFrame()
+        start.setObjectName("infoBox")
+        sl = QVBoxLayout(start)
+        sl.setContentsMargins(14, 10, 14, 12)
+        sl.setSpacing(6)
+        self.start_title = QLabel("Start here: open the folder of the videos")
+        self.start_title.setObjectName("infoStrong")
+        self.start_text = QLabel(
+            "Choose the folder that holds the videos (.avi) of a series, "
+            "for example …\\0_64_por_cento\\4000. Home then shows its videos, calibration and "
+            "results, and the next step to take. You can also drop the folder on the window.")
+        self.start_text.setObjectName("mutedText")
+        self.start_text.setWordWrap(True)
+        bt = QPushButton("Open the videos folder…")
         bt.setObjectName("primary")
         bt.setCursor(Qt.PointingHandCursor)
+        bt.setToolTip("Choose the folder with the .avi videos of a series (Ctrl+O)")
         bt.clicked.connect(self.choose_folder)
+        self.open_button = bt
         self.welcome_manual_button = QPushButton("Manual (PDF)")
         self.welcome_manual_button.setToolTip(MANUAL_TOOLTIP)
         self.welcome_manual_button.setCursor(Qt.PointingHandCursor)
@@ -354,6 +369,9 @@ class HomePage(QWidget):
         buttons.addWidget(bt)
         buttons.addWidget(self.welcome_manual_button)
         buttons.addStretch(1)
+        sl.addWidget(self.start_title)
+        sl.addWidget(self.start_text)
+        sl.addLayout(buttons)
         self.recent_label = QLabel("Recent folders")
         self.recent_label.setObjectName("section")
         self.lab_panel = LabPanel()
@@ -374,7 +392,7 @@ class HomePage(QWidget):
         c.addWidget(t)
         c.addWidget(s)
         c.addSpacing(6)
-        c.addLayout(buttons)
+        c.addWidget(start)
         c.addSpacing(10)
         c.addWidget(self.lab_panel)
         c.addSpacing(6)
@@ -970,7 +988,7 @@ class HomePage(QWidget):
     # ------------------------------------------------------------------ folders
     def choose_folder(self):
         start = str(self.current or (recent_folders() or [str(Path.home())])[0])
-        p = QFileDialog.getExistingDirectory(self, "Open experiment folder", start)
+        p = QFileDialog.getExistingDirectory(self, "Open the folder of the videos (.avi) of a series", start)
         if p:
             self.open_folder(p)
 
