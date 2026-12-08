@@ -1335,7 +1335,8 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
         mean $|\Delta X|$ and $|\Delta Y|$, optional error bars); time series
         per frequency (CM X, CM Y, tank, amplitude at the walls,
         crests/troughs, hysteresis loop CM $\times$ tank; \menu{Align start});
-        the free surface $\eta(x,t)$ as a space-time map; any other
+        the free surface $\eta(x,t)$ as a space-time map and its profile
+        $\eta(x)$ at one instant; any other
         \code{.dat} (column 1 = $x$) and the tables below.
   \item \textbf{Free surface $\eta(x,t)$}: the profile of one video as a map,
         position along the tank $\times$ time, coloured by $\zeta=\eta-h$
@@ -1346,6 +1347,18 @@ the CM relative to the tank. The jump through $-90^\circ$ marks the resonance.}
         \code{dados\_eta\_perfil\_<f>.dat} (position as a fraction of the
         width; the time of the CM window when it has as many frames).
         Hovering gives $\xi$, $t$, $\zeta$ and $\eta$. One frequency at a time.
+  \item \textbf{Free surface profile $\eta(x)$}: the free surface of one
+        frame as a continuous curve, along the tank from $0$ to $L$ (the
+        axis only says $0$ and $L$). The detection gives one sample per
+        pixel column with heights in whole pixels, a staircase; the curve
+        goes through the centre of each step with a monotone cubic (PCHIP,
+        no overshoot), so it stays within one pixel of the samples. It only
+        covers the part where the surface was detected: nothing is
+        extrapolated towards the walls; a gap inside is bridged and drawn
+        dashed. \menu{Instant} chooses the frame, \menu{Detected points}
+        shows the samples under the curve, the dotted line is the mean level
+        $h$; \menu{Export data\ldots} writes the curve ($x/L$, $\eta$) and
+        the samples of that instant.
   \item \textbf{From a point to its video}: a click on a point of a response
         curve opens a menu for that frequency: its time series, the
         hysteresis loop, $\eta(x,t)$, \menu{Replay in Processing} (videos

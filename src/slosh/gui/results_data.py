@@ -103,6 +103,8 @@ VIEWS: list[View] = [
          "CM X (mm)", "CM X", " mm"),
     View("s_eta", "series", "eta", "Free surface η(x, t) — space-time", "Position ξ along the tank (mm)",
          "Time (s)", "ζ", " mm"),
+    View("s_eta_profile", "series", "eta", "Free surface profile η(x) — one instant", "Position x along the tank",
+         "η (mm)", "η", " mm"),
     View("other", "other", "", "Tables and other files (.dat, .csv, .xlsx)", "x", "y",
          "y", ""),
 ]

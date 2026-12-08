@@ -588,6 +588,18 @@ and closes itself.
     `eta_profile_<f>.dat` / MATLAB's `dados_eta_perfil_<f>.dat` (position as a
     fraction of the width). Hovering gives ξ, t, ζ and η. One frequency at a
     time (the first ticked).
+  - *Free surface profile η(x) — one instant*: the free surface of one frame
+    as a continuous curve, along the tank from 0 to L (the axis only says 0
+    and L). The detection gives one sample per pixel column with heights in
+    whole pixels, a staircase: the curve goes through the centre of each
+    step with a monotone cubic (PCHIP, no overshoot), so it stays within one
+    pixel of the samples. It only covers the part where the surface was
+    detected: nothing is extrapolated towards the walls (meniscus, wall
+    margin); a gap inside is bridged and drawn dashed. *Instant* chooses the
+    frame (← / → one frame, Page Up / Down ten), *Detected points* shows
+    the samples under the curve, the dotted line is the mean level h.
+    *Export data…* writes the curve (x / L, η) and the samples of that
+    instant.
   - Any other `.dat`: column 1 is used as x.
 - **From a point to its video.** A click on a point of a response curve opens
   a menu for that frequency: its CM X / CM Y / tank series, the hysteresis

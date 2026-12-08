@@ -18,6 +18,7 @@ MATLAB, a spreadsheet) are plotted together with the results: the dialog of
   series, the hysteresis loop, the free surface η(x, t), the replay of the
   Processing page or the video itself (*← back* returns to the curve).
 - *Free surface η(x, t)*: space-time plot of the profile (:mod:`.results_eta`).
+- *Free surface profile η(x)*: the surface of one frame as a continuous curve from 0 to L.
 - *Difference*: the curves of every set minus those of a reference set, in a
   panel under the plot, with mean, rms and max (:mod:`.results_compare`).
 - *Save figure…*: size, font and format for a report, an article or slides
@@ -48,6 +49,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QPushButton,
+    QSlider,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -72,7 +74,8 @@ from .results_data import (
 )
 from .figure_export import CM, FORMATS, ExportDialog, ExportStyle, apply_text_style, figure_rc
 from .results_compare import differences
-from .results_eta import color_limit, has_eta, load_eta
+from .results_eta import (color_limit, continuous_profile, has_eta, load_eta, position_fraction,
+                          zeta_limit)
 from .tables import TABLE_EXT, TableError, write_table
 
 TABLE_FILTER = ("Data and tables (*.dat *.txt *.csv *.xlsx *.xlsm);;Result files (*.dat);;"
@@ -238,7 +241,8 @@ class ResultsPage(QWidget):
 
     # point of a response curve -> what it opens (view key, menu text)
     POINT_VIEWS = (("s_cm_x", "CM X time series"), ("s_cm_y", "CM Y time series"), ("s_tank", "Tank motion"),
-                   ("s_hysteresis", "Hysteresis loop (CM × tank)"), ("s_eta", "Free surface η(x, t)"))
+                   ("s_hysteresis", "Hysteresis loop (CM × tank)"), ("s_eta", "Free surface η(x, t)"),
+                   ("s_eta_profile", "Free surface profile η(x)"))
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -253,6 +257,7 @@ class ResultsPage(QWidget):
         self._dirty = False
         self.last_dir: Path | None = None
         self.peak_stats: list[str] = []
+        self._prof: dict | None = None         # the η(x) profile drawn (to move its instant quickly)
 
         split = QSplitter(Qt.Horizontal)
         split.addWidget(self._build_left())
@@ -398,6 +403,27 @@ class ResultsPage(QWidget):
         bar.addWidget(self.legend_box)
         bar.addWidget(self.diff_box)
         bar.addWidget(self.ref_box)
+        # η(x) at one instant: which frame, and the detected samples under the curve
+        self.instant_slider = QSlider(Qt.Horizontal)
+        self.instant_slider.setRange(0, 0)
+        self.instant_slider.setToolTip("Instant of the profile (← / → one frame, Page Up / Down ten)")
+        self.instant_slider.setPageStep(10)
+        self.instant_slider.valueChanged.connect(self._instant_changed)
+        self.instant_label = QLabel(" ")
+        self.instant_label.setMinimumWidth(190)
+        self.points_box = QCheckBox("Detected points")
+        self.points_box.setToolTip("The samples of the detection under the curve: one per pixel column,\n"
+                                   "heights in whole pixels (steps). The curve goes through the centre\n"
+                                   "of each step.")
+        self.points_box.toggled.connect(lambda _on: self.redraw())
+        self.instant_row = QWidget()
+        ir = QHBoxLayout(self.instant_row)
+        ir.setContentsMargins(0, 0, 0, 0)
+        ir.addWidget(QLabel("Instant:"))
+        ir.addWidget(self.instant_slider, 1)
+        ir.addWidget(self.instant_label)
+        ir.addWidget(self.points_box)
+        self.instant_row.hide()
         bar2 = QHBoxLayout()
         bar2.addWidget(self.toolbar)
         bar2.addStretch(1)
@@ -423,6 +449,7 @@ class ResultsPage(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.addLayout(bar)
         v.addLayout(bar2)
+        v.addWidget(self.instant_row)
         v.addWidget(self.canvas, 1)
         v.addWidget(info)
         return w
@@ -731,6 +758,7 @@ class ResultsPage(QWidget):
         self.peaks_box.setVisible(view.group == "series" and view.kind not in ("hysteresis", "eta"))
         self.align_box.setVisible(view.group == "series" and view.kind not in ("hysteresis", "eta"))
         self.legend_box.setVisible(view.kind != "eta")
+        self.instant_row.setVisible(view.key == "s_eta_profile")
         can = self._can_compare()
         self.diff_box.setVisible(can)
         self.ref_box.setVisible(can)
@@ -835,6 +863,10 @@ class ResultsPage(QWidget):
         self.diffs = []
         fig.clear()
         fig.set_facecolor(colors["fig"])
+        if style is None:
+            self._prof = None
+        if view.key == "s_eta_profile":
+            return self._draw_eta_profile(fig, colors, k, show_title, style is not None)
         if view.kind == "eta":
             return self._draw_eta(fig, colors, k, show_title)
         errors: list[str] = []
@@ -1022,6 +1054,146 @@ class ResultsPage(QWidget):
         fig.tight_layout()
         return {"ax": ax, "image": field}
 
+    # ---------------------------------------------------------------- η(x) at one instant
+    def _eta_field(self):
+        """(result set, frequency, EtaField) of the first frequency ticked with η, or None."""
+        src = self._eta_sources()
+        if not src:
+            return None
+        rs, f = src[0]
+        folder = rs.source if rs.is_folder else rs.source.parent
+        try:
+            field = load_eta(folder, f)
+        except Exception as e:  # noqa: BLE001 — shown on the plot
+            self.message.emit(f"η of {f} could not be read: {e}")
+            return None
+        return None if field is None else (rs, f, field)
+
+    def _instant_text(self, field, i: int) -> str:
+        t = f"t = {field.t[i]:.3f} s" if field.t_s else f"frame {field.t[i]:.0f}"
+        return f"{t}  ({i + 1} / {field.t.size})"
+
+    def _draw_eta_profile(self, fig: Figure, colors: dict, k: float, show_title: bool, saving: bool):
+        """The free surface of one frame as a continuous curve, along the tank from 0 to L
+        (results_eta.continuous_profile): only where it was detected, nothing towards the walls."""
+        ax = fig.add_subplot(111)
+        self._style_axes(ax, colors)
+        got = self._eta_field()
+        if got is None:
+            msg = ("Tick a frequency on the left." if not self.selected_items() else
+                   "No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
+                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on).")
+            ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
+                    color=colors["text"], alpha=0.7, fontsize=10)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            if not saving:
+                self.instant_slider.setRange(0, 0)
+                self.instant_label.setText(" ")
+            fig.tight_layout()
+            return None
+        rs, f, field = got
+        n = field.t.size
+        if not saving:
+            self.instant_slider.blockSignals(True)
+            self.instant_slider.setRange(0, n - 1)
+            self.instant_slider.blockSignals(False)
+        i = min(max(self.instant_slider.value(), 0), n - 1)
+        frac = position_fraction(field)
+        p = continuous_profile(frac, field.zeta[i])
+        h = field.h_mm
+        lim = zeta_limit(field.zeta)
+        g = self._g
+        color = rs.color
+        ax.axhline(h, color=colors["text"], lw=0.8 * g, ls=":", alpha=0.6)
+        ax.text(1.0, h, " h", transform=ax.get_yaxis_transform(), va="center", ha="left",
+                color=colors["text"], alpha=0.8, fontsize=9 * k, clip_on=False)
+        pts = None
+        if self.points_box.isChecked():
+            pts, = ax.plot(p.x_points, p.zeta_points + h, ".", ms=2.2 * g, color=colors["text"], alpha=0.35,
+                           ls="none", label="detected (one per pixel column)")
+        meas = np.where(p.measured, p.zeta, np.nan) + h
+        gap = np.where(~p.measured, p.zeta, np.nan) + h
+        line, = ax.plot(p.x, meas, lw=1.6 * g, color=color, label="free surface")
+        bridge, = ax.plot(p.x, gap, lw=1.2 * g, color=color, ls="--", alpha=0.8)
+        ax.set_xlim(0.0, 1.0)
+        ax.set_xticks([0.0, 1.0])
+        ax.set_xticklabels(["0", "L"])
+        ax.set_ylim(h - lim, h + lim)
+        ax.set_xlabel("x", color=colors["text"])
+        ax.set_ylabel("η (mm)", color=colors["text"])
+        title = None
+        if show_title:
+            title = ax.set_title(f"Free surface η(x)  —  {freq_label(f)}  ·  {rs.label}  ·  "
+                                 f"{self._instant_text(field, i).split('  (')[0]}",
+                                 color=colors["text"], fontsize=10.5 * k, fontweight="bold")
+        if self.points_box.isChecked() and self.legend_box.isChecked():
+            leg = ax.legend(loc="upper right", fontsize=8 * k, frameon=False)
+            for t in leg.get_texts():
+                t.set_color(colors["text"])
+        self.peak_stats.append(
+            f"{rs.label} · {freq_label(f)}:  mean level h = {h:.2f} mm  ·  continuous curve through the centre "
+            f"of each step of the detection (monotone cubic), only where the surface was detected  ·  "
+            f"{field.zeta.shape[0]} frames × {field.zeta.shape[1]} positions  ·  {field.source.name}")
+        if len(self._eta_sources()) > 1:
+            self.peak_stats.append("One frequency at a time: the first one ticked is shown.")
+        fig.tight_layout()
+        if not saving:
+            self._prof = {"field": field, "frac": frac, "line": line, "bridge": bridge, "points": pts,
+                          "title": title, "rs": rs, "freq": f}
+            self.instant_label.setText(self._instant_text(field, i))
+            self._set_gap_note(p)
+        return None
+
+    def _set_gap_note(self, p):
+        """The gaps of the detection bridged at this instant, after the time (they are dashed)."""
+        if p.gaps:
+            self.instant_label.setText(self.instant_label.text()
+                                       + f"  ·  {p.gaps} gap{'s' if p.gaps != 1 else ''} bridged (dashed)")
+
+    def _instant_changed(self, i: int):
+        """Moves the profile to another frame without drawing the whole figure again."""
+        pr = self._prof
+        if pr is None or self.current_view().key != "s_eta_profile":
+            return
+        field = pr["field"]
+        i = min(max(i, 0), field.t.size - 1)
+        p = continuous_profile(pr["frac"], field.zeta[i])
+        h = field.h_mm
+        pr["line"].set_data(p.x, np.where(p.measured, p.zeta, np.nan) + h)
+        pr["bridge"].set_data(p.x, np.where(~p.measured, p.zeta, np.nan) + h)
+        if pr["points"] is not None:
+            pr["points"].set_data(p.x_points, p.zeta_points + h)
+        if pr["title"] is not None:
+            pr["title"].set_text(f"Free surface η(x)  —  {freq_label(pr['freq'])}  ·  {pr['rs'].label}  ·  "
+                                 f"{self._instant_text(field, i).split('  (')[0]}")
+        self.instant_label.setText(self._instant_text(field, i))
+        self._set_gap_note(p)
+        self.canvas.draw_idle()
+
+    def _export_profile(self, path: Path) -> Path | None:
+        """The continuous curve of the instant shown: x / L and η (mm); and the detected samples."""
+        pr = self._prof
+        if pr is None:
+            self.message.emit("Nothing to export: the plot is empty.")
+            return None
+        field = pr["field"]
+        i = min(max(self.instant_slider.value(), 0), field.t.size - 1)
+        p = continuous_profile(pr["frac"], field.zeta[i])
+        h = field.h_mm
+        when = self._instant_text(field, i).split("  (")[0]
+        who = f"{pr['rs'].label} · {freq_label(pr['freq'])} · {when}"
+        names = [f"{who}: x / L (curve)", f"{who}: η (mm, curve)", f"{who}: bridges a gap (1/0)",
+                 f"{who}: x / L (detected)", f"{who}: η (mm, detected)"]
+        cols = [p.x, p.zeta + h, (~p.measured).astype(float), p.x_points, p.zeta_points + h]
+        try:
+            out = write_table(Path(path), names, cols)
+        except (OSError, TableError) as e:
+            self.message.emit(f"Not exported: {e}")
+            return None
+        self.message.emit(f"Profile exported ({when}): {out}")
+        return out
+
     # ---------------------------------------------------------------- a point of a response curve -> its video
     def _on_click(self, ev):
         view = self.current_view()
@@ -1067,7 +1239,7 @@ class ResultsPage(QWidget):
         folder = rs.source if rs.is_folder else rs.source.parent
         for key, text in self.POINT_VIEWS:
             v = VIEW_BY_KEY[key]
-            ok = freq in rs.freqs(v.kind) and (key != "s_eta" or has_eta(folder, freq))
+            ok = freq in rs.freqs(v.kind) and (v.kind != "eta" or has_eta(folder, freq))
             a = m.addAction(text)
             a.setEnabled(ok)
             a.triggered.connect(lambda _c=False, k=key: self.open_frequency(freq, k))
@@ -1244,6 +1416,8 @@ class ResultsPage(QWidget):
     def export_data(self, path) -> Path | None:
         """Every curve of the plot shown: its x, y (and error) columns, side by side."""
         view = self.current_view()
+        if view.key == "s_eta_profile":
+            return self._export_profile(Path(path))
         curves = self.plotted_curves()
         if not curves:
             self.message.emit("Nothing to export: the plot is empty.")

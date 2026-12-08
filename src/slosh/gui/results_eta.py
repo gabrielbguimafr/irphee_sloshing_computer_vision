@@ -143,3 +143,73 @@ def color_limit(zeta: np.ndarray) -> float:
         return 1.0
     v = float(np.percentile(a, 99))
     return v if v > 0 else 1.0
+
+
+# ---------------------------------------------------------------------------- the profile at one instant
+@dataclass
+class Profile:
+    """ζ(x) of one frame as a continuous curve (see :func:`continuous_profile`)."""
+
+    x: np.ndarray             # position / tank width, 0…1 (only where there are data)
+    zeta: np.ndarray          # ζ = η − h (mm) on ``x``
+    measured: np.ndarray      # False where the curve bridges a gap of the detection
+    x_points: np.ndarray      # the detected samples (position / width) …
+    zeta_points: np.ndarray   # … and their ζ (mm): steps of one pixel
+    gaps: int                 # gaps of the detection bridged inside the curve
+
+
+def continuous_profile(xi_frac: np.ndarray, zeta_row: np.ndarray, n: int = 2000) -> Profile:
+    """The detected surface of one frame (one sample per pixel column, heights in whole pixels: a
+    staircase) as a continuous curve.
+
+    Each step of the staircase (a run of equal heights) gives one knot at its centre, where the
+    surface is best estimated to have that height; a monotone cubic (PCHIP: no overshoot between
+    knots) goes through the knots. The curve only covers the detected part, from the first to the
+    last detected sample: nothing is extrapolated towards the walls (meniscus, wall margin).
+    Gaps inside are bridged and flagged in ``measured``."""
+    from scipy.interpolate import PchipInterpolator
+
+    xi_frac = np.asarray(xi_frac, float)
+    row = np.asarray(zeta_row, float)
+    idx = np.flatnonzero(np.isfinite(row))
+    empty = np.empty(0)
+    if idx.size == 0:
+        return Profile(empty, empty, np.empty(0, bool), empty, empty, 0)
+    x, v = xi_frac[idx], row[idx]
+    if idx.size == 1:
+        return Profile(x.copy(), v.copy(), np.ones(1, bool), x, v, 0)
+    # runs of equal height on neighbouring columns
+    brk = np.flatnonzero((np.diff(v) != 0) | (np.diff(idx) > 1)) + 1
+    starts = np.r_[0, brk]
+    ends = np.r_[brk, idx.size] - 1
+    kx = 0.5 * (x[starts] + x[ends])
+    kv = v[starts]
+    if kx[0] > x[0]:                     # the curve starts at the first detected sample …
+        kx, kv = np.r_[x[0], kx], np.r_[kv[0], kv]
+    if kx[-1] < x[-1]:                   # … and ends at the last one
+        kx, kv = np.r_[kx, x[-1]], np.r_[kv, kv[-1]]
+    xs = np.linspace(x[0], x[-1], max(n, 2))
+    zs = PchipInterpolator(kx, kv)(xs) if kx.size >= 2 else np.full(xs.size, kv[0])
+    measured = np.ones(xs.size, bool)
+    g = np.flatnonzero(np.diff(idx) > 1)
+    for j in g:                          # between two detected samples with missing columns in between
+        measured &= ~((xs > x[j]) & (xs < x[j + 1]))
+    return Profile(xs, zs, measured, x, v, int(g.size))
+
+
+def position_fraction(field: EtaField) -> np.ndarray:
+    """Position of the samples as a fraction of the tank width (0 at the left wall, 1 at the right)."""
+    if not field.xi_mm:
+        return field.xi
+    span = field.xi[-1] - field.xi[0]
+    return (field.xi - field.xi[0]) / span if span > 0 else np.zeros_like(field.xi)
+
+
+def zeta_limit(zeta: np.ndarray) -> float:
+    """Half-range of the ζ axis for every frame of a video (fixed while the instant changes): the
+    99.9th percentile of |ζ|, with a margin (a few bad samples do not flatten the profile)."""
+    a = np.abs(zeta[np.isfinite(zeta)])
+    if not a.size:
+        return 1.0
+    v = float(np.percentile(a, 99.9)) * 1.15
+    return v if v > 0 else 1.0

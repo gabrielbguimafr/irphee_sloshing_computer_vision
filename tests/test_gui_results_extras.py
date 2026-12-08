@@ -238,3 +238,54 @@ def test_difference_to_a_reference_and_figure_for_an_article(app, page, tmp_path
 
     page.select_view("s_eta")                                          # no difference for η
     assert not page.diff_box.isVisibleTo(page)
+
+
+# ------------------------------------------------------------------ η(x) at one instant
+def test_a_staircase_profile_becomes_a_continuous_curve():
+    """Heights in whole pixels (steps): the curve goes through the centre of each step, stays
+    within one step of the samples, and only covers the detected part (nothing at the walls)."""
+    from slosh.gui.results_eta import continuous_profile
+    x = np.linspace(0, 1, 401)
+    true = 10 * np.sin(2 * np.pi * x)
+    px = 0.43                                                   # mm per pixel
+    row = np.round(true / px) * px                              # the detection: whole pixels
+    row[:6] = np.nan                                            # meniscus at the left wall
+    row[-4:] = np.nan
+    row[200:205] = np.nan                                       # a gap inside
+    p = continuous_profile(x, row)
+    assert p.x[0] == pytest.approx(x[6]) and p.x[-1] == pytest.approx(x[-5])   # not extrapolated
+    assert np.all(np.isfinite(p.zeta)) and np.all(np.diff(p.x) > 0)
+    assert np.max(np.abs(np.interp(p.x_points, p.x, p.zeta) - p.zeta_points)) <= px + 1e-9
+    fine = np.interp(p.x, x, true)
+    assert np.max(np.abs(p.zeta - fine)) < px                   # closer to the true surface than a step
+    assert np.mean(np.abs(np.diff(p.zeta)) == 0) < 0.05         # no staircase left
+    assert p.gaps == 1 and not p.measured.all()
+    inside = (p.x > x[199]) & (p.x < x[205])
+    assert not p.measured[inside].any() and p.measured[~inside].all()
+    assert continuous_profile(x, np.full(x.size, np.nan)).x.size == 0
+
+
+def test_the_profile_view_goes_from_0_to_L_and_follows_the_instant(page, tmp_path):
+    d = _folder(tmp_path / "a")
+    page.add_folder(d)
+    page._selected["series"] = ["0960"]
+    page.select_view("s_eta_profile")
+    page._refresh_items()
+    page.redraw()
+    assert page.instant_row.isVisibleTo(page)
+    ax = page.figure.axes[0]
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["0", "L"] and ax.get_xlim() == (0.0, 1.0)
+    assert page.instant_slider.maximum() == N_WIN - 1
+    line = page._prof["line"]
+    page.instant_slider.setValue(30)                            # the curve moves without a new figure
+    assert page.figure.axes[0] is ax and page._prof["line"] is line
+    f = load_eta(d, "0960")
+    xs, ys = line.get_data()
+    want = 20 * np.cos(np.pi * xs) * np.sin(2 * np.pi * 1.1 * f.t[30]) + H
+    assert np.nanmax(np.abs(ys - want)) < 0.6
+    assert f"t = {f.t[30]:.3f} s" in page.instant_label.text()
+    out = page.export_data(tmp_path / "p.csv")
+    head = out.read_text(encoding="utf-8").splitlines()[0]
+    assert "x / L (curve)" in head and "η (mm, curve)" in head and f"t = {f.t[30]:.3f} s" in head
+    page.select_view("s_eta")                                   # the space-time map: no instant
+    assert not page.instant_row.isVisibleTo(page)
