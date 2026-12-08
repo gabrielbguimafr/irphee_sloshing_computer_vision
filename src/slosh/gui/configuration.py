@@ -3,7 +3,8 @@
 Left: the settings, grouped like the file (videos and output folder, tank,
 regions, detection, reading, output, calibration, runs). Right: a frame of one
 of the videos with the two ROIs drawn on it; the ROIs can also be drawn on
-the frame with the mouse.
+the frame with the mouse, and the surface ROI and y_max_search on the ROI
+view, where the ROI fills the view (finer).
 
 The file is edited with :class:`slosh.gui.config_doc.ConfigDoc`: comments
 and layout of the file are kept, and nothing is written unless the
@@ -202,6 +203,129 @@ class RoiPreview(QWidget):
         if x1 - x0 >= 5 and y1 - y0 >= 5:                    # 1-based inclusive pixels
             self.roi_drawn.emit(self.draw_mode, (int(y0) + 1, int(np.ceil(y1)), int(x0) + 1, int(np.ceil(x1))))
         self.update()
+
+
+class RoiDrawView(FrameView):
+    """The ROI view (what the processing sees) on which the surface ROI and y_max_search are drawn.
+
+    The surface ROI fills the view, so one pixel of the video is several pixels of the screen: the
+    ROI is adjusted more finely than on the whole frame. Coordinates are in ROI pixels (0-based,
+    pixel edges), as the detection draws them (``live.paint_frame``)."""
+
+    rect_drawn = Signal(float, float, float, float)   # x0, y0, x1, y1 in ROI pixels
+    row_clicked = Signal(float)                       # row (pixel edge) of the ROI clicked
+    hovered = Signal(object)                          # (x, y) in ROI pixels, None outside the image
+    draw_cancelled = Signal()                         # Esc
+
+    MIN_SIZE = 3                                      # ROI pixels: a smaller rectangle is a slip
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.draw_mode: str | None = None             # "roi" | "ymax" | None
+        self._drag: tuple[QPointF, QPointF] | None = None
+        self._hover_row: float | None = None
+
+    def roi_size(self) -> tuple[float, float] | None:
+        """(width, height) of the ROI shown, in ROI pixels."""
+        if self._img is None:
+            return None
+        sc = self._f.get("scale", 1.0) if self._f else 1.0
+        return self._img.width() / sc, self._img.height() / sc
+
+    def _geom(self) -> tuple[float, float, float]:
+        """ox, oy, widget pixels per ROI pixel (same fit as live.paint_frame)."""
+        iw, ih = self._img.width(), self._img.height()
+        s = min(self.width() / iw, self.height() / ih)
+        sc = self._f.get("scale", 1.0) if self._f else 1.0
+        return (self.width() - iw * s) / 2, (self.height() - ih * s) / 2, s * sc
+
+    def to_roi(self, pos: QPointF) -> tuple[float, float]:
+        ox, oy, k = self._geom()
+        return (pos.x() - ox) / k, (pos.y() - oy) / k
+
+    def to_widget(self, x: float, y: float) -> QPointF:
+        ox, oy, k = self._geom()
+        return QPointF(ox + x * k, oy + y * k)
+
+    def _clamped(self, pos: QPointF) -> tuple[float, float]:
+        w, h = self.roi_size()
+        x, y = self.to_roi(pos)
+        return min(max(x, 0.0), w), min(max(y, 0.0), h)
+
+    def set_frame(self, f: dict):
+        super().set_frame(f)
+        self._drag = None
+
+    def paintEvent(self, ev):  # noqa: N802 (Qt API)
+        super().paintEvent(ev)
+        if self._img is None or self.draw_mode is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        halo = QColor(0, 0, 0, 170)
+        if self.draw_mode == "roi" and self._drag is not None:
+            a, b = (self.to_widget(*self._clamped(q)) for q in self._drag)
+            r = QRectF(a, b).normalized()
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(halo, 4))
+            p.drawRect(r)
+            p.setPen(QPen(ROI_COLORS["roi"], 2, Qt.DashLine))
+            p.drawRect(r)
+        elif self.draw_mode == "ymax" and self._hover_row is not None:
+            w, _ = self.roi_size()
+            a, b = self.to_widget(0, self._hover_row), self.to_widget(w, self._hover_row)
+            p.setPen(QPen(halo, 4))
+            p.drawLine(a, b)
+            p.setPen(QPen(QColor(255, 255, 255), 2, Qt.DashLine))
+            p.drawLine(a, b)
+
+    def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if self.draw_mode and self._img is not None and ev.button() == Qt.LeftButton:
+            if self.draw_mode == "ymax":
+                self.row_clicked.emit(self._clamped(ev.position())[1])
+            else:
+                self._drag = (ev.position(), ev.position())
+            self.update()
+            return
+        super().mousePressEvent(ev)
+
+    def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._img is None:
+            return super().mouseMoveEvent(ev)
+        w, h = self.roi_size()
+        x, y = self.to_roi(ev.position())
+        self.hovered.emit((x, y) if 0 <= x < w and 0 <= y < h else None)
+        if self._drag is not None:
+            self._drag = (self._drag[0], ev.position())
+        self._hover_row = min(max(y, 0.0), h) if self.draw_mode == "ymax" else None
+        if self.draw_mode:
+            self.update()
+
+    def leaveEvent(self, ev):  # noqa: N802 (Qt API)
+        self.hovered.emit(None)
+        self._hover_row = None
+        self.update()
+        super().leaveEvent(ev)
+
+    def mouseReleaseEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._drag is None:
+            return super().mouseReleaseEvent(ev)
+        (xa, ya), (xb, yb) = (self._clamped(q) for q in self._drag)
+        self._drag = None
+        x0, x1 = sorted((xa, xb))
+        y0, y1 = sorted((ya, yb))
+        if x1 - x0 >= self.MIN_SIZE and y1 - y0 >= self.MIN_SIZE:
+            self.rect_drawn.emit(x0, y0, x1, y1)
+        self.update()
+
+    def keyPressEvent(self, ev):  # noqa: N802 (Qt API)
+        if ev.key() == Qt.Key_Escape and self.draw_mode:
+            self._drag = None
+            self.draw_cancelled.emit()
+            self.update()
+            return
+        super().keyPressEvent(ev)
 
 
 class _FrameJob(QRunnable):
@@ -580,8 +704,10 @@ class ConfigurationPage(QWidget):
                 grid.addWidget(s, r, c + 1)
             self.roi_spins[key] = spins
             row += 3
-        tip = QLabel("Tip: draw the ROIs on the frame →")
+        tip = QLabel("Tip: draw the ROIs on the frame →, and refine the surface ROI on the ROI view tab "
+                     "(zoomed in)")
         tip.setObjectName("mutedText")
+        tip.setWordWrap(True)
         grid.addWidget(tip, row, 0, 1, 4)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
@@ -996,12 +1122,37 @@ class ConfigurationPage(QWidget):
         self.roi_caption = QLabel(" ")
         self.roi_caption.setObjectName("frameCaption")
         self.roi_caption.setWordWrap(True)
-        self.roi_view = FrameView()
+        self.roi_view = RoiDrawView()
         self.roi_view.setMinimumSize(160, 100)
         self.roi_view.set_placeholder("The surface ROI with the detection appears here.")
         self.roi_view.setToolTip("Same drawing as the Processing animation: liquid, surface (red), walls (blue), "
                                  "columns used (cyan), still water y_ref (orange), tank centre (green), "
                                  "dots and centre of mass")
+        self.roi_view.rect_drawn.connect(self._roi_view_rect)
+        self.roi_view.row_clicked.connect(self._roi_view_row)
+        self.roi_view.hovered.connect(self._roi_view_hover)
+        self.roi_view.draw_cancelled.connect(lambda: self._roi_view_mode(None, True))
+        self._roi_view_geom: dict | None = None      # the ROI shown (set by _update_roi_view)
+        # drawing on the zoomed ROI: finer than on the whole frame
+        draw = QHBoxLayout()
+        self.roi_view_buttons = {}
+        for mode, text, tip in (
+                ("roi", "Draw the surface ROI here",
+                 "Drag a rectangle inside this view: it becomes the surface ROI (a pixel of the video is "
+                 "bigger here than on the whole frame). Esc cancels, Ctrl+Z undoes."),
+                ("ymax", "Set y_max_search here",
+                 "Click the row below which the surface is not searched. Esc cancels, Ctrl+Z undoes.")):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.toggled.connect(lambda on, m=mode: self._roi_view_mode(m, on))
+            self.roi_view_buttons[mode] = b
+            draw.addWidget(b)
+        draw.addStretch(1)
+        self.roi_cursor = QLabel(" ")
+        self.roi_cursor.setObjectName("mutedText")
+        self.roi_cursor.setToolTip("Pixel under the pointer, in the coordinates of the video (as the ROI fields)")
+        draw.addWidget(self.roi_cursor)
         opts = QHBoxLayout()
         self.roi_channel_check = QCheckBox("Show the filter channel")
         self.roi_channel_check.setToolTip("Grey levels of the channel the filter uses (bright = high value): "
@@ -1014,6 +1165,7 @@ class ConfigurationPage(QWidget):
         self.roi_info.setWordWrap(True)
         rv.addWidget(self.roi_caption)
         rv.addWidget(self.roi_view, 1)
+        rv.addLayout(draw)
         rv.addLayout(opts)
         rv.addWidget(self.roi_info)
         self.preview_tabs.addTab(roi_tab, "ROI view (as processed)")
@@ -1987,6 +2139,7 @@ class ConfigurationPage(QWidget):
         if self.doc is None or self.preview_tabs.currentIndex() != 1:
             return
         if self._preview_img is None:
+            self._roi_view_geom = None
             self.roi_view.set_placeholder("Choose a video above: its frame is analysed here.")
             self.roi_caption.setText(" ")
             return
@@ -2003,10 +2156,16 @@ class ConfigurationPage(QWidget):
             res = detect_one_frame(self._preview_img, cfg, cal, code, self.preview_frame.value(),
                                    self._preview_fps, self.roi_channel_check.isChecked())
         except Exception as e:  # noqa: BLE001 — shown in the tab
+            self._roi_view_geom = None
             self.roi_view.set_placeholder(f"The detection could not run with these settings:\n{e}")
             self.roi_caption.setText(" ")
             self.roi_info.setText("")
             return
+        fc = code.rstrip("d")
+        # the ROI shown, to turn what is drawn on it into coordinates of the video
+        self._roi_view_geom = {"roi": cfg.roi_for(fc) if fc else cfg.roi, "code": fc,
+                               "own_x": bool(fc) and fc in cfg.roi_x_freq,
+                               "own_ymax": bool(fc) and fc in cfg.y_max_search_freq}
         self.roi_view.set_frame(res.frame)
         self.roi_caption.setText(res.frame["caption"])
         lines = [f"Surface found in {100 * res.coverage:.0f} % of the columns between the walls"
@@ -2039,6 +2198,108 @@ class ConfigurationPage(QWidget):
         elif self.preview.draw_mode == key:
             self.preview.draw_mode = None
             self.preview.unsetCursor()
+
+    # ---------------------------------------------------------------- drawing on the ROI view
+    def _roi_view_mode(self, mode, on):
+        """``mode``: "roi" | "ymax" (None with on=True: both off, e.g. Esc)."""
+        if on and mode is not None and self._roi_view_geom is None:
+            self.roi_view_buttons[mode].setChecked(False)
+            self._status("Choose a video above first: the ROI is drawn on its frame.")
+            return
+        if on:
+            for m, b in self.roi_view_buttons.items():
+                if m != mode and b.isChecked():
+                    b.setChecked(False)
+            self.roi_view.draw_mode = mode
+            if mode is None:
+                self.roi_view.unsetCursor()
+            else:
+                self.roi_view.setCursor(Qt.CrossCursor if mode == "roi" else Qt.SplitVCursor)
+                self.roi_view.setFocus()
+        elif self.roi_view.draw_mode == mode:
+            self.roi_view.draw_mode = None
+            self.roi_view.unsetCursor()
+        self.roi_view.update()
+
+    def _run_row(self, code: str) -> int:
+        for r in range(self.runs.rowCount()):
+            it = self.runs.item(r, 0)
+            if it is not None and it.text().strip() == code:
+                return r
+        return -1
+
+    def _set_run_cell(self, r: int, c: int, value) -> None:
+        it = self.runs.item(r, c)
+        if it is None:
+            it = QTableWidgetItem()
+            self.runs.setItem(r, c, it)
+        it.setText(str(value))
+
+    def _roi_view_rect(self, x0, y0, x1, y1):
+        """A rectangle drawn on the ROI view (ROI pixels) becomes the surface ROI."""
+        g = self._roi_view_geom
+        if g is None:
+            return
+        roi = g["roi"]
+        c0, c1 = int(np.floor(x0 + 1e-6)), int(np.ceil(x1 - 1e-6))
+        r0, r1 = int(np.floor(y0 + 1e-6)), int(np.ceil(y1 - 1e-6))
+        y_min, y_max = roi.y0 + r0 + 1, roi.y0 + r1            # 1-based inclusive, as the fields
+        x_min, x_max = roi.x0 + c0 + 1, roi.x0 + c1
+        s = self.roi_spins["roi"]
+        # y_max_search counts rows from the top of the ROI: it keeps its row of the video
+        old_h = s["y_max"].value() - s["y_min"].value() + 1
+        shift = y_min - s["y_min"].value()
+
+        def moved(v: int) -> int:
+            return v if v >= old_h else max(10, v - shift)     # "the whole ROI" stays the whole ROI
+
+        self.ymax_spin.setValue(moved(self.ymax_spin.value()))
+        for r in range(self.runs.rowCount()):
+            it = self.runs.item(r, 4)
+            if it is not None and it.text().strip().isdigit():
+                self._set_run_cell(r, 4, moved(int(it.text())))
+        s["y_min"].setValue(y_min)
+        s["y_max"].setValue(y_max)
+        where = ""
+        r = self._run_row(g["code"]) if g["own_x"] else -1
+        if r >= 0:                    # this frequency has its own x range: that is the one shown
+            self._set_run_cell(r, 5, x_min)
+            self._set_run_cell(r, 6, x_max)
+            where = f" (x: the range of {g['code']} only, in the runs table)"
+        else:
+            s["x_min"].setValue(x_min)
+            s["x_max"].setValue(x_max)
+        self.roi_view_buttons["roi"].setChecked(False)
+        self._status(f"Surface ROI: y {y_min}–{y_max}, x {x_min}–{x_max}{where}, drawn on the ROI view "
+                     "(Ctrl+Z undoes it; remember to Save; the calibration must be redone when the ROIs "
+                     "change).")
+        self._schedule_roi_view(0)
+
+    def _roi_view_row(self, y):
+        """A row clicked on the ROI view becomes y_max_search (rows from the top of the ROI)."""
+        g = self._roi_view_geom
+        if g is None:
+            return
+        row = max(10, min(int(round(y)), g["roi"].h))
+        r = self._run_row(g["code"]) if g["own_ymax"] else -1
+        if r >= 0:
+            self._set_run_cell(r, 4, row)
+            where = f" for {g['code']} (runs table)"
+        else:
+            self.ymax_spin.setValue(row)
+            where = ""
+        self.roi_view_buttons["ymax"].setChecked(False)
+        self._status(f"y_max_search{where}: {row} px from the top of the surface ROI (row {g['roi'].y0 + row} "
+                     "of the video). Ctrl+Z undoes it.")
+        self._schedule_roi_view(0)
+
+    def _roi_view_hover(self, pt):
+        g = self._roi_view_geom
+        if pt is None or g is None:
+            self.roi_cursor.setText(" ")
+            return
+        x, y = int(np.floor(pt[0])), int(np.floor(pt[1]))
+        self.roi_cursor.setText(f"x {g['roi'].x0 + x + 1}, y {g['roi'].y0 + y + 1}  ·  row {y + 1} of the ROI")
 
     def _roi_drawn(self, key, r):
         for s, val in zip(self.roi_spins[key].values(), r):

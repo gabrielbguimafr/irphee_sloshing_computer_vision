@@ -324,3 +324,73 @@ def test_runs_without_times_take_the_whole_video(page, tmp_path):
     c = load_config(cfg)
     assert [(r.freq, r.t_start, r.t_end) for r in c.runs] == [("0900", 0, 2.5), ("0950", 0, 2.5)]
     assert "whole video" in page.status.text() and "0950" in page.status.text()
+
+
+def test_the_surface_roi_is_drawn_on_the_roi_view(page, tmp_path):
+    """The ROI view fills the widget with the surface ROI: a rectangle and a row drawn there
+    become the ROI and y_max_search in pixels of the video (finer than on the whole frame)."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    page.open(_series(tmp_path))
+    page.preview_video.setCurrentIndex(-1)                        # no frequency of its own
+    page.preview_tabs.setCurrentIndex(1)
+    page._preview_img, page._preview_fps = _tank_frame(), 60.0
+    page._update_roi_view()
+    g = page._roi_view_geom
+    assert g is not None and not g["own_x"]
+    roi, s = g["roi"], page.roi_spins["roi"]
+    assert (s["y_min"].value(), s["x_min"].value()) == (roi.y0 + 1, roi.x0 + 1)
+    v = page.roi_view
+    v.resize(900, 500)
+    ymax0 = page.ymax_spin.value()
+
+    def at(x, y):
+        p = v.to_widget(x, y)
+        return QPoint(round(p.x()), round(p.y()))
+
+    page.roi_view_buttons["roi"].setChecked(True)
+    assert v.draw_mode == "roi"
+    QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, at(100.2, 20.2))
+    QTest.mouseMove(v, at(700.2, 300.2))
+    QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, at(700.2, 300.2))
+    k = v._geom()[2]                                              # screen px per video px
+    tol = int(np.ceil(1 / k)) + 1
+    assert abs(s["y_min"].value() - (roi.y0 + 21)) <= tol and abs(s["x_min"].value() - (roi.x0 + 101)) <= tol
+    assert abs(s["y_max"].value() - (roi.y0 + 300)) <= tol and abs(s["x_max"].value() - (roi.x0 + 700)) <= tol
+    shift = s["y_min"].value() - (roi.y0 + 1)
+    assert ymax0 >= roi.h or page.ymax_spin.value() == max(10, ymax0 - shift)   # same row of the video
+    assert not page.roi_view_buttons["roi"].isChecked() and page.dirty
+    assert "drawn on the ROI view" in page.status.text()
+
+    page._update_roi_view()                                       # the smaller ROI fills the view now
+    page.roi_view_buttons["ymax"].setChecked(True)
+    QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, at(50, 120))
+    assert abs(page.ymax_spin.value() - 120) <= int(np.ceil(1 / v._geom()[2])) + 1
+    assert not page.roi_view_buttons["ymax"].isChecked()
+
+    page.roi_view_buttons["roi"].setChecked(True)                 # Esc leaves the drawing
+    v.draw_cancelled.emit()
+    assert not page.roi_view_buttons["roi"].isChecked() and v.draw_mode is None
+
+    page._roi_view_hover((10.5, 3.2))
+    assert page.roi_cursor.text().startswith(f"x {page._roi_view_geom['roi'].x0 + 11}, ")
+
+
+def test_the_x_range_of_a_frequency_is_drawn_in_its_row(page, tmp_path):
+    page.open(_series(tmp_path))
+    page.preview_tabs.setCurrentIndex(1)
+    page._preview_img, page._preview_fps = _tank_frame(), 60.0
+    r = page._run_row("0900")
+    page._set_run_cell(r, 5, 1000)
+    page._set_run_cell(r, 6, 2500)
+    i = next(i for i in range(page.preview_video.count()) if page.preview_video.itemText(i).startswith("0900"))
+    page.preview_video.setCurrentIndex(i)
+    page._preview_img = _tank_frame()
+    page._update_roi_view()
+    g = page._roi_view_geom
+    assert g["own_x"] and g["roi"].x0 == 999
+    x_glob = page.roi_spins["roi"]["x_min"].value()
+    page._roi_view_rect(100, 10, 1200, 200)
+    assert page.runs.item(r, 5).text() == "1100" and page.runs.item(r, 6).text() == "2199"   # 1100 columns
+    assert page.roi_spins["roi"]["x_min"].value() == x_glob          # the global ROI keeps its x
+    assert "range of 0900 only" in page.status.text()

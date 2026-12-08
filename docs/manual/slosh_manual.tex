@@ -956,6 +956,17 @@ whole ROI is searched and no walls or CM are drawn. Dots are searched with the
 templates and, when a template does not match, as dark blobs (as in the
 processing, \S\ref{sec:dots}).
 
+The surface ROI fills this view, so a pixel of the video is bigger here than
+on the whole frame: it is the place to adjust the ROI finely.
+\menu{Draw the surface ROI here} and a rectangle dragged inside the view set
+the surface ROI, in pixels of the video; \code{y\_max\_search}, counted
+from the top of the ROI, is moved so that it keeps its row of the video.
+When the video shown has its own $x$ range in the runs table, that range is
+the one changed. \menu{Set y\_max\_search here} and a click on a row set
+\code{y\_max\_search} (of that frequency when it has its own).
+\key{Esc} cancels, \key{Ctrl+Z} undoes, and the pixel under the pointer is
+shown in the coordinates of the video, as the ROI fields.
+
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.48\textwidth]{config_roiview_crop.png}\hfill

@@ -308,6 +308,14 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
     imitates the processing once it follows the surface; the *Replay* of the
     Processing page shows the real frame-by-frame result. Without a
     calibration the whole ROI is searched and no walls or CM are drawn.
+    The ROI fills this view, so it is also where the surface ROI is
+    adjusted finely: *Draw the surface ROI here* and a rectangle dragged
+    inside the view set the surface ROI (in pixels of the video;
+    `y_max_search` keeps its row of the video; when the video shown has
+    its own x range in the runs table, that range is the one changed).
+    *Set y_max_search here* and a click on a row set `y_max_search` (of
+    that frequency when it has its own). Esc cancels, Ctrl+Z undoes, and
+    the pixel under the pointer is shown in the coordinates of the video.
 - **Surface detection**: filter (channel and direction, with its
   description), threshold, liquid/air colours for `color_*` (*From
   calibration* copies the ones measured at rest), search window,
