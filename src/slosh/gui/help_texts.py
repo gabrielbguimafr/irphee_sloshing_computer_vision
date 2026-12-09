@@ -89,6 +89,22 @@ HELP: dict[str, dict] = {
         "summary": tr("How the free surface is found: which channel of the image, and its direction"),
         "body": _filter_body,
     },
+    "planner": {
+        "summary": tr("f₁ of the tank, f = Ω f₁ for the hexapod; Ω as values and ranges start:step:end"),
+        "body": (
+            tr("<p><b>First sloshing mode</b> of a rectangular tank (Bäuerlein &amp; Avila 2021): "
+               "ω₁² = (g π / L) tanh(π h / L), f₁ = ω₁ / 2π, with L the tank width, h the water depth and "
+               "g = 9.81 m/s².</p>"
+               "<p><b>Frequency of each run</b>: f = Ω f₁, rounded to 4 decimals in Hz (what the hexapod "
+               "takes). <b>Ω set</b> = f rounded / f₁ is the Ω actually run.</p>"
+               "<p><b>Ω of the runs</b>: single values and ranges <code>start:step:end</code> (end included), "
+               "mixed, separated by spaces or ; — e.g. <code>0.90:0.01:0.94 0.945:0.0025:0.96 0.97 0.98 "
+               "1.00</code> (denser around the resonance). A decimal comma alone (0,95) is read as 0.95.</p>"
+               "<p><b>Video</b>: the name the video must have to be recognised, &lt;series&gt;_&lt;Ω × "
+               "1000&gt;.mp4. It keeps Ω with 3 decimals: 0.9475 → 0948.</p>"
+               "<p><b>Copy the frequencies</b>: one per line, for the software of the hexapod. "
+               "<b>Copy the table</b> / <b>Save CSV…</b>: the whole table.</p>")),
+    },
     "direction": {
         "summary": tr("Does the channel decrease (_drop) or increase (_rise) from the air into the liquid?"),
         "body": lambda _c=None: (

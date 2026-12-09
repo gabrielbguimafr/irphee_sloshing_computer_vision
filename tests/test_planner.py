@@ -117,12 +117,11 @@ def qt(tmp_path, monkeypatch):
 def test_panel_computes_and_remembers(qt, tmp_path):
     from slosh.gui.planner_panel import PlannerPanel
     w = PlannerPanel(remember=True)
-    w.prefix_edit.setText("064_4000")
-    w.omegas_edit.setPlainText("0.94:0.005:0.95 1.0")
+    w.omegas_edit.setText("0.94:0.005:0.95 1.0")
     w.update_plan()
     assert w.table.rowCount() == 4
     assert w.table.item(0, 1).text() == "1.1669"
-    assert w.table.item(3, 4).text() == "064_4000_1000.mp4"
+    assert w.table.item(3, 4).text() == "…_1000.mp4"                  # no series: only the end of the name
     assert "1.2414" in w.mode_label.text()
     assert w.error_label.isHidden()
 
@@ -130,15 +129,14 @@ def test_panel_computes_and_remembers(qt, tmp_path):
     assert out.read_text(encoding="utf-8").splitlines()[1].startswith("0.940;1.1669;")
 
     w2 = PlannerPanel(remember=True)                       # the next start: same inputs
-    assert w2.omegas_edit.toPlainText() == "0.94:0.005:0.95 1.0"
-    assert w2.prefix_edit.text() == "064_4000"
+    assert w2.omegas_edit.text() == "0.94:0.005:0.95 1.0"
     assert w2.table.rowCount() == 4
 
 
 def test_panel_shows_errors_without_losing_the_tank(qt):
     from slosh.gui.planner_panel import PlannerPanel
     w = PlannerPanel()
-    w.omegas_edit.setPlainText("0.9 abc")
+    w.omegas_edit.setText("0.9 abc")
     w.update_plan()
     assert not w.error_label.isHidden() and "abc" in w.error_label.text()
     assert w.table.rowCount() == 0
@@ -150,9 +148,9 @@ def test_panel_of_a_folder_marks_the_runs(qt):
     from slosh.gui.planner_panel import PlannerPanel
     w = PlannerPanel(with_state=True)
     w.set_series(500, 400, "exp_", ".mp4", [0.9, 0.95], {"0900", "0950"}, {"0900"})
-    assert w.omegas_edit.toPlainText() == "0.900 0.950"           # its own Ω to start with
+    assert w.omegas_edit.text() == "0.900 0.950"                  # its own Ω to start with
     assert [w.table.item(i, 5).text() for i in range(2)] == ["processed", "recorded"]
-    w.omegas_edit.setPlainText(w.omegas_edit.toPlainText() + " 0.9475")
+    w.omegas_edit.setText(w.omegas_edit.text() + " 0.9475")
     w.update_plan()
     states = {w.table.item(i, 4).text(): w.table.item(i, 5).text() for i in range(w.table.rowCount())}
     assert states["exp_0948.mp4"] == "to record"
@@ -176,6 +174,6 @@ def test_home_has_the_planner_and_a_plan_tab(qt, tmp_path, monkeypatch):
     h.open_folder(exp)
     assert h.tabs.isTabVisible(3)
     fp = h.folder_planner
-    assert fp.omegas_edit.toPlainText() == "0.900 0.950"
+    assert fp.omegas_edit.text() == "0.900 0.950"
     assert fp.table.item(0, 4).text() == "exp_0900.mp4"
     assert fp.table.item(0, 5).text() == "recorded"

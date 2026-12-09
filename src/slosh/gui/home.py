@@ -442,7 +442,7 @@ class HomePage(QWidget):
         pc.addWidget(plan_title)
         pc.addWidget(plan_text)
         pc.addWidget(self.planner, 1)
-        plan_card.setMinimumWidth(380)
+        # (no fixed minimum: L and h on one line need what they need, in every language)
         plan_card.setMaximumWidth(620)
         self.plan_card = plan_card
 

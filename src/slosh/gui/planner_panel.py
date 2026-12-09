@@ -14,13 +14,11 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
-    QPlainTextEdit,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -30,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from .. import planner as P
 from ..i18n import N_, tr
+from .info import InfoButton
 from .validators import DecimalSpinBox
 
 COLUMNS = (N_("Ω"), N_("f hexapod (Hz)"), N_("T (s)"), N_("Ω set"), N_("Video"))
@@ -58,20 +57,19 @@ class PlannerPanel(QWidget):
         self.folder_omegas: list[float] = []
         self._timer = QTimer(self, singleShot=True, interval=250, timeout=self.update_plan)
 
+        self.prefix = ""                       # names of the series (tab of a folder); "" on the start page
         self.width_box = self._mm_box(500.0)
         self.depth_box = self._mm_box(400.0)
-        self.prefix_edit = QLineEdit()
-        self.prefix_edit.setPlaceholderText(tr("e.g. 064_4000"))
-        self.prefix_edit.setToolTip(tr("Start of the names of the videos: <prefix>_<Ω × 1000>.mp4, e.g. "
-                                       "064_4000_0950.mp4 (the names slosh recognises)"))
-        for w in (self.width_box, self.depth_box):
-            w.setMaximumWidth(200)
-        self.prefix_edit.setMaximumWidth(260)
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight)
-        form.addRow(tr("Tank width L"), self.width_box)
-        form.addRow(tr("Water depth h"), self.depth_box)
-        form.addRow(tr("Video names"), self.prefix_edit)
+        tank = QHBoxLayout()
+        tank.setSpacing(6)
+        tank.addWidget(QLabel(tr("Tank width L")))
+        tank.addWidget(self.width_box)
+        tank.addSpacing(12)
+        tank.addWidget(QLabel(tr("Water depth h")))
+        tank.addWidget(self.depth_box)
+        tank.addSpacing(6)
+        tank.addWidget(InfoButton("planner", tr("Plan the runs")), 0, Qt.AlignVCenter)
+        tank.addStretch(1)
 
         self.mode_label = QLabel()
         self.mode_label.setObjectName("infoStrong")
@@ -81,24 +79,13 @@ class PlannerPanel(QWidget):
         mode_box.setObjectName("infoBox")
         mb = QVBoxLayout(mode_box)
         mb.setContentsMargins(12, 8, 12, 8)
-        formula = QLabel(tr("First mode (Bäuerlein & Avila 2021): ω₁² = (g π / L) tanh(π h / L), "
-                            "f₁ = ω₁ / 2π, g = 9.81 m/s²; then f = Ω f₁"))
-        formula.setObjectName("mutedText")
-        formula.setWordWrap(True)
         mb.addWidget(self.mode_label)
-        mb.addWidget(formula)
 
-        omegas_title = QLabel(tr("Ω of the runs"))
-        omegas_title.setObjectName("section")
-        self.omegas_edit = QPlainTextEdit()
+        self.omegas_edit = QLineEdit()
         self.omegas_edit.setPlaceholderText(EXAMPLE)
-        self.omegas_edit.setFixedHeight(self.omegas_edit.fontMetrics().lineSpacing() * 4 + 14)
+        self.omegas_edit.setClearButtonEnabled(False)
         self.omegas_edit.setToolTip(tr("Single values and ranges start:step:end (end included), mixed, "
-                                       "separated by spaces, new lines or ;\nExample: {example}").format(
-                                           example=EXAMPLE))
-        hint = QLabel(tr("Values and ranges start:step:end, e.g. {example}").format(example=EXAMPLE))
-        hint.setObjectName("mutedText")
-        hint.setWordWrap(True)
+                                       "separated by spaces or ;\nExample: {example}").format(example=EXAMPLE))
         self.error_label = QLabel()
         self.error_label.setObjectName("errorText")
         self.error_label.setWordWrap(True)
@@ -115,10 +102,12 @@ class PlannerPanel(QWidget):
         self.folder_button.setVisible(with_state)
         self.clear_button = QPushButton(tr("Clear"))
         self.clear_button.clicked.connect(self.omegas_edit.clear)
-        tools = QHBoxLayout()
-        tools.addWidget(self.folder_button)
-        tools.addWidget(self.clear_button)
-        tools.addStretch(1)
+        omegas_row = QHBoxLayout()
+        omegas_row.setSpacing(6)
+        omegas_row.addWidget(QLabel(tr("Ω of the runs")))
+        omegas_row.addWidget(self.omegas_edit, 1)
+        omegas_row.addWidget(self.folder_button)
+        omegas_row.addWidget(self.clear_button)
 
         self.table = QTableWidget(0, len(COLUMNS) + (1 if with_state else 0))
         self.table.setHorizontalHeaderLabels([tr(c) for c in COLUMNS] + ([tr(STATE_COLUMN)] if with_state else []))
@@ -155,12 +144,9 @@ class PlannerPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addLayout(form)
+        lay.addLayout(tank)
         lay.addWidget(mode_box)
-        lay.addWidget(omegas_title)
-        lay.addWidget(self.omegas_edit)
-        lay.addWidget(hint)
-        lay.addLayout(tools)
+        lay.addLayout(omegas_row)
         lay.addWidget(self.error_label)
         lay.addWidget(self.warning_label)
         lay.addWidget(self.count_label)
@@ -171,7 +157,6 @@ class PlannerPanel(QWidget):
             self._restore()
         for box in (self.width_box, self.depth_box):
             box.valueChanged.connect(self._changed)
-        self.prefix_edit.textChanged.connect(self._changed)
         self.omegas_edit.textChanged.connect(self._changed)
         self.update_plan()
 
@@ -193,15 +178,13 @@ class PlannerPanel(QWidget):
             self.depth_box.setValue(float(s.value("planner/depth_mm", 400.0)))
         except (TypeError, ValueError):
             pass
-        self.prefix_edit.setText(str(s.value("planner/prefix", "") or ""))
-        self.omegas_edit.setPlainText(str(s.value("planner/omegas", "") or ""))
+        self.omegas_edit.setText(str(s.value("planner/omegas", "") or ""))
 
     def _save(self):
         s = _settings()
         s.setValue("planner/width_mm", self.width_box.value())
         s.setValue("planner/depth_mm", self.depth_box.value())
-        s.setValue("planner/prefix", self.prefix_edit.text())
-        s.setValue("planner/omegas", self.omegas_edit.toPlainText())
+        s.setValue("planner/omegas", self.omegas_edit.text())
 
     def _changed(self, *_a):
         self._timer.start()
@@ -213,21 +196,19 @@ class PlannerPanel(QWidget):
             box.blockSignals(True)
             box.setValue(float(v))
             box.blockSignals(False)
-        self.prefix_edit.blockSignals(True)
-        self.prefix_edit.setText(prefix.rstrip("_"))
-        self.prefix_edit.blockSignals(False)
+        self.prefix = prefix
         self.ext = ext or ".mp4"
         self.folder_omegas = sorted(omegas)
         self.recorded, self.processed = set(recorded), set(processed)
         self.folder_button.setEnabled(bool(omegas))
-        if not self.omegas_edit.toPlainText().strip():
+        if not self.omegas_edit.text().strip():
             self.omegas_edit.blockSignals(True)
-            self.omegas_edit.setPlainText(P.format_omegas(self.folder_omegas))
+            self.omegas_edit.setText(P.format_omegas(self.folder_omegas))
             self.omegas_edit.blockSignals(False)
         self.update_plan()
 
     def use_folder_omegas(self):
-        self.omegas_edit.setPlainText(P.format_omegas(self.folder_omegas))
+        self.omegas_edit.setText(P.format_omegas(self.folder_omegas))
 
     # ------------------------------------------------------------------ computation
     def update_plan(self):
@@ -235,7 +216,7 @@ class PlannerPanel(QWidget):
         if self.remember:
             self._save()
         try:
-            omegas = P.parse_omegas(self.omegas_edit.toPlainText())
+            omegas = P.parse_omegas(self.omegas_edit.text())
             self.error_label.hide()
         except ValueError as e:
             omegas = []
@@ -243,7 +224,7 @@ class PlannerPanel(QWidget):
             self.error_label.show()
         try:
             self.plan = P.plan(self.width_box.value(), self.depth_box.value(), omegas,
-                               self.prefix_edit.text(), self.ext)
+                               self.prefix or "…_", self.ext)
         except ValueError as e:                         # (the boxes do not take 0 or less)
             self.plan = None
             self.mode_label.setText(str(e))
@@ -312,7 +293,7 @@ class PlannerPanel(QWidget):
         if not (self.plan and self.plan.runs):
             return None
         if path is None:
-            name = (P.video_prefix(self.prefix_edit.text()) or "plan_") + "frequencies.csv"
+            name = (self.prefix or "plan_") + "frequencies.csv"
             path, _ = QFileDialog.getSaveFileName(self, tr("Save the plan"), str(Path.home() / name),
                                                   tr("CSV (*.csv)"))
             if not path:
