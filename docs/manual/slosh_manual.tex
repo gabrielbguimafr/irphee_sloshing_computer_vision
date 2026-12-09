@@ -678,6 +678,24 @@ Processing with the videos ticked; it starts only with \menu{Start}.
 
 \subsection{Home}\label{sec:gui-home}
 
+\paragraph{Plan the runs (before recording).} The left column of the start page
+gives the first sloshing mode of the tank from its width $L$ and the water depth
+$h$, $\omega_1^2 = (g\pi/L)\tanh(\pi h/L)$, $f_1 = \omega_1/2\pi$, and the
+frequency to set on the hexapod for each $\Omega$: $f = \Omega f_1$, rounded to
+4 decimals in Hz. The list of $\Omega$ is free: single values and ranges
+\code{start:step:end} (end included), mixed, e.g.
+\code{0.90:0.01:0.94  0.945:0.0025:0.96  0.97 0.98 1.00} (denser around the
+resonance). For each $\Omega$ the table gives $f$ for the hexapod, the period,
+the $\Omega$ actually run ($f/f_1$ after the rounding) and the expected name of
+the video (\code{064\_4000\_0950.mp4}; the name keeps $\Omega$ with 3 decimals,
+and a warning says when two $\Omega$ would get the same name).
+\menu{Copy the frequencies} copies one frequency per line for the software of
+the hexapod; \menu{Copy the table} and \menu{Save CSV\ldots} give the whole
+table. The inputs are remembered. With a folder open, the \menu{Plan} tab does
+the same with the tank and the names of its configuration, starts from the
+$\Omega$ of its videos and marks each run \emph{processed}, \emph{recorded} or
+\emph{to record}.
+
 \paragraph{The first step: open the folder of the videos.} The start page
 begins with \emph{Start here: open the folder of the videos} and the button
 \menu{Open the videos folder\ldots} (\key{Ctrl+O}, also \menu{File} $\to$

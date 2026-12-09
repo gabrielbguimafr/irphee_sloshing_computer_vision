@@ -698,6 +698,24 @@ Processing avec les vidéos cochées ; le traitement ne démarre qu'avec \menu{S
 
 \subsection{Home}\label{sec:gui-home}
 
+\paragraph{Planifier les essais (avant d'enregistrer).} La colonne de gauche de la
+page d'accueil donne le premier mode de ballottement de la cuve à partir de sa
+largeur $L$ et de la hauteur d'eau $h$, $\omega_1^2 = (g\pi/L)\tanh(\pi h/L)$,
+$f_1 = \omega_1/2\pi$, et la fréquence à régler sur l'hexapode pour chaque
+$\Omega$ : $f = \Omega f_1$, arrondie à 4 décimales en Hz. La liste des $\Omega$ est
+libre : valeurs isolées et plages \code{début:pas:fin} (fin incluse), mélangées,
+par ex. \code{0.90:0.01:0.94  0.945:0.0025:0.96  0.97 0.98 1.00} (plus dense autour
+de la résonance). Pour chaque $\Omega$, le tableau donne $f$ pour l'hexapode, la
+période, le $\Omega$ réellement appliqué ($f/f_1$ après l'arrondi) et le nom attendu
+de la vidéo (\code{064\_4000\_0950.mp4} ; le nom garde $\Omega$ avec 3 décimales, et
+un avertissement signale deux $\Omega$ qui auraient le même nom).
+\menu{Copy the frequencies} copie une fréquence par ligne pour le logiciel de
+l'hexapode ; \menu{Copy the table} et \menu{Save CSV\ldots} donnent le tableau
+entier. Les valeurs saisies sont mémorisées. Avec un dossier ouvert, l'onglet
+\menu{Plan} fait de même avec la cuve et les noms de sa configuration, part des
+$\Omega$ de ses vidéos et marque chaque essai \emph{processed}, \emph{recorded} ou
+\emph{to record}.
+
 \paragraph{La première étape : ouvrir le dossier des vidéos.} La page d'accueil
 commence par \emph{Start here: open the folder of the videos} et le bouton
 \menu{Open the videos folder\ldots} (\key{Ctrl+O}, aussi \menu{File} $\to$

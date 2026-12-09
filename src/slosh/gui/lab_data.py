@@ -179,7 +179,7 @@ def lab_overview(config_paths, override=lambda p: None) -> LabOverview:
 def when_text(iso: str, now: datetime | None = None) -> str:
     """'today 14:05', 'yesterday', '3 days ago', '2026-11-20'."""
     if not iso:
-        return "never"
+        return tr("never")
     try:
         t = datetime.fromisoformat(iso)
     except ValueError:

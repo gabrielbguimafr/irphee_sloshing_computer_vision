@@ -53,6 +53,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QBoxLayout,
     QComboBox,
     QFileDialog,
     QFileIconProvider,
@@ -86,6 +87,7 @@ from .progress import DONE, PARTIAL, Step, experiment_progress, video_status
 from .recent import FolderDigest, digest_of, digest_text, digest_tip, dump_digests, load_digests
 from .scan import CALIBRATION_FILES, CATEGORIES, Entry, FolderSummary, human_size, list_folder, summarize
 from .lab_panel import LabPanel
+from .planner_panel import PlannerPanel
 from .series_panel import SeriesPanel
 
 ROLE_ENTRY = Qt.UserRole        # Entry object (column 0)
@@ -270,6 +272,27 @@ class _LabJob(QRunnable):
 
 
 # =========================================================================
+class _ColumnsScroll(QScrollArea):
+    """The start page: plan and folders side by side when they fit, else the plan above (small screens)."""
+
+    def __init__(self, box, first, second):
+        super().__init__()
+        self._box, self._first, self._second = box, first, second
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.fit()
+
+    def fit(self):
+        """Also when the content changes width (the series of the laboratory, read in a thread)."""
+        m = self._box.contentsMargins()
+        need = (sum(max(w.minimumSizeHint().width(), w.minimumWidth()) for w in (self._first, self._second))
+                + self._box.spacing() + m.left() + m.right())
+        want = QBoxLayout.LeftToRight if self.viewport().width() >= need else QBoxLayout.TopToBottom
+        if self._box.direction() != want:
+            self._box.setDirection(want)
+
+
 class HomePage(QWidget):
     folder_changed = Signal(object)     # current Path (or None)
     message = Signal(str)               # text for the status bar
@@ -403,16 +426,38 @@ class HomePage(QWidget):
         c.addStretch(1)
         card.setMaximumWidth(1500)
 
+        # left: plan the runs (f₁ and the frequency of each Ω for the hexapod), no folder needed
+        plan_card = QWidget()
+        plan_card.setObjectName("card")
+        pc = QVBoxLayout(plan_card)
+        pc.setSpacing(10)
+        plan_title = QLabel(tr("Plan the runs"))
+        plan_title.setObjectName("section")
+        plan_text = QLabel(tr("Before recording: f₁ of the tank and the frequency to set on the hexapod "
+                              "for each Ω."))
+        plan_text.setObjectName("mutedText")
+        plan_text.setWordWrap(True)
+        self.planner = PlannerPanel(remember=True)
+        self.planner.message.connect(self.message.emit)
+        pc.addWidget(plan_title)
+        pc.addWidget(plan_text)
+        pc.addWidget(self.planner, 1)
+        plan_card.setMinimumWidth(380)
+        plan_card.setMaximumWidth(620)
+        self.plan_card = plan_card
+
         inner = QWidget()
-        h = QHBoxLayout(inner)
+        h = QBoxLayout(QBoxLayout.LeftToRight, inner)
         h.setContentsMargins(24, 18, 24, 18)
-        h.addStretch(1)
-        h.addWidget(card, 30)
-        h.addStretch(1)
-        scroll = QScrollArea()
+        h.setSpacing(24)
+        h.addWidget(plan_card, 10)
+        h.addWidget(card, 20)
+        scroll = _ColumnsScroll(h, plan_card, card)
+        self.start_scroll = scroll
         scroll.setWidget(inner)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
+        self.start_columns = h
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(scroll)
@@ -446,6 +491,7 @@ class HomePage(QWidget):
             return
         self.lab = lab
         self.lab_panel.show_lab(lab)
+        QTimer.singleShot(0, self.start_scroll.fit)       # its table may need the whole width
 
     def wait_lab(self, timeout_ms: int = 30000) -> bool:
         """Tests: waits for the series to be read and shown."""
@@ -775,12 +821,22 @@ class HomePage(QWidget):
         vl.addWidget(self.grid_hint)
         vl.addWidget(self.grid, 1)
 
+        self.folder_planner = PlannerPanel(with_state=True)
+        self.folder_planner.message.connect(self.message.emit)
+        plan_page = QWidget()
+        pl = QVBoxLayout(plan_page)
+        pl.setContentsMargins(0, 8, 0, 0)
+        pl.addWidget(self.folder_planner)
+
         self.tabs.addTab(scroll, tr("Overview"))
         self.tabs.addTab(videos, tr("Videos"))
         self.tabs.addTab(files, tr("Files"))
+        self.tabs.addTab(plan_page, tr("Plan"))
         self.tabs.setTabToolTip(0, tr("Where the series stands: curves, next step, what is pending, last processing"))
         self.tabs.setTabToolTip(1, tr("The videos as pictures (first frame), with Ω and their state"))
         self.tabs.setTabToolTip(2, tr("The files of the folder: videos, calibration, results"))
+        self.tabs.setTabToolTip(3, tr("The frequency to set on the hexapod for each Ω, with the tank of the "
+                                      "series; which runs are recorded and which are missing"))
         self.tabs.currentChanged.connect(lambda _i: (self._emphasis(), self._start_thumbs()))
 
         lay = QVBoxLayout(w)
@@ -788,6 +844,26 @@ class HomePage(QWidget):
         lay.addWidget(self.progress_bar)
         lay.addWidget(self.tabs, 1)
         return w
+
+    # ------------------------------------------------------------------ plan of the series
+    def _fill_planner(self, s, cfg):
+        """The Plan tab: the tank of the configuration (else the inputs of the start page), the names
+        of the series, its Ω, and which runs have a video / a result."""
+        if cfg is not None:
+            width, depth = cfg.tank_width_mm, cfg.water_depth_mm
+        else:
+            width, depth = self.planner.width_box.value(), self.planner.depth_box.value()
+        pat = self.pattern
+        prefix = pat.prefix if pat is not None else (s.folder.name + "_")
+        ext = pat.ext if pat is not None else ".mp4"
+        recorded = {v.freq for v in s.videos_freq if v.freq}
+        processed = set(self.overview.processed) if self.overview is not None else set()
+        if self.folder_planner.property("folder") != str(s.folder):     # another folder: its own Ω
+            self.folder_planner.setProperty("folder", str(s.folder))
+            self.folder_planner.omegas_edit.blockSignals(True)
+            self.folder_planner.omegas_edit.clear()
+            self.folder_planner.omegas_edit.blockSignals(False)
+        self.folder_planner.set_series(width, depth, prefix, ext, s.omegas, recorded, processed)
 
     # ------------------------------------------------------------------ overview of the series
     def _fill_overview(self, s, path, cfg):
@@ -806,6 +882,8 @@ class HomePage(QWidget):
     def _show_tabs(self):
         series = self.overview is not None
         self.tabs.setTabVisible(0, series)
+        # Plan: for a folder of frequency videos (the start page plans without a folder)
+        self.tabs.setTabVisible(3, bool(self._summary is not None and self._summary.videos_freq))
         self._mark_grid()
         if not series:
             self.tabs.setCurrentIndex(2)
@@ -1452,6 +1530,7 @@ class HomePage(QWidget):
         self._check_names()
         self._fill_status()
         self._fill_overview(s, path, cfg)
+        self._fill_planner(s, cfg)
         self._store_digest()
         for k, step in enumerate(self.progress_steps):
             if k:

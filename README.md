@@ -59,6 +59,24 @@ the PDF at its start and the status bar names the section to look for.
 
 **What the interface does today:**
 
+- **Home, plan the runs (before recording).** The left column of the start
+  page computes the first sloshing mode of the tank (Bäuerlein & Avila 2021:
+  ω₁² = (g π / L) tanh(π h / L), f₁ = ω₁ / 2π) from the tank width L and the
+  water depth h, and the frequency to set on the hexapod for each Ω:
+  f = Ω f₁, rounded to 4 decimals in Hz. The list of Ω is free and may be
+  irregular: single values and MATLAB-style ranges `start:step:end` (end
+  included), mixed — e.g. `0.90:0.01:0.94  0.945:0.0025:0.96  0.97 0.98 1.00`.
+  The table gives, for each Ω, the frequency for the hexapod, the period,
+  the Ω actually run (f set / f₁, changed a little by the rounding) and the
+  expected name of the video (`064_4000_0950.mp4`, the names slosh
+  recognises; the name keeps Ω with 3 decimals, a warning says when two Ω
+  would get the same name). *Copy the frequencies* (one per line, for the
+  software of the hexapod), *Copy the table* (for a spreadsheet), *Save
+  CSV…*. The inputs are remembered. On a narrow window the plan goes above
+  the folders. With a folder open, the **Plan** tab does the same with the
+  tank and the names of its configuration, starts from the Ω of its videos
+  and marks each run *processed*, *recorded* or *to record* — to add runs,
+  e.g. around the resonance (`src/slosh/planner.py`, `gui/planner_panel.py`).
 - **Home, the first step: open the folder of the videos.** The start page
   begins with *Start here: open the folder of the videos* and the button
   **Open the videos folder…** (**Ctrl+O**, also *File → Open the videos
