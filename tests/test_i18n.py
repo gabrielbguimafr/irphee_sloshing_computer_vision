@@ -1,5 +1,6 @@
 """Languages of the interface: English (default), Brazilian Portuguese, French."""
 
+import importlib.util
 import json
 import os
 import re
@@ -13,8 +14,19 @@ import pytest
 from slosh import i18n
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-from i18n_update import LOCALE, marked_texts  # noqa: E402
+
+
+def _load_tool(name: str):
+    """A script of tools/ (not a package): loaded from its file, without touching sys.path."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_i18n_update = _load_tool("i18n_update")
+LOCALE = _i18n_update.LOCALE
+marked_texts = _i18n_update.marked_texts
 
 LANGS = ("pt_BR", "fr")
 
