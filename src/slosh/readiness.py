@@ -12,15 +12,17 @@ at the placeholder 1–100: nothing is taken from a default silently.
 
 from __future__ import annotations
 
+from .i18n import tr
+
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Config, Roi
 
 PLACEHOLDER_ROI = Roi.from_matlab(1, 100, 1, 100)     # the ROIs of the template: not drawn yet
-STEP_TITLES = {"videos": "Videos", "tank": "Tank and depth", "rois": "Regions (ROIs)",
-               "runs": "Time windows", "results": "Results folder", "save": "Save",
-               "calibration": "Calibration", "process": "Process"}
+STEP_TITLES = {"videos": tr("Videos"), "tank": tr("Tank and depth"), "rois": tr("Regions (ROIs)"),
+               "runs": tr("Time windows"), "results": tr("Results folder"), "save": tr("Save"),
+               "calibration": tr("Calibration"), "process": tr("Process")}
 
 _size_cache: dict[tuple[str, float], tuple[int, int] | None] = {}
 
@@ -87,13 +89,13 @@ def video_duration(path: Path) -> float | None:
 def roi_problem(name: str, roi: Roi, size: tuple[int, int] | None) -> str | None:
     """Why ``roi`` cannot be used (None = fine)."""
     if roi == PLACEHOLDER_ROI:
-        return f"the {name} is not drawn yet"
+        return tr("the {name} is not drawn yet").format(name=name)
     if roi.h <= 1 or roi.w <= 1:
-        return f"the {name} is empty"
+        return tr("the {name} is empty").format(name=name)
     if size is not None:
         w, h = size
         if roi.x1 > w or roi.y1 > h:
-            return f"the {name} goes beyond the frame ({w} × {h} px)"
+            return tr("the {name} goes beyond the frame ({w} × {h} px)").format(name=name, w=w, h=h)
     return None
 
 
@@ -102,15 +104,15 @@ def check(cfg: Config, *, calibration: bool = True) -> list[Problem]:
     out: list[Problem] = []
     found = [r for r in cfg.runs if r.video.is_file()]
     if not cfg.runs:
-        out.append(Problem("runs", "No runs: add the videos to process and their time windows"))
+        out.append(Problem("runs", tr("No runs: add the videos to process and their time windows")))
     elif not found:
-        out.append(Problem("videos", "None of the videos of the runs exists (check the video pattern)"))
+        out.append(Problem("videos", tr("None of the videos of the runs exists (check the video pattern)")))
     if not cfg.tank_width_mm or cfg.tank_width_mm <= 0:
-        out.append(Problem("tank", "The tank width is not set"))
+        out.append(Problem("tank", tr("The tank width is not set")))
     if not cfg.water_depth_mm or cfg.water_depth_mm <= 0:
-        out.append(Problem("tank", "The water depth is not set"))
+        out.append(Problem("tank", tr("The water depth is not set")))
     size = video_size(found[0].video) if found else None
-    for name, roi in (("surface ROI", cfg.roi), ("dots ROI", cfg.roi_dots)):
+    for name, roi in ((tr("surface ROI"), cfg.roi), (tr("dots ROI"), cfg.roi_dots)):
         why = roi_problem(name, roi, size)
         if why:
             out.append(Problem("rois", why[0].upper() + why[1:]))
@@ -119,20 +121,20 @@ def check(cfg: Config, *, calibration: bool = True) -> list[Problem]:
         try:
             load_for_config(cfg, log=lambda *_: None)
         except FileNotFoundError as e:
-            out.append(Problem("calibration", "No calibration yet: mark the walls and the dots on the Calibration "
-                                              "page, then Save calibration", str(e)))
+            out.append(Problem("calibration", tr("No calibration yet: mark the walls and the dots on the Calibration "
+                                              "page, then Save calibration"), str(e)))
         except Exception as e:  # noqa: BLE001 — e.g. made for other ROIs
-            out.append(Problem("calibration", "The calibration does not match this configuration: calibrate "
-                                              "again on the Calibration page", f"{type(e).__name__}: {e}"))
+            out.append(Problem("calibration", tr("The calibration does not match this configuration: calibrate "
+                                              "again on the Calibration page"), f"{type(e).__name__}: {e}"))
     elif calibration:
-        out.append(Problem("calibration", "Calibration: possible once the tank and the ROIs are set"))
+        out.append(Problem("calibration", tr("Calibration: possible once the tank and the ROIs are set")))
     return out
 
 
 def summary(problems: list[Problem]) -> str:
     """One line for the interface."""
     if not problems:
-        return "Ready to process"
+        return tr("Ready to process")
     first = problems[0].text
     more = len(problems) - 1
-    return first + (f"  (+{more} more)" if more else "")
+    return first + (tr("  (+{more} more)").format(more=more) if more else "")

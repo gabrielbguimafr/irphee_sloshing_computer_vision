@@ -10,6 +10,8 @@ Processing page); *Open in Processing* uses the selected configuration.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -81,13 +83,13 @@ class ProcessDialog(QDialog):
         self.redo: list[str] = []        # … of which already processed (their results are replaced)
         self.action = "open"              # "open" in Processing | "add" the missing videos to the configuration
         self.missing: list[str] = []      # videos of the request (or of the folder) the configuration does not list
-        self.setWindowTitle("Process these videos")
+        self.setWindowTitle(tr("Process these videos"))
         self.setMinimumWidth(720)
         self.folder = Path(folder)
         self.configs = [Path(c) for c in configs]
 
-        top = QLabel(f"Configuration{'s' if len(configs) > 1 else ''} using the videos of {self.folder.name}:"
-                     if len(configs) > 1 else f"Configuration of the videos of {self.folder.name}:")
+        top = QLabel((tr('Configurations using the videos of {name}:') if len(configs) > 1 else tr('Configuration using the videos of {name}:')).format(name=self.folder.name)
+                     if len(configs) > 1 else tr("Configuration of the videos of {name}:").format(name=self.folder.name))
         self.list = QListWidget()
         self.list.setMaximumHeight(max(60, min(160, 28 * len(configs) + 8)))
         for c in self.configs:
@@ -96,44 +98,44 @@ class ProcessDialog(QDialog):
             self.list.addItem(it)
         self.list.currentRowChanged.connect(self._show)
 
-        box = QGroupBox("Where the results go")
+        box = QGroupBox(tr("Where the results go"))
         f = QFormLayout(box)
         self.data_label, self.figures_label, self.source_label, self.done_label = (_path_label() for _ in range(4))
-        f.addRow("Data (.dat)", self.data_label)
-        f.addRow("Figures", self.figures_label)
+        f.addRow(tr("Data (.dat)"), self.data_label)
+        f.addRow(tr("Figures"), self.figures_label)
         f.addRow("", self.source_label)
-        f.addRow("Already there", self.done_label)
+        f.addRow(tr("Already there"), self.done_label)
         self.output_button = QToolButton()
-        self.output_button.setText("Results folder…")
-        self.output_button.setToolTip("Save the results of this configuration in another folder (data/ and figures/ "
-                                      "are created inside); the videos and the .toml are not changed")
+        self.output_button.setText(tr("Results folder…"))
+        self.output_button.setToolTip(tr("Save the results of this configuration in another folder (data/ and figures/ "
+                                      "are created inside); the videos and the .toml are not changed"))
         self.output_button.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.output_button)
-        menu.addAction("Save the results in another folder…", self._choose_output)
-        self.reset_action = menu.addAction("Save the results in the folders of the configuration file",
+        menu.addAction(tr("Save the results in another folder…"), self._choose_output)
+        self.reset_action = menu.addAction(tr("Save the results in the folders of the configuration file"),
                                            lambda: self._set_output(None))
         self.output_button.setMenu(menu)
         f.addRow("", self.output_button)
 
-        info = QGroupBox("Configuration")
+        info = QGroupBox(tr("Configuration"))
         g = QFormLayout(info)
         self.file_label, self.videos_label, self.runs_label = (_path_label() for _ in range(3))
-        g.addRow("File", self.file_label)
-        g.addRow("Videos", self.videos_label)
-        g.addRow("Runs", self.runs_label)
+        g.addRow(tr("File"), self.file_label)
+        g.addRow(tr("Videos"), self.videos_label)
+        g.addRow(tr("Runs"), self.runs_label)
 
-        vbox = QGroupBox("Videos")
+        vbox = QGroupBox(tr("Videos"))
         vl = QVBoxLayout(vbox)
         self.videos_info = _path_label()
         vl.addWidget(self.videos_info)
-        self.add_button = QPushButton("Add to this configuration…")
-        self.add_button.setToolTip("Opens the configuration with a row for each of these videos and the set-up "
-                                   "guide at their time windows; then Processing")
+        self.add_button = QPushButton(tr("Add to this configuration…"))
+        self.add_button.setToolTip(tr("Opens the configuration with a row for each of these videos and the set-up "
+                                   "guide at their time windows; then Processing"))
         self.add_button.clicked.connect(self._add)
         vl.addWidget(self.add_button, 0, Qt.AlignLeft)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        self.ok_button = QPushButton("Open in Processing")
+        self.ok_button = QPushButton(tr("Open in Processing"))
         self.ok_button.setDefault(True)
         self.buttons.addButton(self.ok_button, QDialogButtonBox.AcceptRole)
         self.buttons.accepted.connect(self.accept)
@@ -163,7 +165,7 @@ class ProcessDialog(QDialog):
             for lab in (self.data_label, self.figures_label, self.source_label, self.done_label,
                         self.videos_label, self.runs_label):
                 lab.setText("—")
-            self.runs_label.setText(f"Could not read the file: {d['error']}")
+            self.runs_label.setText(tr("Could not read the file: {d}").format(d=d['error']))
             self.ok_button.setEnabled(False)
             self.output_button.setEnabled(False)
             self.add_button.setVisible(False)
@@ -171,15 +173,15 @@ class ProcessDialog(QDialog):
             return
         self.ok_button.setEnabled(True)
         self.output_button.setEnabled(True)
-        self.data_label.setText(str(d["data"]) + ("" if d["data_exists"] else "   (created when the first video is done)"))
-        self.figures_label.setText(str(d["figures"]) if d["figures"] else "none (save_figures = false)")
-        self.source_label.setText(f"Chosen in the interface: {d['override']} (not the folders written in the .toml)"
-                                  if d["override"] is not None else "The folders written in the configuration file")
+        self.data_label.setText(str(d["data"]) + ("" if d["data_exists"] else tr("   (created when the first video is done)")))
+        self.figures_label.setText(str(d["figures"]) if d["figures"] else tr("none (save_figures = false)"))
+        self.source_label.setText(tr("Chosen in the interface: {d} (not the folders written in the .toml)").format(d=d['override'])
+                                  if d["override"] is not None else tr("The folders written in the configuration file"))
         self.reset_action.setEnabled(d["override"] is not None)
-        self.done_label.setText(f"{d['n_done']} of {d['n_runs']} runs already have results there"
-                                + (" — processing them again replaces them" if d["n_done"] else ""))
+        self.done_label.setText(tr("{d} of {d2} runs already have results there").format(d=d['n_done'], d2=d['n_runs'])
+                                + (tr(" — processing them again replaces them") if d["n_done"] else ""))
         self.videos_label.setText(d["videos"])
-        self.runs_label.setText(f"{d['n_runs']} runs, {d['n_found']} videos found · depth {d['depth']:g} mm")
+        self.runs_label.setText(tr("{d} runs, {d2} videos found · depth {d3:g} mm").format(d=d['n_runs'], d2=d['n_found'], d3=d['depth']))
         self._show_videos(d["codes"], d["found"], d["done"])
 
     def _show_videos(self, codes: list[str], found=None, done=()):
@@ -192,51 +194,55 @@ class ProcessDialog(QDialog):
             self.missing = [c for c in self.requested if c not in listed]
             lines = [self._queue_text()] if self.queued else []
             if self.missing:
-                lines.append(f"Not in this configuration: {', '.join(self.missing)} — no time window yet, so "
-                             f"{'it' if len(self.missing) == 1 else 'they'} cannot be processed until added.")
+                lines.append((tr("Not in this configuration: {codes} — no time window yet, so it cannot be processed "
+                                 "until added.") if len(self.missing) == 1 else
+                              tr("Not in this configuration: {codes} — no time window yet, so they cannot be processed "
+                                 "until added.")).format(codes=", ".join(self.missing)))
             self.videos_info.setText("\n".join(lines))
-            self.add_button.setText(f"Add {', '.join(self.missing[:4])}{'…' if len(self.missing) > 4 else ''} "
-                                    "to this configuration…")
+            self.add_button.setText(tr("Add {join}{v} to this configuration…").format(join=', '.join(self.missing[:4]), v='…' if len(self.missing) > 4 else ''))
             self.add_button.setVisible(bool(self.missing))
             self.add_button.setObjectName("primary" if self.missing else "")
-            self.ok_button.setText("Open in Processing" if not self.missing else "Open in Processing without "
-                                   + ("it" if len(self.missing) == 1 else "them"))
+            self.ok_button.setText(tr("Open in Processing") if not self.missing else
+                                   tr("Open in Processing without it") if len(self.missing) == 1 else
+                                   tr("Open in Processing without them"))
             self.ok_button.setVisible(bool(inside))
             self.ok_button.setDefault(not self.missing)
             self.add_button.setDefault(bool(self.missing))
         else:
             self.missing = [c for c in self.folder_codes if c not in listed]
             n_in = sum(1 for c in self.folder_codes if c in listed)
-            txt = f"{len(self.folder_codes)} videos in the folder, {n_in} in this configuration."
+            txt = tr("{len} videos in the folder, {n_in} in this configuration.").format(len=len(self.folder_codes), n_in=n_in)
             if self.queued:
                 txt += "\n" + self._queue_text()
             if self.missing:
-                txt += (f"\nNot in it: {', '.join(self.missing)} — no time window, so they are not in the queue "
-                        "(add them to process them).")
+                txt += (tr("\nNot in it: {join} — no time window, so they are not in the queue (add them to process them).").format(join=', '.join(self.missing)))
             self.videos_info.setText(txt)
-            self.add_button.setText("Add them to this configuration…")
+            self.add_button.setText(tr("Add them to this configuration…"))
             self.add_button.setVisible(bool(self.missing))
             self.add_button.setObjectName("")
-            self.ok_button.setText("Open in Processing")
+            self.ok_button.setText(tr("Open in Processing"))
             self.ok_button.setVisible(True)
             self.ok_button.setDefault(True)
         if self.decays:
-            self.videos_info.setText(self.videos_info.text() + f"\nFree-decay {'video' if len(self.decays) == 1 else 'videos'} "
-                                     f"{', '.join(self.decays)}: not in this queue — processed on the Damping page.")
+            self.videos_info.setText(self.videos_info.text() + (tr('\nFree-decay video {join}: not in this queue — processed on the Damping page.') if len(self.decays) == 1 else tr('\nFree-decay videos {join}: not in this queue — processed on the Damping page.')).format(join=', '.join(self.decays)))
         self.add_button.style().unpolish(self.add_button)
         self.add_button.style().polish(self.add_button)
 
     def _queue_text(self) -> str:
         """'Ticked in the queue: 18 videos (0900, 0905, …) — 12 already have results: …'."""
         q, r = self.queued, self.redo
-        txt = f"Ticked in the queue: {len(q)} video{'s' if len(q) != 1 else ''} ({_codes(q)})"
+        txt = tr("Ticked in the queue: {videos} ({codes})").format(videos=trn(len(q), "1 video", "{n} videos"),
+                                                                  codes=_codes(q))
         if r and len(r) == len(q) and len(q) > 1:
-            txt += f" — all {len(q)} already have results there: processing them again replaces them"
+            txt += tr(" — all {n} already have results there: processing them again replaces them").format(n=len(q))
+        elif r and len(r) == 1:
+            txt += tr(" — 1 already has results there ({codes}): processing it again replaces them").format(
+                codes=_codes(r))
         elif r:
-            txt += (f" — {len(r)} already ha{'ve' if len(r) != 1 else 's'} results there ({_codes(r)}): processing "
-                    f"{'them' if len(r) != 1 else 'it'} again replaces them")
+            txt += tr(" — {n} already have results there ({codes}): processing them again replaces them").format(
+                n=len(r), codes=_codes(r))
         else:
-            txt += " — none has results there yet"
+            txt += tr(" — none has results there yet")
         return txt
 
     def _add(self):
@@ -250,7 +256,7 @@ class ProcessDialog(QDialog):
             return
         d = describe(c)
         start = d.get("override") or (Path(d["data"]).parent if d.get("data") else self.folder)
-        p = QFileDialog.getExistingDirectory(self, "Folder for the results (data/ and figures/ are created inside)",
+        p = QFileDialog.getExistingDirectory(self, tr("Folder for the results (data/ and figures/ are created inside)"),
                                              str(start))
         if p:
             self._set_output(Path(p))

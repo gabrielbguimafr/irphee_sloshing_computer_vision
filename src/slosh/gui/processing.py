@@ -13,6 +13,8 @@ Layout::
 
 from __future__ import annotations
 
+from ..i18n import N_, tr
+
 import json
 import sys
 import time
@@ -69,13 +71,13 @@ from .worker import ProcessingWorker
 MAX_RECENT_CONFIGS = 8
 
 STATE_TEXT = {
-    "idle": "Not selected",
-    "waiting": "Waiting",
-    "running": "Running",
-    "done": "Done",
-    "failed": "Failed",
-    "stopped": "Stopped — restarts from the beginning",
-    "missing": "Video not found",
+    "idle": tr("Not selected"),
+    "waiting": tr("Waiting"),
+    "running": tr("Running"),
+    "done": tr("Done"),
+    "failed": tr("Failed"),
+    "stopped": tr("Stopped — restarts from the beginning"),
+    "missing": tr("Video not found"),
 }
 TRACE_X = QColor(60, 140, 230)
 TRACE_Y = QColor(230, 130, 40)
@@ -267,13 +269,13 @@ def jobs_tooltip() -> str:
     try:
         res = detect()
         auto = plan_jobs(64, "auto", res)
-        here = f"\n\nThis computer: {res.describe()}.\n\"auto\" = {auto.describe()}."
+        here = tr('\n\nThis computer: {describe}.\n"auto" = {describe2}.').format(describe=res.describe(), describe2=auto.describe())
     except Exception:  # noqa: BLE001
         here = ""
-    return ("Videos processed at the same time, each in its own process (auto = from the cores and the\n"
+    return (tr("Videos processed at the same time, each in its own process (auto = from the cores and the\n"
             "memory of this computer; 1 = one after the other). The results are the same.\n"
             "Double-click a running video in the queue to show it in the animation.\n"
-            "`slosh bench <config>` measures the best number for this computer." + here)
+            "`slosh bench <config>` measures the best number for this computer.") + here)
 
 
 def quality_text(q: dict) -> str:
@@ -282,7 +284,7 @@ def quality_text(q: dict) -> str:
     if warn:
         return "⚠ " + "; ".join(warn)
     n = int(q.get("frames", 0))
-    return "ok so far" if n >= 60 else "…"
+    return tr("ok so far") if n >= 60 else "…"
 
 
 def _hms(s: float) -> str:
@@ -354,20 +356,20 @@ class ProcessingPage(QWidget):
         self.dock_host.setCorner(Qt.BottomLeftCorner, Qt.LeftDockWidgetArea)
         self.dock_host.setCentralWidget(self._build_animation())
         self.docks: dict[str, QDockWidget] = {}
-        self._dock("queue", "Queue", self._build_queue())
-        self._dock("log", "Log", self._build_log())
-        self.trace_x = TracePlot("CM X — horizontal (mm)", TRACE_X)
-        self.trace_y = TracePlot("CM Y — vertical (mm)", TRACE_Y)
-        self.trace_tank = TracePlot("Tank — position (mm)", TRACE_TANK)
-        self.trace_angle = TracePlot("Tank — angle θ (°)", TRACE_ANGLE)
+        self._dock("queue", tr("Queue"), self._build_queue())
+        self._dock("log", tr("Log"), self._build_log())
+        self.trace_x = TracePlot(tr("CM X — horizontal (mm)"), TRACE_X)
+        self.trace_y = TracePlot(tr("CM Y — vertical (mm)"), TRACE_Y)
+        self.trace_tank = TracePlot(tr("Tank — position (mm)"), TRACE_TANK)
+        self.trace_angle = TracePlot(tr("Tank — angle θ (°)"), TRACE_ANGLE)
         self._rotation = False                  # the configuration has the rotation analysis on
-        self._dock("cm_x", "CM X", self.trace_x)
-        self._dock("tank", "Tank", self.trace_tank)
-        self._dock("angle", "Angle θ", self.trace_angle)
-        self._dock("cm_y", "CM Y", self.trace_y)
-        for tr in self.traces():
-            tr.seek_requested.connect(self._replay_seek_time)
-        self._dock("info", "Information", self._build_info())
+        self._dock("cm_x", tr("CM X"), self.trace_x)
+        self._dock("tank", tr("Tank"), self.trace_tank)
+        self._dock("angle", tr("Angle θ"), self.trace_angle)
+        self._dock("cm_y", tr("CM Y"), self.trace_y)
+        for trace in self.traces():
+            trace.seek_requested.connect(self._replay_seek_time)
+        self._dock("info", tr("Information"), self._build_info())
         self._focus_saved: list[str] | None = None    # panels hidden by "Animation only"
         self._trace_room: int | None = None    # height of the traces before CM Y was turned on
         self._layout_ready = False
@@ -388,19 +390,19 @@ class ProcessingPage(QWidget):
         self.config_box.setMinimumWidth(360)
         self.config_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.config_box.activated.connect(lambda i: self.load_config(self.config_box.itemData(i)))
-        self.browse_button = QPushButton("Browse…")
+        self.browse_button = QPushButton(tr("Browse…"))
         self.browse_button.clicked.connect(self._browse_config)
         self.reload_button = QPushButton(st.standardIcon(QStyle.SP_BrowserReload), "")
-        self.reload_button.setToolTip("Reload the configuration (after editing it)")
+        self.reload_button.setToolTip(tr("Reload the configuration (after editing it)"))
         self.reload_button.clicked.connect(lambda: self.cfg_path and self.load_config(self.cfg_path))
-        self.form_button = QPushButton("Edit…")
-        self.form_button.setToolTip("Edit this configuration on the Configuration page")
+        self.form_button = QPushButton(tr("Edit…"))
+        self.form_button.setToolTip(tr("Edit this configuration on the Configuration page"))
         self.form_button.clicked.connect(lambda: self.cfg_path and self.edit_requested.emit(self.cfg_path))
-        self.edit_button = QPushButton("Open in editor")
-        self.edit_button.setToolTip("Open the .toml file in the default text editor")
+        self.edit_button = QPushButton(tr("Open in editor"))
+        self.edit_button.setToolTip(tr("Open the .toml file in the default text editor"))
         self.edit_button.clicked.connect(
             lambda: self.cfg_path and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.cfg_path))))
-        title = QLabel("Configuration")
+        title = QLabel(tr("Configuration"))
         title.setObjectName("section")
         bar = QHBoxLayout()
         bar.addWidget(title)
@@ -417,22 +419,22 @@ class ProcessingPage(QWidget):
         self.count_label.setWordWrap(True)          # long counts wrap: the panel can be narrow
         self.count_label.setMinimumWidth(10)
 
-        self.all_button = QPushButton("All")
-        self.all_button.setToolTip("Tick every video whose file exists")
+        self.all_button = QPushButton(tr("All"))
+        self.all_button.setToolTip(tr("Tick every video whose file exists"))
         self.all_button.clicked.connect(lambda: self._check_where(lambda j: True))
-        self.none_button = QPushButton("None")
+        self.none_button = QPushButton(tr("None"))
         self.none_button.clicked.connect(lambda: self._check_where(lambda j: False))
-        self.new_button = QPushButton("Not processed")
-        self.new_button.setToolTip("Tick only the videos without results in the output folder")
+        self.new_button = QPushButton(tr("Not processed"))
+        self.new_button.setToolTip(tr("Tick only the videos without results in the output folder"))
         self.new_button.clicked.connect(lambda: self._check_where(lambda j: not self._has_results(j.freq)))
-        self.outdated_button = QPushButton("Outdated")
-        self.outdated_button.setToolTip("Tick only the videos processed with other settings than the "
-                                        "configuration has now")
+        self.outdated_button = QPushButton(tr("Outdated"))
+        self.outdated_button.setToolTip(tr("Tick only the videos processed with other settings than the "
+                                        "configuration has now"))
         self.outdated_button.clicked.connect(self.tick_outdated)
         self.outdated_button.setEnabled(False)
         sel = QHBoxLayout()
         sel.setSpacing(4)
-        sel.addWidget(QLabel("Select:"))
+        sel.addWidget(QLabel(tr("Select:")))
         sel.addWidget(self.all_button)
         sel.addWidget(self.none_button)
         sel.addWidget(self.new_button)
@@ -440,10 +442,11 @@ class ProcessingPage(QWidget):
         sel.addStretch(1)
         for b in (self.all_button, self.none_button, self.new_button, self.outdated_button):
             b.setMinimumWidth(10)
+        self._select_row = sel          # the default width of the Queue panel fits it (in every language)
 
         self.tree = QTreeWidget()
         self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels(["Video", "Ω", "Status"])
+        self.tree.setHeaderLabels([tr("Video"), "Ω", tr("Status")])
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.setAlternatingRowColors(True)
@@ -488,7 +491,7 @@ class ProcessingPage(QWidget):
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.frame_view = FrameView()
         self.frame_view.setMinimumSize(160, 100)
-        self.frame_view.setToolTip("Double-click: animation only / show the panels again")
+        self.frame_view.setToolTip(tr("Double-click: animation only / show the panels again"))
         self.frame_view.double_clicked.connect(self.toggle_focus)
         self.frame_view.step_requested.connect(self._replay_step)
         anim = QWidget()
@@ -517,42 +520,42 @@ class ProcessingPage(QWidget):
             return b
 
         self.rec_box = QComboBox()
-        self.rec_box.setToolTip("Videos recorded in this session. The recordings are temporary: "
-                                "they are deleted when the program closes.")
+        self.rec_box.setToolTip(tr("Videos recorded in this session. The recordings are temporary: "
+                                "they are deleted when the program closes."))
         self.rec_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.rec_box.setMinimumContentsLength(8)
         self.rec_box.activated.connect(self._replay_choose)
-        self.prev_button = tool(QStyle.SP_MediaSeekBackward, "Previous frame (← on the animation; "
-                                "Shift+← = 10 frames)", lambda: self._replay_step(-1), True)
-        self.play_button = tool(QStyle.SP_MediaPlay, "Play / pause the recording", self._replay_play_clicked)
+        self.prev_button = tool(QStyle.SP_MediaSeekBackward, tr("Previous frame (← on the animation; "
+                                "Shift+← = 10 frames)"), lambda: self._replay_step(-1), True)
+        self.play_button = tool(QStyle.SP_MediaPlay, tr("Play / pause the recording"), self._replay_play_clicked)
         self.play_button.setCheckable(True)
-        self.next_button = tool(QStyle.SP_MediaSeekForward, "Next frame (→ on the animation; "
-                                "Shift+→ = 10 frames)", lambda: self._replay_step(1), True)
+        self.next_button = tool(QStyle.SP_MediaSeekForward, tr("Next frame (→ on the animation; "
+                                "Shift+→ = 10 frames)"), lambda: self._replay_step(1), True)
         self.replay_slider = JumpSlider(Qt.Horizontal)
         self.replay_slider.setMinimumWidth(60)
         self.replay_slider.setPageStep(30)
-        self.replay_slider.setToolTip("Go back or forward in the recorded frames")
+        self.replay_slider.setToolTip(tr("Go back or forward in the recorded frames"))
         self.replay_slider.valueChanged.connect(self._replay_slider_changed)
-        self.replay_label = QLabel("no recording")
+        self.replay_label = QLabel(tr("no recording"))
         self.replay_label.setObjectName("frameCaption")
         self.replay_label.setMinimumWidth(10)
         self.speed_box = QComboBox()
         for x in (0.1, 0.25, 0.5, 1.0, 2.0, 4.0):
             self.speed_box.addItem(f"{x:g}×", x)
         self.speed_box.setCurrentIndex(3)
-        self.speed_box.setToolTip("Playback speed (1× = real time of the video)")
+        self.speed_box.setToolTip(tr("Playback speed (1× = real time of the video)"))
         self.speed_box.currentIndexChanged.connect(self._replay_speed_changed)
         self.live_button = QToolButton()
-        self.live_button.setText("● Live")
+        self.live_button.setText(tr("● Live"))
         self.live_button.setCheckable(True)
         self.live_button.setChecked(True)
         self.live_button.setObjectName("liveButton")
-        self.live_button.setToolTip("Follow the frame being processed")
+        self.live_button.setToolTip(tr("Follow the frame being processed"))
         self.live_button.clicked.connect(lambda: self._set_live(True))
-        self.export_button = tool(QStyle.SP_DialogSaveButton, "Export the recording as a video (.mp4) or the\n"
-                                  "current frame as a PNG (also in File → Export replay…)", self.export_replay)
-        self.clear_cache_button = tool(QStyle.SP_TrashIcon, "Delete the finished recordings now "
-                                       "(they are also deleted when the program closes)", self._replay_clear)
+        self.export_button = tool(QStyle.SP_DialogSaveButton, tr("Export the recording as a video (.mp4) or the\n"
+                                  "current frame as a PNG (also in File → Export replay…)"), self.export_replay)
+        self.clear_cache_button = tool(QStyle.SP_TrashIcon, tr("Delete the finished recordings now "
+                                       "(they are also deleted when the program closes)"), self._replay_clear)
         for w in (self.rec_box, self.prev_button, self.play_button, self.next_button):
             h.addWidget(w)
         h.addWidget(self.replay_slider, 1)
@@ -574,18 +577,19 @@ class ProcessingPage(QWidget):
         g.setVerticalSpacing(5)
         self.info: dict[str, QLabel] = {}
         # (key, label, row, column); column 1 = left pair, 3 = right pair, span = whole row
-        cells = [("state", "State", 0, 1, True),
-                 ("video", "Video", 1, 1, False), ("queue", "Queue", 1, 3, False),
-                 ("frequency", "Frequency", 2, 1, True),
-                 ("frames", "Frame", 3, 1, True),
-                 ("remaining", "Remaining", 4, 1, False), ("speed", "Speed", 4, 3, False),
-                 ("quality", "Quality", 5, 1, True),
-                 ("last", "Last result", 6, 1, True)]
+        cells = [("state", N_("State"), 0, 1, True),
+                 ("video", N_("Video"), 1, 1, False), ("queue", N_("Queue"), 1, 3, False),
+                 ("frequency", N_("Frequency"), 2, 1, True),
+                 ("frames", N_("Frame"), 3, 1, True),
+                 ("remaining", N_("Remaining"), 4, 1, False), ("speed", N_("Speed"), 4, 3, False),
+                 ("quality", N_("Quality"), 5, 1, True),
+                 ("last", N_("Last result"), 6, 1, True)]
         for key, name, r, c, span in cells:
-            k = QLabel(name)
+            k = QLabel(tr(name))
             k.setObjectName("mutedText")
             v = QLabel("—")
             v.setTextFormat(Qt.PlainText)                 # video names, messages: never HTML
+            v.setWordWrap(span)                           # whole-row values wrap instead of being cut
             v.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.setMinimumWidth(10)
             g.addWidget(k, r, c - 1, Qt.AlignRight | Qt.AlignTop)
@@ -594,14 +598,14 @@ class ProcessingPage(QWidget):
         self.info["video"].setObjectName("infoStrong")
         self.video_bar = QProgressBar()
         self.video_bar.setRange(0, 1000)
-        self.video_bar.setFormat("This video: %p%")
+        self.video_bar.setFormat(tr("This video: %p%"))
         self.queue_bar = QProgressBar()
         self.queue_bar.setRange(0, 1000)
-        self.queue_bar.setFormat("Queue: %p%")
+        self.queue_bar.setFormat(tr("Queue: %p%"))
         self.info["quality"].setWordWrap(True)
         self.info["quality"].setToolTip(
-            "Frames of this video where a dot was rebuilt from the other, no dot was found, the surface\n"
-            "was lost or the previous profile was kept. Above the limits the video is marked ⚠ in the queue.")
+            tr("Frames of this video where a dot was rebuilt from the other, no dot was found, the surface\n"
+            "was lost or the previous profile was kept. Above the limits the video is marked ⚠ in the queue."))
         g.addWidget(self.video_bar, 7, 0, 1, 2)
         g.addWidget(self.queue_bar, 7, 2, 1, 2)
         g.setColumnStretch(1, 1)
@@ -650,7 +654,8 @@ class ProcessingPage(QWidget):
         self._default_sizes_pending = False
         h, D = self.dock_host, self.docks
         W, H = max(h.width(), 800), max(h.height(), 500)
-        h.resizeDocks([D["queue"]], [int(0.30 * W)], Qt.Horizontal)
+        row = self._select_row.sizeHint().width() + 24 if hasattr(self, "_select_row") else 0
+        h.resizeDocks([D["queue"]], [max(int(0.30 * W), min(row, int(0.45 * W)))], Qt.Horizontal)
         h.resizeDocks([D["queue"], D["log"]], [int(0.62 * H), int(0.38 * H)], Qt.Vertical)
         rest = int(0.70 * W)
         h.resizeDocks([D["cm_x"], D["info"]], [int(0.58 * rest), int(0.42 * rest)], Qt.Horizontal)
@@ -779,89 +784,89 @@ class ProcessingPage(QWidget):
         a = QHBoxLayout(action_group)
         a.setContentsMargins(0, 0, 0, 0)
         a.setSpacing(10)
-        self.show_x = QCheckBox("CM X motion")
-        self.show_x.setToolTip("Live trace of the horizontal centre of mass (CM X panel)")
-        self.show_y = QCheckBox("CM Y motion")
-        self.show_y.setToolTip("Live trace of the vertical centre of mass (CM Y panel). With it on, CM X, Tank\n"
-                               "and CM Y share the room the traces had: the animation keeps its size.")
-        self.show_tank = QCheckBox("Tank motion")
-        self.show_tank.setToolTip("Live trace of the tank position (Tank panel): the forcing, measured from the dots")
-        self.show_angle = QCheckBox("Tank angle")
-        self.show_angle.setToolTip("Live trace of the tank angle θ (Angle θ panel), from the line of the dots.\n"
-                                   "Only with the rotation analysis on ([analysis] rotation in the configuration).")
-        self.show_anim = QCheckBox("Frame animation")
-        self.show_anim.setToolTip("Show the detection frame by frame (like MATLAB's MOSTRAR_FRAMES).\n"
-                                  "Can be switched on and off while processing.")
+        self.show_x = QCheckBox(tr("CM X motion"))
+        self.show_x.setToolTip(tr("Live trace of the horizontal centre of mass (CM X panel)"))
+        self.show_y = QCheckBox(tr("CM Y motion"))
+        self.show_y.setToolTip(tr("Live trace of the vertical centre of mass (CM Y panel). With it on, CM X, Tank\n"
+                               "and CM Y share the room the traces had: the animation keeps its size."))
+        self.show_tank = QCheckBox(tr("Tank motion"))
+        self.show_tank.setToolTip(tr("Live trace of the tank position (Tank panel): the forcing, measured from the dots"))
+        self.show_angle = QCheckBox(tr("Tank angle"))
+        self.show_angle.setToolTip(tr("Live trace of the tank angle θ (Angle θ panel), from the line of the dots.\n"
+                                   "Only with the rotation analysis on ([analysis] rotation in the configuration)."))
+        self.show_anim = QCheckBox(tr("Frame animation"))
+        self.show_anim.setToolTip(tr("Show the detection frame by frame (like MATLAB's MOSTRAR_FRAMES).\n"
+                                  "Can be switched on and off while processing."))
         for c in (self.show_x, self.show_tank, self.show_angle, self.show_y, self.show_anim):
             c.toggled.connect(self._options_changed)
 
         self.max_frames = QSpinBox()
         self.max_frames.setRange(0, 1_000_000)
         self.max_frames.setSingleStep(100)
-        self.max_frames.setSpecialValueText("all")
-        self.max_frames.setToolTip("Frames per video: a limit for a quick test (all = the whole time window\n"
-                                   "of the configuration). Results of a limited run are saved as usual.")
+        self.max_frames.setSpecialValueText(tr("all"))
+        self.max_frames.setToolTip(tr("Frames per video: a limit for a quick test (all = the whole time window\n"
+                                   "of the configuration). Results of a limited run are saved as usual."))
         self.max_frames.valueChanged.connect(self._options_changed)
-        self.record_box = QCheckBox("Replay")
-        self.record_box.setToolTip("Record every frame of the animation in a temporary folder, to go back and\n"
+        self.record_box = QCheckBox(tr("Replay"))
+        self.record_box.setToolTip(tr("Record every frame of the animation in a temporary folder, to go back and\n"
                                    "forward with the slider under it (~40 MB per 1800-frame video, ~3 ms per\n"
-                                   "frame). The recordings are deleted when the program closes.")
+                                   "frame). The recordings are deleted when the program closes."))
         self.record_box.toggled.connect(self._options_changed)
         # videos at the same time: [processing] jobs of the configuration (Configuration page);
         # jobs_override = this session only (One video at a time, after a memory error)
         self.jobs_override: int | None = None
 
-        self.start_button = QPushButton("Start")
+        self.start_button = QPushButton(tr("Start"))
         self.start_button.setObjectName("primary")
         self.start_button.setCursor(Qt.PointingHandCursor)
         self.start_button.clicked.connect(self.start)
-        self.pause_button = QPushButton("Pause")
+        self.pause_button = QPushButton(tr("Pause"))
         self.pause_button.setCheckable(True)
         self.pause_button.toggled.connect(self._pause_toggled)
-        self.step_button = QPushButton("Next frame")
-        self.step_button.setToolTip("While paused: process one frame and pause again")
+        self.step_button = QPushButton(tr("Next frame"))
+        self.step_button.setToolTip(tr("While paused: process one frame and pause again"))
         self.step_button.clicked.connect(lambda: self.worker and self.worker.request_step())
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.setToolTip("Interrupt the current video (nothing is saved for it). "
-                                    "Videos already finished keep their results.")
+        self.stop_button = QPushButton(tr("Stop"))
+        self.stop_button.setToolTip(tr("Interrupt the current video (nothing is saved for it). "
+                                    "Videos already finished keep their results."))
         self.stop_button.clicked.connect(self.stop)
-        self.results_button = QPushButton("Show results")
-        self.results_button.setToolTip("Open the Results page (it is updated after every finished video)")
+        self.results_button = QPushButton(tr("Show results"))
+        self.results_button.setToolTip(tr("Open the Results page (it is updated after every finished video)"))
         self.results_button.clicked.connect(self.show_results_requested.emit)
         self.results_button.setEnabled(False)
-        self.summary_button = QPushButton("Summary")
-        self.summary_button.setToolTip("The summary of the last run: results, quality warnings and failures "
-                                       "of every video")
+        self.summary_button = QPushButton(tr("Summary"))
+        self.summary_button.setToolTip(tr("The summary of the last run: results, quality warnings and failures "
+                                       "of every video"))
         self.summary_button.clicked.connect(lambda: self.show_summary())
         self.summary_button.setEnabled(False)
-        self.history_button = QPushButton("History…")
-        self.history_button.setToolTip("Every video processed in the results folder: who, when, with which "
-                                       "configuration and slosh version (processing_history.jsonl)")
+        self.history_button = QPushButton(tr("History…"))
+        self.history_button.setToolTip(tr("Every video processed in the results folder: who, when, with which "
+                                       "configuration and slosh version (processing_history.jsonl)"))
         self.history_button.clicked.connect(self.show_history)
-        self.notify_box = QCheckBox("Notify")
-        self.notify_box.setToolTip("When the queue ends and the window is not in front: a Windows notification\n"
-                                   "and the taskbar button flashes. The taskbar button always shows the progress.")
+        self.notify_box = QCheckBox(tr("Notify"))
+        self.notify_box.setToolTip(tr("When the queue ends and the window is not in front: a Windows notification\n"
+                                   "and the taskbar button flashes. The taskbar button always shows the progress."))
         self.notify_box.toggled.connect(self._options_changed)
 
         # Panels menu: open/close each panel, animation only, default layout
         self.panels_button = QToolButton()
-        self.panels_button.setText("Panels")
-        self.panels_button.setToolTip("Open or close the panels around the animation.\n"
+        self.panels_button.setText(tr("Panels"))
+        self.panels_button.setToolTip(tr("Open or close the panels around the animation.\n"
                                       "Drag a panel by its title to move it, or drop it on another one "
-                                      "to stack them as tabs; drag the borders to resize.")
+                                      "to stack them as tabs; drag the borders to resize."))
         self.panels_button.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.panels_button)
         for d in self.docks.values():
             menu.addAction(d.toggleViewAction())
         menu.addSeparator()
-        self.focus_action = QAction("Animation only", self, checkable=True)
+        self.focus_action = QAction(tr("Animation only"), self, checkable=True)
         self.focus_action.setShortcut(QKeySequence("F11"))
         self.focus_action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
-        self.focus_action.setToolTip("Hide every panel (F11 or double-click on the animation); again to show them")
+        self.focus_action.setToolTip(tr("Hide every panel (F11 or double-click on the animation); again to show them"))
         self.focus_action.triggered.connect(lambda _on: self.toggle_focus())
         self.addAction(self.focus_action)
         menu.addAction(self.focus_action)
-        reset = menu.addAction("Restore the default layout")
+        reset = menu.addAction(tr("Restore the default layout"))
         reset.triggered.connect(self.reset_layout)
         self.panels_button.setMenu(menu)
 
@@ -869,14 +874,14 @@ class ProcessingPage(QWidget):
         sep.setFrameShape(QFrame.VLine)
         sep.setObjectName("barSeparator")
         h.addWidget(self.panels_button)
-        h.addWidget(QLabel("Show:"))
+        h.addWidget(QLabel(tr("Show:")))
         h.addWidget(self.show_x)
         h.addWidget(self.show_tank)
         h.addWidget(self.show_angle)
         h.addWidget(self.show_y)
         h.addWidget(self.show_anim)
         h.addWidget(sep)
-        frames_label = QLabel("Frames:")
+        frames_label = QLabel(tr("Frames:"))
         frames_label.setToolTip(self.max_frames.toolTip())
         h.addWidget(frames_label)
         h.addWidget(self.max_frames)
@@ -937,11 +942,11 @@ class ProcessingPage(QWidget):
         if self.worker is not None:
             self.worker.sink.enabled = anim
         if not anim:
-            self.frame_view.set_placeholder("Frame animation is off.\nTick “Frame animation” in the bar "
-                                            "below to see the detection (it can be done while processing).")
+            self.frame_view.set_placeholder(tr("Frame animation is off.\nTick “Frame animation” in the bar "
+                                            "below to see the detection (it can be done while processing)."))
             self.caption.setText(" ")
         elif not self.frame_view.has_frame():
-            self.frame_view.set_placeholder("The animation appears here while a video is processed.")
+            self.frame_view.set_placeholder(tr("The animation appears here while a video is processed."))
 
     # ================================================================ config
     def set_folder(self, folder: Path | None):
@@ -1005,12 +1010,12 @@ class ProcessingPage(QWidget):
         self.config_box.blockSignals(True)
         self.config_box.clear()
         if not paths:
-            self.config_box.addItem("No configuration found — use Browse…", None)
+            self.config_box.addItem(tr("No configuration found — use Browse…"), None)
         elif self.cfg_path is None:
-            self.config_box.addItem("— no configuration loaded: choose one, or create one —", None)
+            self.config_box.addItem(tr("— no configuration loaded: choose one, or create one —"), None)
         for p in paths:
             match = bool(self.folder) and config_matches_folder(p, self.folder)
-            self.config_box.addItem(f"{p.name}    —    {p.parent}" + ("    (videos in this folder)" if match else ""), p)
+            self.config_box.addItem(f"{p.name}    —    {p.parent}" + (tr("    (videos in this folder)") if match else ""), p)
             self.config_box.setItemData(self.config_box.count() - 1, str(p), Qt.ToolTipRole)
         self.config_box.blockSignals(False)
 
@@ -1023,7 +1028,7 @@ class ProcessingPage(QWidget):
 
     def _browse_config(self):
         start = str(self.cfg_path.parent if self.cfg_path else (self.folder or Path.home()))
-        p, _ = QFileDialog.getOpenFileName(self, "Open configuration", start, "slosh configuration (*.toml)")
+        p, _ = QFileDialog.getOpenFileName(self, tr("Open configuration"), start, tr("slosh configuration (*.toml)"))
         if p:
             self.load_config(Path(p))
 
@@ -1039,7 +1044,7 @@ class ProcessingPage(QWidget):
             self._fill_config_box(path)
             self._select_in_box(path)
             self._fill_tree()
-            self._fill_config_info(error=f"Could not read {path.name}: {type(e).__name__}: {e}")
+            self._fill_config_info(error=tr("Could not read {name}: {name__}: {e}").format(name=path.name, name__=type(e).__name__, e=e))
             self._update_buttons()
             return
         override = output_override(path)
@@ -1081,7 +1086,7 @@ class ProcessingPage(QWidget):
                 self.log(f"(could not compare with the settings of the results: {e})")
         if hasattr(self, "outdated_button"):
             n = len(self._outdated)
-            self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")
+            self.outdated_button.setText(tr("Outdated ({n})").format(n=n) if n else tr("Outdated"))
             self.outdated_button.setEnabled(bool(n))
 
     # ---- failures explained, with what fixes them (slosh.errors, gui.error_panel)
@@ -1112,8 +1117,7 @@ class ProcessingPage(QWidget):
             job.decoder = str(extra)
             retry()
             self.error_panel.remove(key)
-            self.message.emit(f"{job.freq} will be processed with the decoder {extra} (this video only): "
-                              "press Start")
+            self.message.emit(tr("{freq} will be processed with the decoder {extra} (this video only): press Start").format(freq=job.freq, extra=extra))
         elif action == "retry":
             retry()
             self.error_panel.remove(key)
@@ -1126,8 +1130,8 @@ class ProcessingPage(QWidget):
             retry()
             self.error_panel.remove(key)
             self._fill_config_info()
-            self.message.emit("One video at a time for this session: press Start (to keep it, set Parallel "
-                              "videos = 1 on the Configuration page)")
+            self.message.emit(tr("One video at a time for this session: press Start (to keep it, set Parallel "
+                              "videos = 1 on the Configuration page)"))
         elif action == "results_folder":
             self._choose_output()
         elif action == "log":
@@ -1143,9 +1147,8 @@ class ProcessingPage(QWidget):
             row = self.error_panel.rows.get(key)
             what = job.message if job is not None else ""
             QGuiApplication.clipboard().setText(
-                f"{job.run.video if job is not None else key}\n{what or (row[1].title if row else '')}\n"
-                f"slosh {__version__}")
-            self.message.emit("Error copied")
+                tr("{v}\n{v2}\nslosh {version__}").format(v=job.run.video if job is not None else key, v2=what or (row[1].title if row else ''), version__=__version__))
+            self.message.emit(tr("Error copied"))
         self._refresh_tree()
 
     def show_history(self):
@@ -1190,72 +1193,63 @@ class ProcessingPage(QWidget):
             self._problems = []
             has_videos = self.folder is not None and folder_has_videos(self.folder)
             self.config_info.addWidget(self._chip(
-                f"No configuration uses the videos of {self.folder.name}" if has_videos else
-                "No configuration loaded", "warn",
-                "A video is processed only with a configuration: its runs (time windows), the tank, the ROIs and "
-                "the calibration."))
-            create = QPushButton("Create a configuration…")
+                tr("No configuration uses the videos of {name}").format(name=self.folder.name) if has_videos else
+                tr("No configuration loaded"), "warn",
+                tr("A video is processed only with a configuration: its runs (time windows), the tank, the ROIs and "
+                "the calibration.")))
+            create = QPushButton(tr("Create a configuration…"))
             create.setObjectName("primary")
-            create.setToolTip("Step-by-step guide: videos, tank, ROIs, time windows, results folder, calibration")
+            create.setToolTip(tr("Step-by-step guide: videos, tank, ROIs, time windows, results folder, calibration"))
             create.clicked.connect(lambda: self.create_requested.emit(self.folder if has_videos else None))
             self.config_info.addWidget(create)
-            self.config_info.addWidget(QLabel("or choose one in the list above (Browse… for any .toml)"))
+            self.config_info.addWidget(QLabel(tr("or choose one in the list above (Browse… for any .toml)")))
             self.config_info.addStretch(1)
             return
         n = len(self.queue)
         missing = self.queue.count("missing")
         self.config_info.addWidget(self._chip(
-            f"{n} run{'s' if n != 1 else ''}" + (f" · {missing} video{'s' if missing != 1 else ''} not found" if missing else
-                                                 " · all videos found"),
+            (tr('{n} runs') if n != 1 else tr('{n} run')).format(n=n) + ((tr(' · {missing} videos not found') if missing != 1 else tr(' · {missing} video not found')).format(missing=missing) if missing else
+                                                 tr(" · all videos found")),
             "warn" if missing else "ok", cfg.video_pattern))
         if self._outdated:
             n = len(self._outdated)
-            stale = QPushButton(f"{n} video{'s' if n != 1 else ''} outdated — tick {'them' if n != 1 else 'it'}")
+            stale = QPushButton((tr('{n} videos outdated — tick them') if n != 1 else tr('{n} video outdated — tick it')).format(n=n))
             stale.setObjectName("linkButton")
             stale.setCursor(Qt.PointingHandCursor)
-            stale.setToolTip("Processed with other settings than the configuration has now:\n"
+            stale.setToolTip(tr("Processed with other settings than the configuration has now:\n")
                              + "\n".join(f"{f}: {self.outdated_text(f)}" for f in sorted(self._outdated))
-                             + "\n\nClick to tick them (Start processes them again).")
+                             + tr("\n\nClick to tick them (Start processes them again)."))
             stale.clicked.connect(self.tick_outdated)
             self.config_info.addWidget(stale)
         cal_ok, cal_tip, suspect = self._check_calibration(cfg)
-        text = ("Calibration problem" if not cal_ok else "Calibration suspect" if suspect else "Calibration OK")
+        text = (tr("Calibration problem") if not cal_ok else tr("Calibration suspect") if suspect else tr("Calibration OK"))
         self.config_info.addWidget(self._chip(text, "ok" if cal_ok and not suspect else "warn", cal_tip))
-        par = (f"{self.jobs_override} at once (this session)" if self.jobs_override else
-               "auto" if str(cfg.jobs) == "auto" else f"{cfg.jobs} at once")
-        self.config_info.addWidget(self._chip(f"{cfg.filter_mode} · decoder {cfg.decoder} · "
-                                              f"depth {cfg.water_depth_mm:g} mm · amplitude: {cfg.amplitude_method} · "
-                                              f"errors: {cfg.error_type} · "
-                                              f"parallel {par}", "",
-                                              f"Surface filter: {describe_mode(cfg.filter_mode)}\n"
-                                              f"Video decoder: {decoder_info(cfg.decoder)}\n\n"
-                                              f"Videos at the same time: {par} — Parallel videos on the "
-                                              "Configuration page ([processing] jobs).\n" + jobs_tooltip()))
+        par = (tr("{jobs_override} at once (this session)").format(jobs_override=self.jobs_override) if self.jobs_override else
+               "auto" if str(cfg.jobs) == "auto" else tr("{jobs} at once").format(jobs=cfg.jobs))
+        self.config_info.addWidget(self._chip(tr("{filter_mode} · decoder {decoder} · depth {water_depth_mm:g} mm · amplitude: {amplitude_method} · errors: {error_type} · parallel {par}").format(filter_mode=cfg.filter_mode, decoder=cfg.decoder, water_depth_mm=cfg.water_depth_mm, amplitude_method=cfg.amplitude_method, error_type=cfg.error_type, par=par), "",
+                                              tr("Surface filter: {describe_mode}\nVideo decoder: {decoder_info}\n\nVideos at the same time: {par} — Parallel videos on the Configuration page ([processing] jobs).\n").format(describe_mode=describe_mode(cfg.filter_mode), decoder_info=decoder_info(cfg.decoder), par=par) + jobs_tooltip()))
         override = output_override(self.cfg_path) if self.cfg_path else None
         shown = override if override is not None else cfg.output_data
-        out = QPushButton(f"Results: {shown.name}")
+        out = QPushButton(tr("Results: {name}").format(name=shown.name))
         out.setObjectName("linkButton")
         out.setCursor(Qt.PointingHandCursor)
-        out.setToolTip(("Folder chosen here (not the one in the .toml)\n" if override is not None else
-                        "Folders of the configuration file\n")
-                       + f"Data: {cfg.output_data}\nFigures: {cfg.output_figures}"
-                       + ("" if cfg.save_figures else "\n(save_figures = false: no figures)")
-                       + f"\nCalibration: {cfg.calibration}"
-                       + "\nClick to open the data folder.")
+        out.setToolTip((tr("Folder chosen here (not the one in the .toml)\n") if override is not None else
+                        tr("Folders of the configuration file\n"))
+                       + tr("Data: {output_data}\nFigures: {output_figures}").format(output_data=cfg.output_data, output_figures=cfg.output_figures)
+                       + ("" if cfg.save_figures else tr("\n(save_figures = false: no figures)"))
+                       + tr("\nCalibration: {calibration}").format(calibration=cfg.calibration)
+                       + tr("\nClick to open the data folder."))
         out.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(cfg.output_data)))
-                            if cfg.output_data.is_dir() else self.message.emit("The output folder does not exist yet."))
+                            if cfg.output_data.is_dir() else self.message.emit(tr("The output folder does not exist yet.")))
         self.config_info.addWidget(out)
 
         self.output_button = QToolButton()
-        self.output_button.setText("Results folder…")
-        self.output_button.setToolTip(f"Where the results of this configuration are saved (now: {shown}).\n"
-                                      "Choose another folder (data/ and figures/ are created inside), or go back "
-                                      "to the folders written in the configuration file.\nThe videos and the "
-                                      "configuration are not changed.")
+        self.output_button.setText(tr("Results folder…"))
+        self.output_button.setToolTip(tr("Where the results of this configuration are saved (now: {shown}).\nChoose another folder (data/ and figures/ are created inside), or go back to the folders written in the configuration file.\nThe videos and the configuration are not changed.").format(shown=shown))
         self.output_button.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(self.output_button)
-        menu.addAction("Save the results in another folder…", self._choose_output)
-        reset = menu.addAction("Save the results in the folders of the configuration file",
+        menu.addAction(tr("Save the results in another folder…"), self._choose_output)
+        reset = menu.addAction(tr("Save the results in the folders of the configuration file"),
                                lambda: self._set_output(None))
         reset.setEnabled(override is not None)
         self.output_button.setMenu(menu)
@@ -1263,19 +1257,19 @@ class ProcessingPage(QWidget):
         self.config_info.addWidget(self.output_button)
         self._problems = readiness.check(cfg)
         if self._problems:
-            lab = QLabel("Not ready: " + readiness.summary(self._problems))
+            lab = QLabel(tr("Not ready: ") + readiness.summary(self._problems))
             lab.setObjectName("notReady")
             lab.setTextFormat(Qt.PlainText)
             lab.setWordWrap(True)
             lab.setMinimumWidth(120)
-            lab.setToolTip("A video is processed only with a complete configuration:\n\n"
+            lab.setToolTip(tr("A video is processed only with a complete configuration:\n\n")
                            + "\n".join(f"• {p.text}" + (f"\n   ({p.detail})" if p.detail else "")
                                         for p in self._problems))
             self.config_info.addWidget(lab, 1)
             step = self._problems[0].step
-            fix = QPushButton(f"Fix: {readiness.STEP_TITLES[step]} →")
+            fix = QPushButton(tr("Fix: {STEP_TITLES} →").format(STEP_TITLES=readiness.STEP_TITLES[step]))
             fix.setObjectName("primary")
-            fix.setToolTip("Opens the set-up guide at the step that fixes it")
+            fix.setToolTip(tr("Opens the set-up guide at the step that fixes it"))
             path = self.cfg_path
             fix.clicked.connect(lambda: self.fix_requested.emit(path, step))
             self.config_info.addWidget(fix)
@@ -1285,7 +1279,7 @@ class ProcessingPage(QWidget):
     def _choose_output(self):
         start = output_override(self.cfg_path) or (self.cfg.output_data.parent if self.cfg else Path.home())
         d = QFileDialog.getExistingDirectory(
-            self, "Folder for the results (data/ and figures/ are created inside)", str(start))
+            self, tr("Folder for the results (data/ and figures/ are created inside)"), str(start))
         if d:
             self._set_output(Path(d))
 
@@ -1294,8 +1288,8 @@ class ProcessingPage(QWidget):
             return
         set_output_override(self.cfg_path, folder)
         self.load_config(self.cfg_path)              # applies it (paths, calibration, queue states)
-        self.message.emit(f"Results will be saved in {folder}" if folder else
-                          "Results will be saved in the folders of the configuration file")
+        self.message.emit(tr("Results will be saved in {folder}").format(folder=folder) if folder else
+                          tr("Results will be saved in the folders of the configuration file"))
 
     @staticmethod
     def _check_calibration(cfg: Config) -> tuple[bool, str, bool]:
@@ -1313,12 +1307,12 @@ class ProcessingPage(QWidget):
             found = [f"{'⚠' if f.level == 'warn' else '·'} {f.text}" for f in chk.findings if f.level != "ok"]
             suspect = chk.status == "suspect"
         except Exception as e:  # noqa: BLE001
-            found, suspect = [f"(not checked: {e})"], False
+            found, suspect = [tr("(not checked: {e})").format(e=e)], False
         tip = "\n".join([cal.source.replace(" + ", "\n"), f"px_to_mm = {cal.px_to_mm:.6f}", *notes])
         if found:
-            tip += "\n\nCheck of the calibration:\n" + "\n".join(found)
+            tip += tr("\n\nCheck of the calibration:\n") + "\n".join(found)
             if suspect:
-                tip += "\n\nThe Calibration page shows it over a frame; make it again there."
+                tip += tr("\n\nThe Calibration page shows it over a frame; make it again there.")
         return True, tip, suspect
 
     # ================================================================ queue
@@ -1363,16 +1357,16 @@ class ProcessingPage(QWidget):
                 order += 1
                 text = f"{text}  #{order}" if j.state == "waiting" else text
                 if j.state == "waiting" and j.freq in self._outdated:
-                    text += " · outdated"
+                    text += tr(" · outdated")
             elif j.state == "running":
                 pct = self._pcts.get(it.data(0, Qt.UserRole), running_pct)
-                text = "Running" if pct is None else f"Running  {pct:.0f} %"
+                text = tr("Running") if pct is None else tr("Running  {pct:.0f} %").format(pct=pct)
                 if self.worker is not None and self.worker.parallel and it.data(0, Qt.UserRole) == self._followed():
                     text += "  ◉"                 # the one shown in the animation
             elif j.state == "idle" and j.freq in self._outdated:
-                text = "Not selected · outdated"
+                text = tr("Not selected · outdated")
             elif j.state == "idle" and self._has_results(j.freq):
-                text = "Not selected · has results"
+                text = tr("Not selected · has results")
             warn = (j.state in ("running", "done") and bool(j.warnings)
                     or j.state in ("idle", "waiting") and j.freq in self._outdated)
             if warn:
@@ -1383,12 +1377,12 @@ class ProcessingPage(QWidget):
             f.setBold(j.state == "running")
             for c in range(3):
                 it.setFont(c, f)
-            tip = (f"{j.run.video}\nTime window: {j.run.t_start:g}–{j.run.t_end:g} s"
-                   + (f"\nDecoder {j.decoder} for this video" if j.decoder else "")
+            tip = (tr("{video}\nTime window: {t_start:g}–{t_end:g} s").format(video=j.run.video, t_start=j.run.t_start, t_end=j.run.t_end)
+                   + (tr("\nDecoder {decoder} for this video").format(decoder=j.decoder) if j.decoder else "")
                    + (f"\n\n{j.message}" if j.message else "")
-                   + ("\n\n⚠ Quality:\n" + "\n".join(f"  • {w}" for w in j.warnings)
+                   + (tr("\n\n⚠ Quality:\n") + "\n".join(f"  • {w}" for w in j.warnings)
                       if j.warnings and j.state in ("running", "done") else "")
-                   + (f"\n\nOutdated: processed with other settings ({self.outdated_text(j.freq)})"
+                   + (tr("\n\nOutdated: processed with other settings ({outdated_text})").format(outdated_text=self.outdated_text(j.freq))
                       if j.freq in self._outdated and j.state in ("idle", "waiting") else ""))
             for c in range(3):
                 it.setToolTip(c, tip)
@@ -1404,15 +1398,15 @@ class ProcessingPage(QWidget):
     def _update_counts(self):
         q = self.queue
         parts = []
-        for state, name in (("running", "running"), ("waiting", "waiting"), ("stopped", "stopped"),
-                            ("done", "done"), ("failed", "failed")):
+        for state, text in (("running", N_("{n} running")), ("waiting", N_("{n} waiting")),
+                            ("stopped", N_("{n} stopped")), ("done", N_("{n} done")), ("failed", N_("{n} failed"))):
             n = q.count(state)
             if n:
-                parts.append(f"{n} {name}")
+                parts.append(tr(text).format(n=n))
         left = self._time_left() if self.is_running() else float("nan")
         if left == left:
-            parts.append(f"about {_hms(left)} left")
-        self.count_label.setText(" · ".join(parts) if parts else f"{len(q)} videos, none selected")
+            parts.append(tr("about {hms} left").format(hms=_hms(left)))
+        self.count_label.setText(" · ".join(parts) if parts else tr("{len} videos, none selected").format(len=len(q)))
         self._update_buttons()
 
     def _item_changed(self, it: QTreeWidgetItem, col: int):
@@ -1443,13 +1437,13 @@ class ProcessingPage(QWidget):
             return
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
-        for tr in self.traces():
-            tr.clear()
+        for trace in self.traces():
+            trace.clear()
         if self.show_anim.isChecked() and self._live:      # the last frame stays until the new video's arrives
-            self.frame_view.set_placeholder(f"Following {j.name}…", clear=False)
+            self.frame_view.set_placeholder(tr("Following {name}…").format(name=j.name), clear=False)
         self.info["video"].setText(j.name)
         self.info["video"].setToolTip(str(j.run.video))
-        self.info["frequency"].setText(f"Ω = {omega_nondim(j.freq):.3f}  ·  window {j.run.t_start:g}–{j.run.t_end:g} s")
+        self.info["frequency"].setText(tr("Ω = {omega_nondim:.3f}  ·  window {t_start:g}–{t_end:g} s").format(omega_nondim=omega_nondim(j.freq), t_start=j.run.t_start, t_end=j.run.t_end))
         rec = self._current_rec()
         if rec in self._recs:
             self.rec_box.setCurrentIndex(self._recs.index(rec))
@@ -1467,18 +1461,17 @@ class ProcessingPage(QWidget):
         if self.is_running() or self.cfg is None:
             return
         if self._problems:                        # never processed with an incomplete configuration
-            self.message.emit("Not ready: " + readiness.summary(self._problems))
+            self.message.emit(tr("Not ready: ") + readiness.summary(self._problems))
             return
         if self.queue.remaining() == 0:
-            self.message.emit("Nothing to process: tick one or more videos in the queue.")
+            self.message.emit(tr("Nothing to process: tick one or more videos in the queue."))
             return
         try:                                      # before minutes of processing: can the results be written?
             made = prepare_output(self.cfg.output_data, self.cfg.output_figures if self.cfg.save_figures else None)
         except OSError as e:
             self.log(f"Not started: {e}")
-            QMessageBox.warning(self, "Processing not started",
-                                f"{e}\n\nChoose another folder (Results folder… next to Results) or fix the "
-                                "[paths] of the configuration.")
+            QMessageBox.warning(self, tr("Processing not started"),
+                                tr("{e}\n\nChoose another folder (Results folder… next to Results) or fix the [paths] of the configuration.").format(e=e))
             return
         for d in made:
             self.log(f"Created the result folder {d}")
@@ -1510,14 +1503,14 @@ class ProcessingPage(QWidget):
         self.pause_button.setChecked(False)
         w.start()
         self.taskbar.set(0.0)
-        self.info["state"].setText("Starting…")
+        self.info["state"].setText(tr("Starting…"))
         self._update_buttons()
         self.running_changed.emit(True)
 
     def stop(self):
         if self.is_running():
             self.worker.request_stop()
-            self.info["state"].setText("Stopping…")
+            self.info["state"].setText(tr("Stopping…"))
             self.stop_button.setEnabled(False)
 
     def request_stop(self):
@@ -1537,9 +1530,9 @@ class ProcessingPage(QWidget):
     def _pause_toggled(self, on: bool):
         if self.worker is not None:
             self.worker.set_paused(on)
-        self.pause_button.setText("Resume" if on else "Pause")
+        self.pause_button.setText(tr("Resume") if on else tr("Pause"))
         if self.is_running():
-            self.info["state"].setText("Paused" if on else "Running")
+            self.info["state"].setText(tr("Paused") if on else tr("Running"))
             self.taskbar.set(self.queue_bar.value() / 1000, self._taskbar_state())
         self._update_buttons()
 
@@ -1548,9 +1541,9 @@ class ProcessingPage(QWidget):
         self.start_button.setEnabled(not running and self.cfg is not None and self.queue.remaining() > 0
                                      and not self._problems)
         n = self.queue.remaining()
-        self.start_button.setText(f"Start ({n})" if n and not running else "Start")
-        self.start_button.setToolTip("Not ready: " + "; ".join(p.text for p in self._problems) if self._problems
-                                     else "Process the ticked videos")
+        self.start_button.setText(tr("Start ({n})").format(n=n) if n and not running else tr("Start"))
+        self.start_button.setToolTip(tr("Not ready: ") + "; ".join(p.text for p in self._problems) if self._problems
+                                     else tr("Process the ticked videos"))
         self.pause_button.setEnabled(running)
         self.step_button.setEnabled(running and self.pause_button.isChecked()
                                     and not (self.worker is not None and self.worker.parallel))
@@ -1569,7 +1562,7 @@ class ProcessingPage(QWidget):
     def _setup_failed(self, text: str):
         self.log(text)
         self.message.emit(text)
-        self._show_error("setup", "Processing not started", text)
+        self._show_error("setup", tr("Processing not started"), text)
         # the jobs taken so far were not started: put them back
         for i, j in enumerate(self.queue.jobs):
             if j.state == "running":
@@ -1584,25 +1577,25 @@ class ProcessingPage(QWidget):
         j = self.queue.jobs[i]
         self._job_info = {"index": i, "job": j}
         if self._live:
-            for tr in self.traces():
-                tr.clear()
+            for trace in self.traces():
+                trace.clear()
         else:                     # keep showing the replay; the live samples start over underneath
-            for tr in self.traces():
-                tr.t.clear()
-                tr.v.clear()
+            for trace in self.traces():
+                trace.t.clear()
+                trace.v.clear()
         if self.show_anim.isChecked() and self._live:
-            self.frame_view.set_placeholder(f"Opening {j.name}…")
+            self.frame_view.set_placeholder(tr("Opening {name}…").format(name=j.name))
             self.caption.setText(" ")
-        self.info["state"].setText("Paused" if self.pause_button.isChecked() else "Running")
+        self.info["state"].setText(tr("Paused") if self.pause_button.isChecked() else tr("Running"))
         self.info["video"].setText(j.name)
         self.info["video"].setToolTip(str(j.run.video))
-        self.info["frequency"].setText(f"Ω = {omega_nondim(j.freq):.3f}  ·  window {j.run.t_start:g}–{j.run.t_end:g} s")
+        self.info["frequency"].setText(tr("Ω = {omega_nondim:.3f}  ·  window {t_start:g}–{t_end:g} s").format(omega_nondim=omega_nondim(j.freq), t_start=j.run.t_start, t_end=j.run.t_end))
         for k in ("frames", "remaining", "speed", "quality"):
             self.info[k].setText("…")
         self.video_bar.setValue(0)
         self._update_queue_info(0.0)
         self._refresh_tree(0.0)
-        self.message.emit(f"Processing {j.name}")
+        self.message.emit(tr("Processing {name}").format(name=j.name))
 
     def _progress(self, p: dict):
         i = p.get("index")
@@ -1628,16 +1621,14 @@ class ProcessingPage(QWidget):
         j = self._job_info.get("job")
         if j is not None and p["f_exc"] == p["f_exc"]:
             self.info["frequency"].setText(
-                f"Ω = {omega_nondim(j.freq):.3f}  ·  f = {p['f_exc']:.3f} Hz  ·  "
-                f"window {j.run.t_start:g}–{j.run.t_end:g} s")
-        self.info["frames"].setText(f"{p['k']:,}  ·  {p['done']:,} of {p['total']:,} in the window "
-                                    f"(frames {p['frame_start']:,}–{p['frame_end']:,}, {p['fps_video']:.0f} fps)")
-        self.info["remaining"].setText(f"{left:,} frames  ·  about {_hms(eta) if eta == eta else '—'}")
-        self.info["speed"].setText(f"{p['speed']:.1f} frames/s  ·  elapsed {_hms(p['elapsed'])}")
+                tr("Ω = {omega_nondim:.3f}  ·  f = {p:.3f} Hz  ·  window {t_start:g}–{t_end:g} s").format(omega_nondim=omega_nondim(j.freq), p=p['f_exc'], t_start=j.run.t_start, t_end=j.run.t_end))
+        self.info["frames"].setText(tr("{p:,}  ·  {p2:,} of {p3:,} in the window (frames {p4:,}–{p5:,}, {p6:.0f} fps)").format(p=p['k'], p2=p['done'], p3=p['total'], p4=p['frame_start'], p5=p['frame_end'], p6=p['fps_video']))
+        self.info["remaining"].setText(tr("{left:,} frames  ·  about {v}").format(left=left, v=_hms(eta) if eta == eta else '—'))
+        self.info["speed"].setText(tr("{p:.1f} frames/s  ·  elapsed {hms}").format(p=p['speed'], hms=_hms(p['elapsed'])))
         if q is not None:
             self.info["quality"].setText(quality_text(q))
         if p["paused"]:
-            self.info["state"].setText(f"Paused at frame {p['k']:,}")
+            self.info["state"].setText(tr("Paused at frame {p:,}").format(p=p['k']))
         self.video_bar.setValue(int(1000 * frac))
         self._update_queue_info(frac)
         self._refresh_tree(100 * frac)
@@ -1658,13 +1649,13 @@ class ProcessingPage(QWidget):
         tail = ""
         if left == left:
             ends = time.strftime("%H:%M", time.localtime(time.time() + left))
-            tail = f"  ·  queue: about {_hms(left)} left (ends ~{ends})"
+            tail = tr("  ·  queue: about {hms} left (ends ~{ends})").format(hms=_hms(left), ends=ends)
         if self.worker is not None and self.worker.parallel:
             running, after = q.count("running"), q.remaining()
             done = q.finished_this_session
             total = done + running + after
             share = sum(self._pcts.get(i, 0.0) for i, j in enumerate(q.jobs) if j.state == "running") / 100
-            self.info["queue"].setText(f"{running} running at once  ·  {done} done  ·  {after} waiting" + tail)
+            self.info["queue"].setText(tr("{running} running at once  ·  {done} done  ·  {after} waiting").format(running=running, done=done, after=after) + tail)
             self.queue_bar.setValue(int(1000 * (done + share) / max(1, total)))
         else:
             if frac is None:
@@ -1672,9 +1663,9 @@ class ProcessingPage(QWidget):
             before = q.finished_this_session
             after = q.remaining()
             total = before + 1 + after
-            self.info["queue"].setText(f"video {before + 1} of {total}  ·  {after} after this one" + tail)
+            self.info["queue"].setText(tr("video {v} of {total}  ·  {after} after this one").format(v=before + 1, total=total, after=after) + tail)
             self.queue_bar.setValue(int(1000 * (before + frac) / max(1, total)))
-        self.queue_bar.setFormat(f"Queue: %p%  ·  {_hms(left)} left" if left == left else "Queue: %p%")
+        self.queue_bar.setFormat(tr("Queue: %p%  ·  {hms} left").format(hms=_hms(left)) if left == left else tr("Queue: %p%"))
         self.taskbar.set(self.queue_bar.value() / 1000, self._taskbar_state())
 
     def _frame(self, f: dict):
@@ -1720,8 +1711,8 @@ class ProcessingPage(QWidget):
         self._live = bool(can)
         self.live_button.setChecked(self._live)
         if self._live:
-            for tr in self.traces():
-                tr.show_live()
+            for trace in self.traces():
+                trace.show_live()
             self._replay_pause()
             cur = self._current_rec()
             if cur in self._recs:
@@ -1754,16 +1745,15 @@ class ProcessingPage(QWidget):
         self.clear_cache_button.setEnabled(any(r is not running for r in self._recs))
         self.export_button.setEnabled(any(r.count for r in self._recs))
         if rec is None:
-            self.replay_label.setText("no recording" if self.record_box.isChecked() else "recording off")
+            self.replay_label.setText(tr("no recording") if self.record_box.isChecked() else tr("recording off"))
         mb = self.cache.bytes / 1e6
-        self.rec_box.setToolTip(f"Videos recorded in this session ({mb:.0f} MB in a temporary folder).\n"
-                                "The recordings are deleted when the program closes.")
+        self.rec_box.setToolTip(tr("Videos recorded in this session ({mb:.0f} MB in a temporary folder).\nThe recordings are deleted when the program closes.").format(mb=mb))
 
     def _replay_label_for(self, i: int, k: int):
         rec = self._replay_rec()
         n = rec.count if rec is not None else 0
         fps = rec.fps if rec is not None and rec.fps else 60.0
-        self.replay_label.setText(f"{i + 1}/{n}  ·  frame {k}  ·  {k / fps:.2f} s")
+        self.replay_label.setText(tr("{v}/{n}  ·  frame {k}  ·  {v2:.2f} s").format(v=i + 1, n=n, k=k, v2=k / fps))
 
     def _replay_show(self, i: int):
         rec = self._replay_rec()
@@ -1771,7 +1761,7 @@ class ProcessingPage(QWidget):
         if f is None:
             return
         self.frame_view.set_frame(f)
-        self.caption.setText("REPLAY  |  " + f.get("caption", ""))
+        self.caption.setText(tr("REPLAY  |  ") + f.get("caption", ""))
         self._replay_label_for(i, f["k"])
         # CM traces: the same instant, window centred on it
         w = self.trace_x.window_s
@@ -1908,16 +1898,16 @@ class ProcessingPage(QWidget):
         self._replay_pause()
         self._replay_refresh()
         if self._replay_rec() is None:
-            self.frame_view.set_placeholder("The animation appears here while a video is processed.")
+            self.frame_view.set_placeholder(tr("The animation appears here while a video is processed."))
             self.caption.setText(" ")
-            for tr in self.traces():
-                tr.show_live()
+            for trace in self.traces():
+                trace.show_live()
 
     def export_replay(self):
         """Dialog to save a recording as a video (or the current frame as a PNG)."""
         recs = [r for r in self._recs if r.count and not r.deleted]
         if not recs:
-            self.message.emit("Nothing to export: process a video with \"Replay\" checked first.")
+            self.message.emit(tr("Nothing to export: process a video with \"Replay\" checked first."))
             return
         from .export_dialog import ExportDialog
         rec = self._replay_rec()
@@ -1928,7 +1918,7 @@ class ProcessingPage(QWidget):
         dlg = ExportDialog(recs, current, frame, folder, speed=self.speed_box.currentData(),
                            window_s=self.trace_x.window_s, parent=self)
         if dlg.exec() and dlg.output is not None:
-            self.message.emit(f"Saved {dlg.output}")
+            self.message.emit(tr("Saved {output}").format(output=dlg.output))
             self.log(f"Replay exported: {dlg.output}")
 
     def shutdown(self):
@@ -1945,14 +1935,14 @@ class ProcessingPage(QWidget):
             if self.cfg is not None:
                 self.results_saved.emit(self.cfg.output_data, self.cfg.name, j.freq)
         elif state == "failed":
-            self.info["last"].setText(f"{j.freq}:  FAILED — {msg}")
+            self.info["last"].setText(tr("{freq}:  FAILED — {msg}").format(freq=j.freq, msg=msg))
             self._failures = True
             self._show_error(j.freq, j.name, msg)
         if state == "done":
             self.error_panel.remove(j.freq)
         if state == "done" and self._outdated.pop(j.freq, None) is not None:
             n = len(self._outdated)
-            self.outdated_button.setText(f"Outdated ({n})" if n else "Outdated")
+            self.outdated_button.setText(tr("Outdated ({n})").format(n=n) if n else tr("Outdated"))
             self.outdated_button.setEnabled(bool(n))
         self._pcts.pop(i, None)
         self._speeds.pop(i, None)
@@ -1970,30 +1960,30 @@ class ProcessingPage(QWidget):
         q = self.queue
         done, failed = q.count("done"), q.count("failed")
         if w is not None and w.stop_reason == "stopped":
-            text = "Stopped. Start processes the ticked videos again (an interrupted one restarts from its beginning)."
+            text = tr("Stopped. Start processes the ticked videos again (an interrupted one restarts from its beginning).")
         elif w is not None and w.stop_reason == "error":
-            text = (f"Processing ended with an error (see the log): {done} done"
-                    + (f", {failed} failed" if failed else ""))
+            text = (tr("Processing ended with an error (see the log): {done} done").format(done=done)
+                    + (tr(", {failed} failed").format(failed=failed) if failed else ""))
         else:
-            text = f"Queue finished: {done} done" + (f", {failed} failed (see the log)" if failed else "")
+            text = tr("Queue finished: {done} done").format(done=done) + (tr(", {failed} failed (see the log)").format(failed=failed) if failed else "")
         self.log(f"=== {text}")
         self.message.emit(text)
         self._speeds = {}
         self._show_idle_info(text)
         self._refresh_tree()
         self.taskbar.clear()
-        self.queue_bar.setFormat("Queue: %p%")
+        self.queue_bar.setFormat(tr("Queue: %p%"))
         stopped = w is not None and w.stop_reason == "stopped"
         error = w is not None and w.stop_reason == "error"
-        self._summary_title = ("Processing stopped" if stopped else "Processing ended with an error (see the log)"
-                               if error else "Queue finished")
+        self._summary_title = (tr("Processing stopped") if stopped else tr("Processing ended with an error (see the log)")
+                               if error else tr("Queue finished"))
         self.summary_button.setEnabled(bool(q.session))
         if q.session:
             if self.notify_box.isChecked():
                 title, body = finished_text(done, failed, stopped, error)
                 warn = sum(q.jobs[i].state == "done" and bool(q.jobs[i].warnings) for i in q.session)
                 if warn:
-                    body += f" · {warn} with quality warnings"
+                    body += tr(" · {warn} with quality warnings").format(warn=warn)
                 self._notify(title, body, failed=bool(failed or error))
             if not stopped and self._summary_wanted():
                 self.show_summary()
@@ -2021,7 +2011,7 @@ class ProcessingPage(QWidget):
         self.summary_dialog = d
         d.show()
 
-    def _show_idle_info(self, state: str = "Idle — tick videos in the queue and press Start"):
+    def _show_idle_info(self, state: str = tr("Idle — tick videos in the queue and press Start")):
         self.info["state"].setText(state)
         for k in ("video", "frequency", "frames", "remaining", "speed", "queue", "quality"):
             self.info[k].setText("—")

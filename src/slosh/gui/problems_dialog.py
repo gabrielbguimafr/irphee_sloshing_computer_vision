@@ -9,6 +9,8 @@ window.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPus
 class ProblemsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Configuration not saved")
+        self.setWindowTitle(tr("Configuration not saved"))
         self.setModal(False)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowFlag(Qt.WindowMinMaxButtonsHint, True)
@@ -26,10 +28,10 @@ class ProblemsDialog(QDialog):
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         self.text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-        copy = QPushButton("Copy")
-        copy.setToolTip("Copy the list")
+        copy = QPushButton(tr("Copy"))
+        copy.setToolTip(tr("Copy the list"))
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.text.toPlainText()))
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setDefault(True)
         close.clicked.connect(self.close)
         bar = QHBoxLayout()
@@ -44,8 +46,10 @@ class ProblemsDialog(QDialog):
 
     def show_problems(self, problems: list[str]):
         n = len(problems)
-        self.head.setText(f"<b>The configuration was NOT saved.</b> Fix {'this problem' if n == 1 else f'these {n} problems'} "
-                          "and save again (this window can stay open while you do it):")
+        self.head.setText(tr("<b>The configuration was NOT saved.</b> Fix this problem and save again (this window can "
+                             "stay open while you do it):") if n == 1 else
+                          tr("<b>The configuration was NOT saved.</b> Fix these {n} problems and save again (this window "
+                             "can stay open while you do it):").format(n=n))
         self.text.setPlainText("\n".join(f"• {p}" for p in problems))
         screen = (self.parentWidget().screen() if self.parentWidget() else None) or QGuiApplication.primaryScreen()
         if screen is not None:                       # never taller than the screen: the list scrolls

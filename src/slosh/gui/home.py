@@ -14,6 +14,8 @@ The *Files* tab is the browser of the folder (videos, calibration, results).
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from datetime import datetime
 from pathlib import Path
 
@@ -336,9 +338,9 @@ class HomePage(QWidget):
         card.setObjectName("card")
         c = QVBoxLayout(card)
         c.setSpacing(12)
-        t = QLabel("slosh")
+        t = QLabel(tr("slosh"))
         t.setObjectName("bigTitle")
-        s = QLabel("Liquid sloshing analysis with computer vision.")
+        s = QLabel(tr("Liquid sloshing analysis with computer vision."))
         s.setObjectName("mutedText")
         s.setWordWrap(True)
         # the first step, said plainly: everything starts from the folder of the videos
@@ -347,21 +349,21 @@ class HomePage(QWidget):
         sl = QVBoxLayout(start)
         sl.setContentsMargins(14, 10, 14, 12)
         sl.setSpacing(6)
-        self.start_title = QLabel("Start here: open the folder of the videos")
+        self.start_title = QLabel(tr("Start here: open the folder of the videos"))
         self.start_title.setObjectName("infoStrong")
         self.start_text = QLabel(
-            "Choose the folder that holds the videos of a series (.mp4, .avi, .mov…), "
+            tr("Choose the folder that holds the videos of a series (.mp4, .avi, .mov…), "
             "for example …\\0_64_por_cento\\4000. Home then shows its videos, calibration and "
-            "results, and the next step to take. You can also drop the folder on the window.")
+            "results, and the next step to take. You can also drop the folder on the window."))
         self.start_text.setObjectName("mutedText")
         self.start_text.setWordWrap(True)
-        bt = QPushButton("Open the videos folder…")
+        bt = QPushButton(tr("Open the videos folder…"))
         bt.setObjectName("primary")
         bt.setCursor(Qt.PointingHandCursor)
-        bt.setToolTip("Choose the folder with the videos of a series (Ctrl+O)")
+        bt.setToolTip(tr("Choose the folder with the videos of a series (Ctrl+O)"))
         bt.clicked.connect(self.choose_folder)
         self.open_button = bt
-        self.welcome_manual_button = QPushButton("Manual (PDF)")
+        self.welcome_manual_button = QPushButton(tr("Manual (PDF)"))
         self.welcome_manual_button.setToolTip(MANUAL_TOOLTIP)
         self.welcome_manual_button.setCursor(Qt.PointingHandCursor)
         self.welcome_manual_button.clicked.connect(lambda: open_manual(self))
@@ -372,7 +374,7 @@ class HomePage(QWidget):
         sl.addWidget(self.start_title)
         sl.addWidget(self.start_text)
         sl.addLayout(buttons)
-        self.recent_label = QLabel("Recent folders")
+        self.recent_label = QLabel(tr("Recent folders"))
         self.recent_label.setObjectName("section")
         self.lab_panel = LabPanel()
         self.lab_panel.open_requested.connect(self._open_card)
@@ -439,7 +441,7 @@ class HomePage(QWidget):
         if token != self._lab_token:
             return
         if lab is None:
-            self.lab_panel.status.setText(f"The series could not be read: {err}")
+            self.lab_panel.status.setText(tr("The series could not be read: {err}").format(err=err))
             self.lab_panel.status.show()
             return
         self.lab = lab
@@ -525,7 +527,7 @@ class HomePage(QWidget):
             self.export_figures(c.output, c.name)
         elif key == "new_series" and c.config is not None:
             start = Path(c.folder).parent if c.folder is not None else Path(c.config).parent
-            folder = self._ask_folder(f"Folder of the videos of the new series (settings of {c.name})", start)
+            folder = self._ask_folder(tr("Folder of the videos of the new series (settings of {name})").format(name=c.name), start)
             if folder:
                 self.new_series_requested.emit(Path(c.config), Path(folder))
         elif key == "folder" and c.output is not None:
@@ -537,7 +539,7 @@ class HomePage(QWidget):
         from .summary import QueueSummaryDialog, history_rows
         run = runlog.last_run(runlog.read(output))
         if not run:
-            self.message.emit(f"Nothing processed yet in {output}")
+            self.message.emit(tr("Nothing processed yet in {output}").format(output=output))
             return None
         when = run[-1].get("when", "")
         try:
@@ -545,7 +547,7 @@ class HomePage(QWidget):
         except (TypeError, ValueError):
             pass
         who = run[-1].get("user", "")
-        dlg = QueueSummaryDialog(None, f"{title} — last run" + (f" ({who})" if who else ""), self,
+        dlg = QueueSummaryDialog(None, tr("{title} — last run").format(title=title) + (f" ({who})" if who else ""), self,
                                  rows=history_rows(run), when=when)
         dlg.show_results.connect(lambda: self.results_view_requested.emit(Path(output), "r_cm_x"))
         dlg.setAttribute(Qt.WA_DeleteOnClose)
@@ -557,13 +559,13 @@ class HomePage(QWidget):
         from .figure_export import ExportDialog
         from .series_export import export_series_figures
         dlg = ExportDialog(self)
-        dlg.setWindowTitle(f"Export the figures of {title}" if title else "Export the figures")
+        dlg.setWindowTitle(tr("Export the figures of {title}").format(title=title) if title else tr("Export the figures"))
         if not self._exec_dialog(dlg):
             return []
         dlg.remember()
         style = dlg.style()
         start = Path(output).parent / "figures"
-        folder = self._ask_folder("Save the figures in", start if start.is_dir() else Path(output).parent)
+        folder = self._ask_folder(tr("Save the figures in"), start if start.is_dir() else Path(output).parent)
         if not folder:
             return []
         QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -571,10 +573,10 @@ class HomePage(QWidget):
             saved = export_series_figures(Path(output), Path(folder), style, title or None)
         except Exception as e:  # noqa: BLE001 — shown to the user
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Export the figures", f"{type(e).__name__}: {e}")
+            QMessageBox.warning(self, tr("Export the figures"), f"{type(e).__name__}: {e}")
             return []
         QApplication.restoreOverrideCursor()
-        self.message.emit(f"{len(saved)} figure{'s' if len(saved) != 1 else ''} saved in {folder}")
+        self.message.emit((tr('{len} figures saved in {folder}') if len(saved) != 1 else tr('{len} figure saved in {folder}')).format(len=len(saved), folder=folder))
         return saved
 
     def _ask_folder(self, title: str, start: Path) -> str:
@@ -594,27 +596,27 @@ class HomePage(QWidget):
 
         # path bar
         self.up_button = QPushButton(st.standardIcon(QStyle.SP_FileDialogToParent), "")
-        self.up_button.setToolTip("Parent folder (Backspace)")
+        self.up_button.setToolTip(tr("Parent folder (Backspace)"))
         self.up_button.clicked.connect(self.go_up)
         self.refresh_button = QPushButton(st.standardIcon(QStyle.SP_BrowserReload), "")
-        self.refresh_button.setToolTip("Refresh (F5)")
+        self.refresh_button.setToolTip(tr("Refresh (F5)"))
         self.refresh_button.clicked.connect(self.refresh)
         self.path_label = QLabel()
         self.path_label.setTextFormat(Qt.PlainText)
         self.path_label.setObjectName("pathLabel")
         self.path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.explorer_button = QPushButton("Show in file explorer")
+        self.explorer_button = QPushButton(tr("Show in file explorer"))
         self.explorer_button.clicked.connect(
             lambda: self.current and QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.current))))
-        self.start_button = QPushButton("‹ All series")
-        self.start_button.setToolTip("Back to the start page: every series of the laboratory")
+        self.start_button = QPushButton(tr("‹ All series"))
+        self.start_button.setToolTip(tr("Back to the start page: every series of the laboratory"))
         self.start_button.clicked.connect(self.show_start)
-        other = QPushButton("Open another folder…")
+        other = QPushButton(tr("Open another folder…"))
         other.clicked.connect(self.choose_folder)
-        self.manual_button = QPushButton("Manual")
+        self.manual_button = QPushButton(tr("Manual"))
         self.manual_button.setToolTip(MANUAL_TOOLTIP)
         self.manual_button.clicked.connect(lambda: open_manual(self))
-        self.process_button = QPushButton("Process all videos of the folder  →")
+        self.process_button = QPushButton(tr("Process all videos of the folder  →"))
         self.process_button.setObjectName("primary")
         self.process_button.setCursor(Qt.PointingHandCursor)
         self.process_button.clicked.connect(self._process_clicked)
@@ -649,9 +651,9 @@ class HomePage(QWidget):
         self.names_label.setProperty("state", "warn")
         self.names_label.setTextFormat(Qt.PlainText)
         self.names_label.setMinimumHeight(24)        # border-radius 11 px: rounded only from 22 px up
-        self.names_button = QPushButton("Rename to the pattern…")
-        self.names_button.setToolTip("Shows each video with the name proposed; nothing is renamed before you "
-                                     "confirm")
+        self.names_button = QPushButton(tr("Rename to the pattern…"))
+        self.names_button.setToolTip(tr("Shows each video with the name proposed; nothing is renamed before you "
+                                     "confirm"))
         self.names_button.clicked.connect(lambda: self.open_rename())
         nb = QHBoxLayout()
         nb.setContentsMargins(0, 0, 0, 0)
@@ -665,19 +667,19 @@ class HomePage(QWidget):
 
         # filters
         self.category_box = QComboBox()
-        self.category_box.addItem("All types", "")
+        self.category_box.addItem(tr("All types"), "")
         for c in CATEGORIES:
-            self.category_box.addItem(c, c)
+            self.category_box.addItem(tr(c), c)
         self.category_box.currentIndexChanged.connect(self._apply_filter)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search by name…")
+        self.search_edit.setPlaceholderText(tr("Search by name…"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setMaxLength(200)
         self.search_edit.textChanged.connect(self._apply_filter)
         self.count_label = QLabel()
         self.count_label.setObjectName("mutedText")
         filters = QHBoxLayout()
-        filters.addWidget(QLabel("Show:"))
+        filters.addWidget(QLabel(tr("Show:")))
         filters.addWidget(self.category_box)
         filters.addWidget(self.search_edit, 1)
         filters.addWidget(self.count_label)
@@ -764,8 +766,8 @@ class HomePage(QWidget):
             lambda it: QDesktopServices.openUrl(QUrl.fromLocalFile(str(it.data(ROLE_ENTRY).path))))
         self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self._grid_menu)
-        self.grid_hint = QLabel("Double-click: open the video · right click: Process, Show in Results… · "
-                                "✓ processed  ⚠ to look at (hover)  ○ not processed yet")
+        self.grid_hint = QLabel(tr("Double-click: open the video · right click: Process, Show in Results… · "
+                                "✓ processed  ⚠ to look at (hover)  ○ not processed yet"))
         self.grid_hint.setObjectName("mutedText")
         videos = QWidget()
         vl = QVBoxLayout(videos)
@@ -773,12 +775,12 @@ class HomePage(QWidget):
         vl.addWidget(self.grid_hint)
         vl.addWidget(self.grid, 1)
 
-        self.tabs.addTab(scroll, "Overview")
-        self.tabs.addTab(videos, "Videos")
-        self.tabs.addTab(files, "Files")
-        self.tabs.setTabToolTip(0, "Where the series stands: curves, next step, what is pending, last processing")
-        self.tabs.setTabToolTip(1, "The videos as pictures (first frame), with Ω and their state")
-        self.tabs.setTabToolTip(2, "The files of the folder: videos, calibration, results")
+        self.tabs.addTab(scroll, tr("Overview"))
+        self.tabs.addTab(videos, tr("Videos"))
+        self.tabs.addTab(files, tr("Files"))
+        self.tabs.setTabToolTip(0, tr("Where the series stands: curves, next step, what is pending, last processing"))
+        self.tabs.setTabToolTip(1, tr("The videos as pictures (first frame), with Ω and their state"))
+        self.tabs.setTabToolTip(2, tr("The files of the folder: videos, calibration, results"))
         self.tabs.currentChanged.connect(lambda _i: (self._emphasis(), self._start_thumbs()))
 
         lay = QVBoxLayout(w)
@@ -794,7 +796,7 @@ class HomePage(QWidget):
             self.overview = series_overview(s, path, cfg, self.progress_steps, self.misnamed)
         except Exception as e:  # noqa: BLE001 — the overview never keeps the folder from opening
             self.overview = None
-            self.message.emit(f"Overview not available: {type(e).__name__}: {e}")
+            self.message.emit(tr("Overview not available: {name__}: {e}").format(name__=type(e).__name__, e=e))
         if self.overview is not None:
             from .lab_data import shortcuts
             self.series_panel.show_overview(self.overview)
@@ -852,7 +854,7 @@ class HomePage(QWidget):
         self.grid.clear()
         vids = [e for e in self._items if e.kind in ("video_freq", "video_decay")]
         vids.sort(key=lambda e: (e.kind != "video_freq", e.omega if e.omega is not None else 9, e.name))
-        wait, bad = self._placeholder("…"), self._placeholder("could not be read")
+        wait, bad = self._placeholder("…"), self._placeholder(tr("could not be read"))
         from .thumbs import thumb_path
         for e in vids:
             it = QListWidgetItem(e.name)
@@ -876,8 +878,8 @@ class HomePage(QWidget):
             it = self.grid.item(k)
             e = it.data(ROLE_ENTRY)
             if e.kind == "video_decay":
-                it.setText(f"{e.freq or e.name} · free decay")
-                it.setToolTip(f"{e.path}\nVideo with the motor stopped: the damping (Damping page)")
+                it.setText(tr("{v} · free decay").format(v=e.freq or e.name))
+                it.setToolTip(tr("{path}\nVideo with the motor stopped: the damping (Damping page)").format(path=e.path))
                 continue
             mark, why = video_mark(self.overview, e.freq) if e.freq else ("", "")
             om = f"Ω {e.omega:.3f}" if e.omega is not None else e.name
@@ -913,7 +915,7 @@ class HomePage(QWidget):
                 if not pic:
                     from .thumbs import thumb_path
                     self._thumb_failed.add(str(thumb_path(video)))
-                it.setIcon(QIcon(QPixmap(pic)) if pic else self._placeholder("could not be read"))
+                it.setIcon(QIcon(QPixmap(pic)) if pic else self._placeholder(tr("could not be read")))
                 it.setData(Qt.UserRole + 3, bool(pic))
                 return
 
@@ -988,7 +990,7 @@ class HomePage(QWidget):
     # ------------------------------------------------------------------ folders
     def choose_folder(self):
         start = str(self.current or (recent_folders() or [str(Path.home())])[0])
-        p = QFileDialog.getExistingDirectory(self, "Open the folder of the videos of a series", start)
+        p = QFileDialog.getExistingDirectory(self, tr("Open the folder of the videos of a series"), start)
         if p:
             self.open_folder(p)
 
@@ -996,7 +998,7 @@ class HomePage(QWidget):
         """Opens ``folder``; ``select``: name of a row to select in it (a dropped file)."""
         folder = Path(folder)
         if not folder.is_dir():
-            self.message.emit(f"Folder not found: {folder}")
+            self.message.emit(tr("Folder not found: {folder}").format(folder=folder))
             self._fill_recent()
             return
         self.root = folder
@@ -1032,7 +1034,7 @@ class HomePage(QWidget):
         try:
             self._items = list_folder(self.current)
         except OSError as e:
-            self.message.emit(f"Could not read the folder: {e}")
+            self.message.emit(tr("Could not read the folder: {e}").format(e=e))
             self._items = []
         self._fill_table()
         self._fill_grid()
@@ -1061,7 +1063,7 @@ class HomePage(QWidget):
                 om = QStandardItem(f"{e.omega:.3f}")
                 om.setData(e.omega, ROLE_SORT)
             elif e.kind == "video_decay":
-                om = QStandardItem("free decay")
+                om = QStandardItem(tr("free decay"))
                 om.setData(9.0, ROLE_SORT)
             else:
                 om = QStandardItem("")
@@ -1084,7 +1086,7 @@ class HomePage(QWidget):
 
     def _update_count(self):
         n, total = self.proxy.rowCount(), self.model.rowCount()
-        self.count_label.setText(f"{n} of {total} items" if n != total else f"{total} items")
+        self.count_label.setText(tr("{n} of {total} items").format(n=n, total=total) if n != total else tr("{total} items").format(total=total))
 
     def _current_entry(self) -> Entry | None:
         if not hasattr(self, "table"):
@@ -1148,31 +1150,31 @@ class HomePage(QWidget):
         vids = [e for e in sel if e is not None and e.kind == "video_freq"]
         decays = [e for e in sel if e is not None and e.kind == "video_decay"]
         has_freq = any(e.kind == "video_freq" for e in self._items)
-        note = ("\n\nFree-decay videos (…d) are not processed here but on the Damping page: "
+        note = (tr("\n\nFree-decay videos (…d) are not processed here but on the Damping page: ")
                 + ", ".join(e.name for e in decays) if decays and vids else "")
         if not vids and (decays or not has_freq):
             names = decays or [e for e in self._items if e.kind == "video_decay"]
-            self.process_button.setText(f"Process {names[0].name} in Damping  →" if len(names) == 1 else
-                                        f"Process {len(names)} free-decay videos in Damping  →")
-            self.process_button.setToolTip("A free-decay video (…d: the motor stops) gives the damping, not a "
+            self.process_button.setText(tr("Process {name} in Damping  →").format(name=names[0].name) if len(names) == 1 else
+                                        tr("Process {len} free-decay videos in Damping  →").format(len=len(names)))
+            self.process_button.setToolTip(tr("A free-decay video (…d: the motor stops) gives the damping, not a "
                                            "point of the response curve: it is processed on the Damping page, "
-                                           "with the configuration of the series.")
+                                           "with the configuration of the series."))
             return
         if len(vids) == 1:
-            self.process_button.setText(f"Process {vids[0].name}  →")
-            self.process_button.setToolTip("Process the selected video, ticked in the queue (if the configuration "
-                                           "does not list it, the set-up guide adds it and asks for its time window)"
+            self.process_button.setText(tr("Process {name}  →").format(name=vids[0].name))
+            self.process_button.setToolTip(tr("Process the selected video, ticked in the queue (if the configuration "
+                                           "does not list it, the set-up guide adds it and asks for its time window)")
                                            + note)
         elif vids:
-            self.process_button.setText(f"Process {len(vids)} selected videos  →")
-            self.process_button.setToolTip("Process the selected videos, ticked in the queue:\n"
+            self.process_button.setText(tr("Process {len} selected videos  →").format(len=len(vids)))
+            self.process_button.setToolTip(tr("Process the selected videos, ticked in the queue:\n")
                                            + ", ".join(e.name for e in vids[:12]) + (" …" if len(vids) > 12 else "")
-                                           + "\n(Ctrl+click / Shift+click to change the selection)" + note)
+                                           + tr("\n(Ctrl+click / Shift+click to change the selection)") + note)
         else:
-            self.process_button.setText("Process all videos of the folder  →")
-            self.process_button.setToolTip("Every frequency video of this folder, ticked in the queue (also those "
+            self.process_button.setText(tr("Process all videos of the folder  →"))
+            self.process_button.setToolTip(tr("Every frequency video of this folder, ticked in the queue (also those "
                                            "already processed). Select videos in the table (Ctrl+click, "
-                                           "Shift+click, Ctrl+A) to process only those.")
+                                           "Shift+click, Ctrl+A) to process only those."))
 
     # ------------------------------------------------------------------ right-click menu
     def selected_entries(self) -> list[Entry]:
@@ -1217,29 +1219,29 @@ class HomePage(QWidget):
         m = QMenu(self)
         videos = [e for e in sel if e.kind in ("video_freq", "video_decay")]
         # the button already follows the selection: "Process 064_4000_0900.mp4", "Process 3 selected videos"…
-        proc = m.addAction(self.process_button.text().replace("  →", "") if videos else "Process")
+        proc = m.addAction(self.process_button.text().replace("  →", "") if videos else tr("Process"))
         proc.setEnabled(bool(videos) and self.process_button.isEnabled())
-        proc.setToolTip(self.process_button.toolTip() if videos else "Select videos to process them")
+        proc.setToolTip(self.process_button.toolTip() if videos else tr("Select videos to process them"))
         proc.triggered.connect(self._process_clicked)
         bad = [m for m in (self._misnamed_of(e) for e in sel) if m is not None]
         if bad:
-            a = m.addAction("Rename to the pattern…" if len(bad) == 1 else f"Rename {len(bad)} videos to the pattern…")
+            a = m.addAction(tr("Rename to the pattern…") if len(bad) == 1 else tr("Rename {len} videos to the pattern…").format(len=len(bad)))
             a.setToolTip("\n".join(f"{b.name}: {b.reason}" for b in bad))
             a.triggered.connect(lambda: self.open_rename(bad))
 
         targets = self._result_targets(sel)
-        res = m.addAction("Show in Results")
+        res = m.addAction(tr("Show in Results"))
         res.setEnabled(bool(targets))
         res.setToolTip("\n".join(map(str, targets)) if targets else
-                       "Only result files (.dat), folders and videos that already have a result")
+                       tr("Only result files (.dat), folders and videos that already have a result"))
         res.triggered.connect(lambda: [self.show_in_results.emit(t) for t in targets])
         m.addSeparator()
 
         from .reveal import reveal
-        a = m.addAction("Open in file explorer")
-        a.setToolTip(f"Shows {entry.name} in the file manager")
+        a = m.addAction(tr("Open in file explorer"))
+        a.setToolTip(tr("Shows {name} in the file manager").format(name=entry.name))
         a.triggered.connect(lambda: reveal(entry.path))
-        a = m.addAction("Copy path" if n == 1 else f"Copy {n} paths")
+        a = m.addAction(tr("Copy path") if n == 1 else tr("Copy {n} paths").format(n=n))
         a.setShortcut(QKeySequence("Ctrl+Shift+C"))
         a.triggered.connect(lambda: self.copy_paths(sel))
         m.setToolTipsVisible(True)
@@ -1269,12 +1271,11 @@ class HomePage(QWidget):
             return
         what = f"{self.pattern.text}" if self.pattern is not None else "<prefix>_<freq>.mp4"
         names = ", ".join(m.name for m in bad[:3]) + (" …" if len(bad) > 3 else "")
-        self.names_label.setText(f"{len(bad)} video{'s' if len(bad) > 1 else ''} outside the pattern {what} — "
-                                 f"no configuration finds {'them' if len(bad) > 1 else 'it'}: {names}")
+        self.names_label.setText((tr('{len} videos outside the pattern {what} — no configuration finds them: {names}') if len(bad) > 1 else tr('{len} video outside the pattern {what} — no configuration finds it: {names}')).format(len=len(bad), what=what, names=names))
         self.names_label.setToolTip("\n".join(f"{m.name}: {m.reason}" + (f"  →  {m.suggestion}" if m.suggestion
                                                                           else f"  ({m.note})")
                                               for m in bad))
-        self.names_button.setText("Rename to the pattern…")
+        self.names_button.setText(tr("Rename to the pattern…"))
         self.names_bar.show()
 
     def open_rename(self, only: list[Misnamed] | None = None):
@@ -1291,21 +1292,21 @@ class HomePage(QWidget):
             return
         done, errors = rename_videos(self.current, pairs)
         if done:
-            self.message.emit(f"Renamed {done[0][0]} → {done[0][1]}" if len(done) == 1 else
-                              f"Renamed {len(done)} videos to the pattern")
+            self.message.emit(tr("Renamed {done} → {done2}").format(done=done[0][0], done2=done[0][1]) if len(done) == 1 else
+                              tr("Renamed {len} videos to the pattern").format(len=len(done)))
         self.refresh()
         self.folder_changed.emit(self.current)          # Processing reads the videos of the folder again
         if done:
             self._select_name(done[0][1])
         if errors:
-            self._show_errors("Some videos were not renamed:\n\n" + "\n".join(errors))
+            self._show_errors(tr("Some videos were not renamed:\n\n") + "\n".join(errors))
 
     @staticmethod
     def _exec_rename_dialog(dlg) -> int:
         return dlg.exec()                     # replaced in the tests
 
     def _show_errors(self, text: str):
-        QMessageBox.warning(self, "Rename videos", text)
+        QMessageBox.warning(self, tr("Rename videos"), text)
 
     def copy_paths(self, entries: list[Entry] | None = None):
         """Full paths of the selected rows to the clipboard, one per line."""
@@ -1313,7 +1314,7 @@ class HomePage(QWidget):
         if not entries:
             return
         QGuiApplication.clipboard().setText("\n".join(str(e.path) for e in entries))
-        self.message.emit(f"Copied: {entries[0].path}" if len(entries) == 1 else f"Copied {len(entries)} paths")
+        self.message.emit(tr("Copied: {path}").format(path=entries[0].path) if len(entries) == 1 else tr("Copied {len} paths").format(len=len(entries)))
 
     def _activate_current(self):
         e = self._current_entry()
@@ -1343,47 +1344,48 @@ class HomePage(QWidget):
 
         nv = len(s.videos_freq)
         self.process_button.setEnabled(bool(nv or s.videos_decay))
-        self.process_button.setText("Process all videos of the folder  →")
+        self.process_button.setText(tr("Process all videos of the folder  →"))
         self.process_button.setToolTip(
-            f"Open the Processing page with the configuration of the {nv} video{'s' if nv > 1 else ''} of this "
-            "folder (or create one for them)" if nv else "No frequency videos (<prefix>_<freq>.mp4) in this folder")
+            (tr('Open the Processing page with the configuration of the {nv} videos of this folder (or create one for them)') if nv > 1 else tr('Open the Processing page with the configuration of the {nv} video of this folder (or create one for them)')).format(nv=nv) if nv else tr("No frequency videos (<prefix>_<freq>.mp4) in this folder"))
         self._update_process_button()
         if nv:
             om = s.omegas
             self.summary_box.addWidget(self._chip(
-                f"{nv} frequency video{'s' if nv > 1 else ''} · Ω {om[0]:.3f}–{om[-1]:.3f}", "ok",
+                (tr('{nv} frequency videos · Ω {om:.3f}–{om2:.3f}') if nv > 1 else tr('{nv} frequency video · Ω {om:.3f}–{om2:.3f}')).format(nv=nv, om=om[0], om2=om[-1]), "ok",
                 "\n".join(f"{v.name}  (Ω = {v.omega:.3f})" for v in s.videos_freq)))
         else:
-            self.summary_box.addWidget(self._chip("No frequency videos in this folder"))
+            self.summary_box.addWidget(self._chip(tr("No frequency videos in this folder")))
 
         if s.videos_decay:
             self.summary_box.addWidget(self._chip(
-                f"Free decay: {s.videos_decay[0].name}", "ok",
-                "Video with the motor switched off, used by the rest calibration."))
+                tr("Free decay: {name}").format(name=s.videos_decay[0].name), "ok",
+                tr("Video with the motor switched off, used by the rest calibration.")))
         elif nv:
             self.summary_box.addWidget(self._chip(
-                "No free-decay video", "warn",
-                "Expected: <prefix>_<freq>d.mp4 (motor off at the end), used by the calibration."))
+                tr("No free-decay video"), "warn",
+                tr("Expected: <prefix>_<freq>d.mp4 (motor off at the end), used by the calibration.")))
 
         if s.calibration_complete:
             where = {p.parent.name for p in s.calibration.values()}
             self.summary_box.addWidget(self._chip(
-                "Calibration found" + (f" in {', '.join(sorted(where))}" if where != {s.folder.name} else ""),
+                tr("Calibration found") + (tr(" in {join}").format(join=', '.join(sorted(where))) if where != {s.folder.name} else ""),
                 "ok", "\n".join(str(p) for p in s.calibration.values())))
         elif s.calibration:
             missing = [n for n in CALIBRATION_FILES if n not in s.calibration]
-            self.summary_box.addWidget(self._chip(f"Incomplete calibration: missing {', '.join(missing)}", "warn"))
+            self.summary_box.addWidget(self._chip(tr("Incomplete calibration: missing {join}").format(join=', '.join(missing)), "warn"))
         elif nv:
             self.summary_box.addWidget(self._chip(
-                "No calibration", "warn", "Searched in this folder and in its direct sub-folders."))
+                tr("No calibration"), "warn", tr("Searched in this folder and in its direct sub-folders.")))
 
         if s.result_folders:
-            names = [p.name if p != s.folder else "this folder" for p in s.result_folders]
+            names = [p.name if p != s.folder else tr("this folder") for p in s.result_folders]
+            if len(names) > 2:                  # the chip row has a fixed width: the full list is in the tooltip
+                names = names[:2] + [f"+{len(names) - 2}"]
             self.summary_box.addWidget(self._chip(
-                f"Results in: {', '.join(names)}", "", "\n".join(str(p) for p in s.result_folders)))
+                tr("Results in: {join}").format(join=', '.join(names)), "", "\n".join(str(p) for p in s.result_folders)))
         if s.configs:
             self.summary_box.addWidget(self._chip(
-                f"{len(s.configs)} .toml config{'s' if len(s.configs) > 1 else ''}", "",
+                (tr('{len} .toml configs') if len(s.configs) > 1 else tr('{len} .toml config')).format(len=len(s.configs)), "",
                 "\n".join(p.name for p in s.configs)))
         self.summary_box.addStretch(1)
 
@@ -1485,10 +1487,10 @@ class HomePage(QWidget):
             c, res = self.model.item(r, COL_CONFIG), self.model.item(r, COL_RESULT)
             bad = self._misnamed_of(e)
             if bad is not None:
-                c.setText("name outside pattern")
+                c.setText(tr("name outside pattern"))
                 c.setToolTip(f"{bad.reason}\n"
-                             + (f"Proposed: {bad.suggestion}" if bad.suggestion else bad.note)
-                             + "\n(right click → Rename to the pattern…)")
+                             + (tr("Proposed: {suggestion}").format(suggestion=bad.suggestion) if bad.suggestion else bad.note)
+                             + tr("\n(right click → Rename to the pattern…)"))
                 c.setData(1.5, ROLE_SORT)
                 c.setForeground(QBrush(colors[PARTIAL]))
                 res.setText("—" if st is None else st.result)

@@ -14,6 +14,8 @@ installation needed): the figure matches the text of a LaTeX document.
 
 from __future__ import annotations
 
+from ..i18n import N_, tr
+
 from dataclasses import asdict, dataclass, replace
 
 from PySide6.QtCore import QSettings
@@ -30,10 +32,10 @@ from PySide6.QtWidgets import (
 )
 
 CM = 1 / 2.54
-FORMATS = {"pdf": "PDF (vector, for LaTeX)", "svg": "SVG (vector)", "eps": "EPS (vector)",
-           "png": "PNG (image)"}
-FONTS = {"sans": "Sans serif (Arial, like the screen)", "latex": "LaTeX look (Computer Modern)",
-         "serif": "Serif (Times)"}
+FORMATS = {"pdf": N_("PDF (vector, for LaTeX)"), "svg": N_("SVG (vector)"), "eps": N_("EPS (vector)"),
+           "png": N_("PNG (image)")}
+FONTS = {"sans": N_("Sans serif (Arial, like the screen)"), "latex": N_("LaTeX look (Computer Modern)"),
+         "serif": N_("Serif (Times)")}
 
 
 @dataclass(frozen=True)
@@ -60,11 +62,11 @@ class ExportStyle:
 
 
 PRESETS: dict[str, ExportStyle] = {
-    "Screen / report": ExportStyle(),
-    "Article — one column (8.6 cm)": ExportStyle(8.6, 6.4, "latex", 8.0, 600, False, True, True, "pdf"),
-    "Article — two columns (17.8 cm)": ExportStyle(17.8, 8.9, "latex", 9.0, 600, False, True, True, "pdf"),
-    "Thesis — page width (15 cm)": ExportStyle(15.0, 9.3, "latex", 10.0, 300, False, True, True, "pdf"),
-    "Slides — 16:9": ExportStyle(24.0, 13.5, "sans", 16.0, 200, True, True, True, "png"),
+    N_("Screen / report"): ExportStyle(),
+    N_("Article — one column (8.6 cm)"): ExportStyle(8.6, 6.4, "latex", 8.0, 600, False, True, True, "pdf"),
+    N_("Article — two columns (17.8 cm)"): ExportStyle(17.8, 8.9, "latex", 9.0, 600, False, True, True, "pdf"),
+    N_("Thesis — page width (15 cm)"): ExportStyle(15.0, 9.3, "latex", 10.0, 300, False, True, True, "pdf"),
+    N_("Slides — 16:9"): ExportStyle(24.0, 13.5, "sans", 16.0, 200, True, True, True, "png"),
 }
 
 
@@ -172,54 +174,55 @@ class ExportDialog(QDialog):
 
     def __init__(self, parent=None, zoomed: bool = False):
         super().__init__(parent)
-        self.setWindowTitle("Save figure")
+        self.setWindowTitle(tr("Save figure"))
         name, st = load_style()
         self.preset = QComboBox()
-        self.preset.addItems(list(PRESETS))
-        self.preset.addItem("Custom")
+        for key in PRESETS:                                   # shown translated; the key is what is saved
+            self.preset.addItem(tr(key), key)
+        self.preset.addItem(tr("Custom"), "Custom")
         self.width = QDoubleSpinBox()
         self.height = QDoubleSpinBox()
         for w in (self.width, self.height):
             w.setRange(3.0, 60.0)
             w.setDecimals(1)
             w.setSingleStep(0.5)
-            w.setSuffix(" cm")
+            w.setSuffix(tr(" cm"))
         self.font = QComboBox()
         for k, v in FONTS.items():
-            self.font.addItem(v, k)
+            self.font.addItem(tr(v), k)
         self.font_pt = QDoubleSpinBox()
         self.font_pt.setRange(5.0, 32.0)
         self.font_pt.setDecimals(1)
-        self.font_pt.setSuffix(" pt")
+        self.font_pt.setSuffix(tr(" pt"))
         self.dpi = QSpinBox()
         self.dpi.setRange(72, 1200)
         self.dpi.setSingleStep(50)
-        self.dpi.setSuffix(" dpi")
-        self.dpi.setToolTip("Resolution of a PNG (vector formats do not need it)")
+        self.dpi.setSuffix(tr(" dpi"))
+        self.dpi.setToolTip(tr("Resolution of a PNG (vector formats do not need it)"))
         self.fmt = QComboBox()
         for k, v in FORMATS.items():
-            self.fmt.addItem(v, k)
-        self.title = QCheckBox("Title above the plot")
-        self.title.setToolTip("Off for an article: the caption says what the figure is")
-        self.legend = QCheckBox("Legend")
-        self.keep_zoom = QCheckBox("Keep the current zoom")
+            self.fmt.addItem(tr(v), k)
+        self.title = QCheckBox(tr("Title above the plot"))
+        self.title.setToolTip(tr("Off for an article: the caption says what the figure is"))
+        self.legend = QCheckBox(tr("Legend"))
+        self.keep_zoom = QCheckBox(tr("Keep the current zoom"))
         self.keep_zoom.setEnabled(zoomed)
         if not zoomed:
-            self.keep_zoom.setToolTip("The plot is not zoomed")
+            self.keep_zoom.setToolTip(tr("The plot is not zoomed"))
 
         form = QFormLayout()
-        form.addRow("Preset:", self.preset)
-        form.addRow("Width:", self.width)
-        form.addRow("Height:", self.height)
-        form.addRow("Font:", self.font)
-        form.addRow("Font size:", self.font_pt)
-        form.addRow("Format:", self.fmt)
-        form.addRow("Resolution:", self.dpi)
+        form.addRow(tr("Preset:"), self.preset)
+        form.addRow(tr("Width:"), self.width)
+        form.addRow(tr("Height:"), self.height)
+        form.addRow(tr("Font:"), self.font)
+        form.addRow(tr("Font size:"), self.font_pt)
+        form.addRow(tr("Format:"), self.fmt)
+        form.addRow(tr("Resolution:"), self.dpi)
         form.addRow("", self.title)
         form.addRow("", self.legend)
         form.addRow("", self.keep_zoom)
-        note = QLabel("Article presets: the sizes of the common journal columns, Computer Modern like the "
-                      "LaTeX text, PDF with the text kept as text.")
+        note = QLabel(tr("Article presets: the sizes of the common journal columns, Computer Modern like the "
+                      "LaTeX text, PDF with the text kept as text."))
         note.setObjectName("mutedText")
         note.setWordWrap(True)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -232,8 +235,8 @@ class ExportDialog(QDialog):
 
         self._applying = False
         self._set(st)
-        self.preset.setCurrentText(name if name in PRESETS and PRESETS[name] == st else "Custom")
-        self.preset.currentTextChanged.connect(self._preset_chosen)
+        self._select_preset(name if name in PRESETS and PRESETS[name] == st else "Custom")
+        self.preset.currentIndexChanged.connect(lambda _i: self._preset_chosen(self.preset.currentData()))
         for w in (self.width, self.height, self.font_pt, self.dpi):
             w.valueChanged.connect(self._edited)
         for w in (self.font, self.fmt):
@@ -256,6 +259,9 @@ class ExportDialog(QDialog):
         self._applying = False
         self._sync_dpi()
 
+    def _select_preset(self, key: str):
+        self.preset.setCurrentIndex(max(0, self.preset.findData(key)))
+
     def _preset_chosen(self, name: str):
         if name in PRESETS:
             self._set(PRESETS[name])
@@ -264,10 +270,10 @@ class ExportDialog(QDialog):
         self._sync_dpi()
         if self._applying:
             return
-        name = self.preset.currentText()
+        name = self.preset.currentData()
         if name in PRESETS and PRESETS[name] != self.style():
             self.preset.blockSignals(True)
-            self.preset.setCurrentText("Custom")
+            self._select_preset("Custom")
             self.preset.blockSignals(False)
 
     def _sync_dpi(self):
@@ -279,4 +285,4 @@ class ExportDialog(QDialog):
                            self.keep_zoom.isChecked(), self.fmt.currentData())
 
     def remember(self):
-        save_style(self.preset.currentText(), self.style())
+        save_style(self.preset.currentData(), self.style())

@@ -22,6 +22,8 @@ modification time, so a folder with the large η profiles opens instantly.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,52 +67,52 @@ class View:
 
 
 OMEGA = "Ω = f / f₁"
-TIME = "Time (s)"
+TIME = tr("Time (s)")
 VIEWS: list[View] = [
-    View("r_phase", "response", "phase", "Phase lag of the CM relative to the tank", OMEGA,
-         "Phase lag Δφ (deg)", "Δφ", "°", (Sub(1, 2),)),
-    View("r_cm_x", "response", "cm_x", "Horizontal CM amplitude  X̂", OMEGA,
-         "X̂ (% of tank width)", "X̂", " %", (Sub(1, 2),)),
-    View("r_cm_y", "response", "cm_y", "Vertical CM amplitude  Ŷ", OMEGA,
-         "Ŷ (% of water depth)", "Ŷ", " %", (Sub(1, 2),)),
-    View("r_surface", "response", "surface", "Free-surface crests and troughs", OMEGA,
-         "ζ / w (%)", "ζ/w", " %", (Sub(1, 4, "crests", "^"), Sub(2, 5, "troughs", "v"))),
-    View("r_wave_height", "response", "wave_height", "Wave height", OMEGA,
-         "H (mm)", "H", " mm", (Sub(1, None, "", "s"),)),
-    View("r_crest_trough_mm", "response", "crest_trough_mm", "Crest and trough (mm)", OMEGA,
-         "ζ (mm)", "ζ", " mm", (Sub(1, None, "crest", "^"), Sub(2, None, "trough", "v"))),
-    View("r_mean_abs_cm_x", "response", "mean_abs_cm_x", "Mean |ΔX| of the CM", OMEGA,
-         "mean |ΔX| (mm)", "mean |ΔX|", " mm", (Sub(1, None, "", "D"),)),
-    View("r_mean_abs_cm_y", "response", "mean_abs_cm_y", "Mean |ΔY| of the CM", OMEGA,
-         "mean |ΔY| (mm)", "mean |ΔY|", " mm", (Sub(1, None, "", "D"),)),
-    View("r_angle", "response", "angle", "Rotation amplitude of the tank  θ̂", OMEGA,
-         "θ̂ (deg)", "θ̂", "°", (Sub(1, 2, "", "o"),)),
-    View("r_phase_angle", "response", "phase_angle", "Phase lag of the CM relative to the tank angle θ", OMEGA,
-         "Phase lag Δφ (deg)", "Δφ", "°", (Sub(1, 2),)),
-    View("s_cm_x", "series", "cm_x", "Horizontal CM (DC removed)", TIME,
-         "CM X (mm)", "CM X", " mm"),
-    View("s_cm_y", "series", "cm_y", "Vertical CM (DC removed)", TIME,
-         "CM Y (mm)", "CM Y", " mm"),
-    View("s_tank", "series", "tank", "Tank motion (forcing)", TIME,
-         "Tank position (mm)", "tank", " mm", (Sub(0),)),
-    View("s_angle", "series", "angle", "Tank angle θ (from the line of the dots)", TIME,
-         "θ (deg, counter-clockwise)", "θ", "°"),
-    View("s_amp_left_right", "series", "amp_left_right", "Amplitude at the walls", TIME,
-         "Amplitude (mm)", "amplitude", " mm", (Sub(1, None, "left"), Sub(2, None, "right"))),
-    View("s_crests_troughs", "series", "crests_troughs", "Crests and troughs", TIME,
-         "ζ / w (%)", "ζ/w", " %", (Sub(1, None, "crests"), Sub(2, None, "troughs"))),
-    View("s_hysteresis", "series", "hysteresis", "Hysteresis loop: CM × tank", "Tank position (mm)",
-         "CM X (mm)", "CM X", " mm"),
-    View("s_eta", "series", "eta", "Free surface η(x, t) — space-time", "Position ξ along the tank (mm)",
-         "Time (s)", "ζ", " mm"),
-    View("s_eta_profile", "series", "eta", "Free surface profile η(x) — one instant", "Position x along the tank",
-         "η (mm)", "η", " mm"),
-    View("other", "other", "", "Tables and other files (.dat, .csv, .xlsx)", "x", "y",
+    View("r_phase", "response", "phase", tr("Phase lag of the CM relative to the tank"), OMEGA,
+         tr("Phase lag Δφ (deg)"), "Δφ", "°", (Sub(1, 2),)),
+    View("r_cm_x", "response", "cm_x", tr("Horizontal CM amplitude  X̂"), OMEGA,
+         tr("X̂ (% of tank width)"), "X̂", " %", (Sub(1, 2),)),
+    View("r_cm_y", "response", "cm_y", tr("Vertical CM amplitude  Ŷ"), OMEGA,
+         tr("Ŷ (% of water depth)"), "Ŷ", " %", (Sub(1, 2),)),
+    View("r_surface", "response", "surface", tr("Free-surface crests and troughs"), OMEGA,
+         "ζ / w (%)", "ζ/w", " %", (Sub(1, 4, tr("crests"), "^"), Sub(2, 5, tr("troughs"), "v"))),
+    View("r_wave_height", "response", "wave_height", tr("Wave height"), OMEGA,
+         tr("H (mm)"), "H", " mm", (Sub(1, None, "", "s"),)),
+    View("r_crest_trough_mm", "response", "crest_trough_mm", tr("Crest and trough (mm)"), OMEGA,
+         tr("ζ (mm)"), "ζ", " mm", (Sub(1, None, tr("crest"), "^"), Sub(2, None, tr("trough"), "v"))),
+    View("r_mean_abs_cm_x", "response", "mean_abs_cm_x", tr("Mean |ΔX| of the CM"), OMEGA,
+         tr("mean |ΔX| (mm)"), tr("mean |ΔX|"), " mm", (Sub(1, None, "", "D"),)),
+    View("r_mean_abs_cm_y", "response", "mean_abs_cm_y", tr("Mean |ΔY| of the CM"), OMEGA,
+         tr("mean |ΔY| (mm)"), tr("mean |ΔY|"), " mm", (Sub(1, None, "", "D"),)),
+    View("r_angle", "response", "angle", tr("Rotation amplitude of the tank  θ̂"), OMEGA,
+         tr("θ̂ (deg)"), "θ̂", "°", (Sub(1, 2, "", "o"),)),
+    View("r_phase_angle", "response", "phase_angle", tr("Phase lag of the CM relative to the tank angle θ"), OMEGA,
+         tr("Phase lag Δφ (deg)"), "Δφ", "°", (Sub(1, 2),)),
+    View("s_cm_x", "series", "cm_x", tr("Horizontal CM (DC removed)"), TIME,
+         tr("CM X (mm)"), tr("CM X"), " mm"),
+    View("s_cm_y", "series", "cm_y", tr("Vertical CM (DC removed)"), TIME,
+         tr("CM Y (mm)"), tr("CM Y"), " mm"),
+    View("s_tank", "series", "tank", tr("Tank motion (forcing)"), TIME,
+         tr("Tank position (mm)"), "tank", " mm", (Sub(0),)),
+    View("s_angle", "series", "angle", tr("Tank angle θ (from the line of the dots)"), TIME,
+         tr("θ (deg, counter-clockwise)"), "θ", "°"),
+    View("s_amp_left_right", "series", "amp_left_right", tr("Amplitude at the walls"), TIME,
+         tr("Amplitude (mm)"), "amplitude", " mm", (Sub(1, None, tr("left")), Sub(2, None, tr("right")))),
+    View("s_crests_troughs", "series", "crests_troughs", tr("Crests and troughs"), TIME,
+         "ζ / w (%)", "ζ/w", " %", (Sub(1, None, tr("crests")), Sub(2, None, tr("troughs")))),
+    View("s_hysteresis", "series", "hysteresis", tr("Hysteresis loop: CM × tank"), tr("Tank position (mm)"),
+         tr("CM X (mm)"), tr("CM X"), " mm"),
+    View("s_eta", "series", "eta", tr("Free surface η(x, t) — space-time"), tr("Position ξ along the tank (mm)"),
+         tr("Time (s)"), "ζ", " mm"),
+    View("s_eta_profile", "series", "eta", tr("Free surface profile η(x) — one instant"), tr("Position x along the tank"),
+         tr("η (mm)"), "η", " mm"),
+    View("other", "other", "", tr("Tables and other files (.dat, .csv, .xlsx)"), "x", "y",
          "y", ""),
 ]
 VIEW_BY_KEY = {v.key: v for v in VIEWS}
-GROUP_NAMES = {"response": "Response curves (all frequencies)", "series": "Time series (per frequency)",
-               "other": "Tables and other files"}
+GROUP_NAMES = {"response": tr("Response curves (all frequencies)"), "series": tr("Time series (per frequency)"),
+               "other": tr("Tables and other files")}
 TABLE_MARKERS = ["o", "s", "^", "D", "v", "P", "X", "<", ">"]
 
 
@@ -161,18 +163,20 @@ class ResultSet:
             n = sum(len(pl.curves) for pl in self.plots)
             where = sorted({VIEW_BY_KEY[pl.target].title for pl in self.plots if pl.curves
                             and pl.target in VIEW_BY_KEY})
-            sheets = f"{len(self.tables)} sheets, " if len(self.tables) > 1 else ""
-            return (f"table: {sheets}{n} curve{'s' if n != 1 else ''}" + (f" on {', '.join(where)}" if where else
-                                                                         " (none chosen: right-click → Columns)"))
+            sheets = tr("{n} sheets, ").format(n=len(self.tables)) if len(self.tables) > 1 else ""
+            curves = trn(n, "1 curve", "{n} curves")
+            return (tr("table: {sheets}{curves}").format(sheets=sheets, curves=curves)
+                    + (tr(" on {where}").format(where=", ".join(tr(w) for w in where)) if where else
+                       tr(" (none chosen: right-click → Columns)")))
         n_f = len({f for (_k, f) in self.series})
         parts = []
         if self.response:
-            parts.append(f"{len(self.response)} response file{'s' if len(self.response) > 1 else ''}")
+            parts.append(trn(len(self.response), "1 response file", "{n} response files"))
         if n_f:
-            parts.append(f"series for {n_f} frequenc{'ies' if n_f > 1 else 'y'}")
+            parts.append(trn(n_f, "series for 1 frequency", "series for {n} frequencies"))
         if self.other:
-            parts.append(f"{len(self.other)} other .dat")
-        return ", ".join(parts) or "no recognised .dat file"
+            parts.append(tr("{n} other .dat").format(n=len(self.other)))
+        return ", ".join(parts) or tr("no recognised .dat file")
 
 
 def default_label(path: Path) -> str:
@@ -260,7 +264,7 @@ def _col(a: np.ndarray, c: int | None) -> np.ndarray | None:
 
 def freq_label(freq: str) -> str:
     if freq.endswith("d"):
-        return f"{freq} (free decay)"
+        return tr("{freq} (free decay)").format(freq=freq)
     try:
         return f"Ω {float(freq) / 1000:.3f}"
     except ValueError:
@@ -408,7 +412,7 @@ def _curves_of_set(view: View, rs: ResultSet, si: int, items: list[str]) -> list
         else:
             for c in range(1, a.shape[1]):
                 out.append(Curve(a[:, 0], a[:, c], None, "", si, name,
-                                 f"col {c + 1}" if a.shape[1] > 2 else "", p, ""))
+                                 tr("col {v}").format(v=c + 1) if a.shape[1] > 2 else "", p, ""))
     return out
 
 

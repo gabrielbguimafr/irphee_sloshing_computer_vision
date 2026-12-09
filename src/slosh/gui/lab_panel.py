@@ -19,6 +19,8 @@ The buttons only ask (signals); Home and the main window do it.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -63,7 +65,7 @@ class Sparkline(QWidget):
         muted.setAlphaF(0.35)
         if self.x is None or len(self.x) < 2:
             p.setPen(muted)
-            p.drawText(r, Qt.AlignCenter, "no response curve yet")
+            p.drawText(r, Qt.AlignCenter, tr("no response curve yet"))
             return
         x, y = np.asarray(self.x, float), np.asarray(self.y, float)
         ok = np.isfinite(x) & np.isfinite(y)
@@ -106,12 +108,12 @@ class LabPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.lab: LabOverview | None = None
-        self.status = QLabel("Reading the series…")
+        self.status = QLabel(tr("Reading the series…"))
         self.status.setObjectName("mutedText")
         self.cards = QGridLayout()
         self.cards.setHorizontalSpacing(10)
         self.cards.setVerticalSpacing(10)
-        series_title = QLabel("Series")
+        series_title = QLabel(tr("Series"))
         series_title.setObjectName("section")
         self.todo_box = QVBoxLayout()
         self.todo_box.setSpacing(6)
@@ -119,17 +121,17 @@ class LabPanel(QWidget):
         self.activity_box.setSpacing(2)
         row = QHBoxLayout()
         row.setSpacing(12)
-        row.addWidget(self._section("To do in every series", self.todo_box), 3)
-        row.addWidget(self._section("Recent activity", self.activity_box), 2)
+        row.addWidget(self._section(tr("To do in every series"), self.todo_box), 3)
+        row.addWidget(self._section(tr("Recent activity"), self.activity_box), 2)
 
         self.figure = Figure(figsize=(8, 2.6), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.canvas.setMinimumHeight(220)
         self.canvas.setMaximumHeight(280)
         self.canvas.setCursor(Qt.PointingHandCursor)
-        self.canvas.setToolTip("Click to open these curves on the Results page")
+        self.canvas.setToolTip(tr("Click to open these curves on the Results page"))
         self.canvas.mpl_connect("button_press_event", lambda _e: self._compare())
-        self.compare_title = QLabel("Compare the depths — X̂ × Ω")
+        self.compare_title = QLabel(tr("Compare the depths — X̂ × Ω"))
         self.compare_title.setObjectName("section")
 
         lay = QVBoxLayout(self)
@@ -171,7 +173,7 @@ class LabPanel(QWidget):
     def show_lab(self, lab: LabOverview):
         self.lab = lab
         n = len(lab.series)
-        self.status.setText("" if n else "No series yet: click Open the videos folder… above to set one up.")
+        self.status.setText("" if n else tr("No series yet: click Open the videos folder… above to set one up."))
         self.status.setVisible(not n)
         self._clear(self.cards)
         for k, card in enumerate(lab.series):
@@ -186,8 +188,7 @@ class LabPanel(QWidget):
         f = _Card()
         f.setObjectName("infoBox")
         f.setCursor(Qt.PointingHandCursor)
-        f.setToolTip(f"{c.config}\nvideos: {c.folder or 'not found on this computer'}\nresults: {c.output}\n\n"
-                     "Click: open its folder")
+        f.setToolTip(tr("{config}\nvideos: {v}\nresults: {output}\n\nClick: open its folder").format(config=c.config, v=c.folder or 'not found on this computer', output=c.output))
         f.clicked.connect(lambda c=c: self.open_requested.emit(c))
         f.setContextMenuPolicy(Qt.CustomContextMenu)
         f.customContextMenuRequested.connect(lambda pos, c=c, f=f: self._exec_menu(self.card_menu(c), f.mapToGlobal(pos)))
@@ -200,20 +201,20 @@ class LabPanel(QWidget):
         head.addWidget(t)
         head.addStretch(1)
         if c.depth_mm:
-            d = QLabel(f"{c.depth_mm:g} mm")
+            d = QLabel(tr("{depth_mm:g} mm").format(depth_mm=c.depth_mm))
             d.setObjectName("mutedText")
             head.addWidget(d)
         more = QToolButton()
         more.setText("⋯")
         more.setAutoRaise(True)
         more.setCursor(Qt.PointingHandCursor)
-        more.setToolTip("Shortcuts of this series: Results, process, last run, export the figures, new series…")
+        more.setToolTip(tr("Shortcuts of this series: Results, process, last run, export the figures, new series…"))
         more.clicked.connect(lambda _c=False, c=c, b=more: self._exec_menu(
             self.card_menu(c), b.mapToGlobal(QPoint(0, b.height()))))
         head.addWidget(more)
         f.more_button = more
         v.addLayout(head)
-        line = QLabel(f"processed {c.done}/{c.total}" + (" ✓" if c.total and c.done == c.total else "")
+        line = QLabel(tr("processed {done}/{total}").format(done=c.done, total=c.total) + (" ✓" if c.total and c.done == c.total else "")
                       + f"  ·  {when_text(c.last)}")
         line.setObjectName("mutedText")
         v.addWidget(line)
@@ -221,14 +222,14 @@ class LabPanel(QWidget):
         v.addWidget(Sparkline(curve.omega if curve else None, curve.y if curve else None, color))
         ov = c.overview
         if c.folder is None:
-            state = QLabel("videos not found on this computer")
+            state = QLabel(tr("videos not found on this computer"))
             state.setObjectName("mutedText")
         elif c.pending:
-            state = QLabel(f"⚠ {c.pending} to do")
+            state = QLabel(tr("⚠ {pending} to do").format(pending=c.pending))
             state.setObjectName("guideProblem" if c.warnings else "")
             state.setToolTip("\n".join(f"• {i.text}" for i in ov.issues))
         else:
-            state = QLabel("✓ nothing pending")
+            state = QLabel(tr("✓ nothing pending"))
             state.setObjectName("guideDone")
         v.addWidget(state)
         if ov is not None and ov.next_step is not None and c.folder is not None:
@@ -265,7 +266,7 @@ class LabPanel(QWidget):
     def _fill_todo(self):
         self._clear(self.todo_box)
         if not self.lab.todo:
-            ok = QLabel("Nothing pending in any series." if self.lab.series else "")
+            ok = QLabel(tr("Nothing pending in any series.") if self.lab.series else "")
             ok.setObjectName("guideDone")
             self.todo_box.addWidget(ok)
             return
@@ -283,14 +284,14 @@ class LabPanel(QWidget):
             row.addWidget(b, 0, Qt.AlignTop)
             self.todo_box.addLayout(row)
         if self.lab.more_todo:
-            m = QLabel(f"… and {self.lab.more_todo} more (open the series)")
+            m = QLabel(tr("… and {more_todo} more (open the series)").format(more_todo=self.lab.more_todo))
             m.setObjectName("mutedText")
             self.todo_box.addWidget(m)
 
     def _fill_activity(self):
         self._clear(self.activity_box)
         if not self.lab.activity:
-            t = QLabel("Nothing processed yet with this version of slosh.")
+            t = QLabel(tr("Nothing processed yet with this version of slosh."))
             t.setObjectName("mutedText")
             t.setWordWrap(True)
             self.activity_box.addWidget(t)
@@ -323,11 +324,11 @@ class LabPanel(QWidget):
                 cur = c.overview.curves.get("cm_x") if c.overview else None
                 if cur is None:
                     continue
-                label = f"{c.name}" + (f" ({c.depth_mm:g} mm)" if c.depth_mm else "")
+                label = f"{c.name}" + (tr(" ({depth_mm:g} mm)").format(depth_mm=c.depth_mm) if c.depth_mm else "")
                 ax.plot(cur.omega, cur.y, marker="o", ms=3, lw=1.2, color=PALETTE[k % len(PALETTE)], label=label)
             ax.axvline(1.0, color=text, ls=":", lw=0.7, alpha=0.5)
             ax.set_xlabel("Ω = f / f₁", color=text)
-            ax.set_ylabel("X̂ (% of width)", color=text)
+            ax.set_ylabel(tr("X̂ (% of width)"), color=text)
             ax.tick_params(colors=text, direction="in", labelsize=7.5)
             for sp in ax.spines.values():
                 sp.set_color(text)
@@ -341,7 +342,7 @@ class LabPanel(QWidget):
     def _compare(self):
         shown = self.compared()
         if shown:
-            self.compare_requested.emit([(c.output, f"{c.name}" + (f" ({c.depth_mm:g} mm)" if c.depth_mm else ""))
+            self.compare_requested.emit([(c.output, f"{c.name}" + (tr(" ({depth_mm:g} mm)").format(depth_mm=c.depth_mm) if c.depth_mm else ""))
                                          for c in shown])
 
     def changeEvent(self, ev):  # noqa: N802 (Qt API)

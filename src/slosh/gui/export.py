@@ -14,6 +14,8 @@ caller keep the window responsive and cancel.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import math
 import os
 from dataclasses import dataclass
@@ -77,7 +79,7 @@ class FrameRenderer:
         self.palette = QApplication.palette()
         self.traces = []
         if opts.traces:
-            for title, color in (("CM X — horizontal (mm)", TRACE_X), ("CM Y — vertical (mm)", TRACE_Y)):
+            for title, color in ((tr("CM X — horizontal (mm)"), TRACE_X), (tr("CM Y — vertical (mm)"), TRACE_Y)):
                 tp = TracePlot(title, color, opts.window_s)
                 tp.setAttribute(Qt.WA_DontShowOnScreen, True)
                 tp.resize(self.w, self.trace_h)
@@ -145,7 +147,7 @@ def _open_stream(container, rate: Fraction, w: int, h: int, crf: int, avi: bool)
         else:
             s.bit_rate = int(w * h * float(rate) * 0.25)
         return s
-    raise RuntimeError(f"no video encoder available ({last_err})")
+    raise RuntimeError(tr("no video encoder available ({last_err})").format(last_err=last_err))
 
 
 def export_recording(rec, path: Path, opts: ExportOptions, progress=None) -> int:
@@ -159,10 +161,10 @@ def export_recording(rec, path: Path, opts: ExportOptions, progress=None) -> int
     path = Path(path)
     idx = frame_indices(rec.count, opts, rec.fps)
     if not len(idx):
-        raise ValueError("the recording has no frames in that range")
+        raise ValueError(tr("the recording has no frames in that range"))
     first = rec.frame(idx[0])
     if first is None:
-        raise ValueError("the recording was deleted")
+        raise ValueError(tr("the recording was deleted"))
     h0, w0 = first["image"].shape[:2]
     renderer = FrameRenderer(rec, opts, (w0, h0))
     _, out_fps = frame_step_and_fps(rec.fps, opts.speed)

@@ -102,8 +102,8 @@
   {\small Méthode : B.~B\"auerlein et K.~Avila, \emph{Phase lag predicts nonlinear response maxima in
   liquid-sloshing experiments}, J.~Fluid Mech.\ 925, A22 (2021).\par}
   \vspace{0.3cm}
-  {\small Les noms des menus, boutons et champs de l'interface sont donnés tels qu'ils apparaissent
-  à l'écran (en anglais).\par}
+  {\small Les noms des menus, boutons et champs sont donnés tels qu'ils apparaissent dans
+  l'interface en anglais ; elle peut aussi s'afficher en français (\menu{View $\rightarrow$ Language}).\par}
 \end{titlepage}
 
 \tableofcontents
@@ -633,8 +633,11 @@ indique les clés à renommer et la page Configuration les réécrit à l'enregi
 L'interface a une barre latérale avec les étapes \menu{Home}, \menu{Configuration},
 \menu{Calibration}, \menu{Processing}, \menu{Results}, \menu{Damping} et
 \menu{Duffing} (\key{Ctrl+1} \ldots\ \key{Ctrl+7}). \menu{View $\rightarrow$ Theme}
-bascule entre le thème sombre (par défaut), le thème clair et celui du système. Les
-erreurs inattendues sont affichées dans une boîte de dialogue avec les détails ; le
+bascule entre le thème sombre (par défaut), le thème clair et celui du système.
+\menu{View $\rightarrow$ Language} (\menu{Affichage $\rightarrow$ Langue} en français) choisit English,
+Português (Brasil) ou Français ; par défaut la langue du système (l'anglais si ce n'est aucune des
+trois). Le changement s'applique au prochain démarrage ; les graphiques suivent la langue, le journal
+du traitement reste en anglais. Les erreurs inattendues sont affichées dans une boîte de dialogue avec les détails ; le
 programme reste ouvert.
 
 \paragraph{Les étapes du dossier dans la barre latérale.} Quand un dossier
@@ -2516,8 +2519,9 @@ pytest tests/test_dots_tracker.py -q
 
 Les tests de l'interface s'exécutent avec la plate-forme \code{offscreen} de Qt.
 Conventions : indices à partir de 0 partout sauf dans les fichiers de configuration
-et d'étalonnage ; noms en anglais dans le code, les fichiers et l'interface ; les
-commentaires expliquent le \emph{pourquoi}.
+et d'étalonnage ; noms en anglais dans le code et les fichiers ; les textes de l'interface
+sont écrits en anglais et traduits par \code{src/slosh/locale/*.json} (\code{tools/i18n\_update.py},
+\code{tools/i18n\_layout\_check.py}) ; les commentaires expliquent le \emph{pourquoi}.
 
 \subsection{Étendre le code}
 

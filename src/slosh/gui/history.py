@@ -13,6 +13,8 @@ of the buttons.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import copy
 
 LIMIT = 200
@@ -83,7 +85,7 @@ def changed_keys(a, b, prefix: str = "", depth: int = 2) -> list[str]:
 
 def describe(keys: list[str], n: int = 4) -> str:
     keys = list(dict.fromkeys(keys))
-    return ", ".join(keys[:n]) + (f" and {len(keys) - n} more" if len(keys) > n else "")
+    return ", ".join(keys[:n]) + (tr(" and {v} more").format(v=len(keys) - n) if len(keys) > n else "")
 
 
 # ---------------------------------------------------------------- Qt: buttons and keys of a page
@@ -91,7 +93,7 @@ def undo_buttons(parent, undo, redo):
     """The ↶ / ↷ buttons of a page's top bar."""
     from PySide6.QtWidgets import QToolButton
     out = []
-    for text, slot, tip in (("↶ Undo", undo, "Undo (Ctrl+Z)"), ("↷ Redo", redo, "Redo (Ctrl+Y)")):
+    for text, slot, tip in ((tr("↶ Undo"), undo, tr("Undo (Ctrl+Z)")), (tr("↷ Redo"), redo, tr("Redo (Ctrl+Y)"))):
         b = QToolButton(parent)
         b.setText(text)
         b.setToolTip(tip)

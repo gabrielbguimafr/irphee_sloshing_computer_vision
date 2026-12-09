@@ -11,6 +11,8 @@ recycle bin.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import re
 from pathlib import Path
 
@@ -36,7 +38,7 @@ from PySide6.QtWidgets import (
 from .. import library as L
 from .validators import DecimalSpinBox, esc
 
-COLUMNS = ["Name", "Description", "Depth", "Runs (videos)", "Filter", "Calibration", "Modified", "Where"]
+COLUMNS = [tr("Name"), tr("Description"), tr("Depth"), tr("Runs (videos)"), tr("Filter"), tr("Calibration"), tr("Modified"), tr("Where")]
 
 
 class LibraryDialog(QDialog):
@@ -48,7 +50,7 @@ class LibraryDialog(QDialog):
         configurations offered elsewhere (open folder, recent ones)."""
         super().__init__(parent)
         from .processing import config_candidates, library_folder
-        self.setWindowTitle("Configuration library")
+        self.setWindowTitle(tr("Configuration library"))
         self.resize(1100, 560)
         self.extra_folder = folder               # the open experiment folder
         self.extra = list(config_candidates(folder) if extra is None else extra)
@@ -58,18 +60,18 @@ class LibraryDialog(QDialog):
         top = QHBoxLayout()
         self.folder_label = QLabel()
         self.folder_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        change = QPushButton("Change…")
-        change.setToolTip("Use another folder as the library (e.g. a shared drive); slosh remembers it")
+        change = QPushButton(tr("Change…"))
+        change.setToolTip(tr("Use another folder as the library (e.g. a shared drive); slosh remembers it"))
         change.clicked.connect(self._change_folder)
-        reveal = QPushButton("Show in file explorer")
+        reveal = QPushButton(tr("Show in file explorer"))
         reveal.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._library))))
-        top.addWidget(QLabel("Library folder:"))
+        top.addWidget(QLabel(tr("Library folder:")))
         top.addWidget(self.folder_label, 1)
         top.addWidget(change)
         top.addWidget(reveal)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search by name, description, depth, filter…")
+        self.search.setPlaceholderText(tr("Search by name, description, depth, filter…"))
         self.search.setClearButtonEnabled(True)
         self.search.setMaxLength(200)
         self.search.textChanged.connect(self._filter)
@@ -93,25 +95,25 @@ class LibraryDialog(QDialog):
         self.details.setObjectName("mutedText")
         self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
-        self.open_button = QPushButton("Open")
-        self.open_button.setToolTip("Open it in the Configuration page (double-click does the same)")
+        self.open_button = QPushButton(tr("Open"))
+        self.open_button.setToolTip(tr("Open it in the Configuration page (double-click does the same)"))
         self.open_button.clicked.connect(self._open)
-        self.use_button = QPushButton("Use in Processing")
+        self.use_button = QPushButton(tr("Use in Processing"))
         self.use_button.setObjectName("primary")
         self.use_button.clicked.connect(self._use)
-        self.dup_button = QPushButton("Duplicate…")
-        self.dup_button.setToolTip("A new configuration from this one: same setup, new name (e.g. another depth)")
+        self.dup_button = QPushButton(tr("Duplicate…"))
+        self.dup_button.setToolTip(tr("A new configuration from this one: same setup, new name (e.g. another depth)"))
         self.dup_button.clicked.connect(self._duplicate)
-        imp = QPushButton("Import MATLAB parameters…")
-        imp.setToolTip('Make configurations from MATLAB parameter files (BLOCK 0 of V12, e.g. "064 1150 DADOS.txt")')
+        imp = QPushButton(tr("Import MATLAB parameters…"))
+        imp.setToolTip(tr('Make configurations from MATLAB parameter files (BLOCK 0 of V12, e.g. "064 1150 DADOS.txt")'))
         imp.clicked.connect(self._import)
-        self.trash_button = QPushButton("Move to recycle bin")
+        self.trash_button = QPushButton(tr("Move to recycle bin"))
         self.trash_button.clicked.connect(self._trash)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.clicked.connect(self.reject)
         self.help_button = QPushButton("?")
         self.help_button.setFixedWidth(32)
-        self.help_button.setToolTip("Help on the configuration library: opens the manual at its section")
+        self.help_button.setToolTip(tr("Help on the configuration library: opens the manual at its section"))
         self.help_button.clicked.connect(self._help)
         buttons = QHBoxLayout()
         for b in (self.open_button, self.use_button, self.dup_button, imp, self.trash_button):
@@ -143,11 +145,11 @@ class LibraryDialog(QDialog):
         warn = QColor(210, 120, 40)
         for i in infos:
             where = "library" if i.path.resolve().parent == lib else (
-                "experiment folder" if self.extra_folder and i.path.resolve().parent in
+                tr("experiment folder") if self.extra_folder and i.path.resolve().parent in
                 (Path(self.extra_folder).resolve(), Path(self.extra_folder).resolve().parent) else "recent")
             cal = {"slosh": "slosh", "MATLAB": "MATLAB"}.get(i.calibration, "none")
-            row = [i.name, i.description if i.ok else f"cannot be read: {i.error}",
-                   f"{i.depth_mm:g} mm" if i.depth_mm else "", f"{i.n_runs} ({i.n_videos})" if i.ok else "",
+            row = [i.name, i.description if i.ok else tr("cannot be read: {error}").format(error=i.error),
+                   tr("{depth_mm:g} mm").format(depth_mm=i.depth_mm) if i.depth_mm else "", f"{i.n_runs} ({i.n_videos})" if i.ok else "",
                    i.filter_mode, cal if i.ok else "", L.age(i), where]
             it = QTreeWidgetItem(row)
             it.setData(0, Qt.UserRole, str(i.path))
@@ -203,10 +205,10 @@ class LibraryDialog(QDialog):
         self.use_button.setEnabled(ok)
         self.dup_button.setEnabled(ok)
         if i is None:
-            self.details.setText("Choose a configuration.")
+            self.details.setText(tr("Choose a configuration."))
         else:
             self.details.setText(f"{i.path}  —  {i.summary()}"
-                                 + (f"  ·  width {i.width_mm:g} mm · decoder {i.decoder}" if i.ok else ""))
+                                 + (tr("  ·  width {width_mm:g} mm · decoder {decoder}").format(width_mm=i.width_mm, decoder=i.decoder) if i.ok else ""))
 
     # ------------------------------------------------------------ actions
     def _open(self):
@@ -223,7 +225,7 @@ class LibraryDialog(QDialog):
 
     def _change_folder(self):
         from .processing import set_library_folder
-        d = QFileDialog.getExistingDirectory(self, "Library folder", str(self._library))
+        d = QFileDialog.getExistingDirectory(self, tr("Library folder"), str(self._library))
         if d:
             self._library = Path(d)
             set_library_folder(self._library)
@@ -241,20 +243,18 @@ class LibraryDialog(QDialog):
             out = L.duplicate(src, dlg.target(), dlg.name.text().strip(), dlg.description.text().strip(),
                               dlg.depth.value() if dlg.change_depth.isChecked() else None)
         except Exception as e:  # noqa: BLE001 — shown to the user
-            QMessageBox.warning(self, "Duplicate", str(e))
+            QMessageBox.warning(self, tr("Duplicate"), str(e))
             return
         self.refresh(select=out)
         if dlg.change_depth.isChecked():
-            QMessageBox.information(self, "Duplicate",
-                                    f"{out.name} was created for {dlg.depth.value():g} mm.\n\nCheck the ROIs, the "
-                                    "video pattern and the runs on the Configuration page, then calibrate it "
-                                    "(another depth changes y_ref, the walls and the scale).")
+            QMessageBox.information(self, tr("Duplicate"),
+                                    tr("{name} was created for {value:g} mm.\n\nCheck the ROIs, the video pattern and the runs on the Configuration page, then calibrate it (another depth changes y_ref, the walls and the scale).").format(name=out.name, value=dlg.depth.value()))
 
     def _import(self):
         from ..matlab_params import import_matlab_params
-        files, _ = QFileDialog.getOpenFileNames(self, "MATLAB parameter files",
+        files, _ = QFileDialog.getOpenFileNames(self, tr("MATLAB parameter files"),
                                                 str(self.extra_folder or self._library),
-                                                "Text (*.txt *.m);;All files (*)")
+                                                tr("Text (*.txt *.m);;All files (*)"))
         if not files:
             return
         report, last = [], None
@@ -264,7 +264,7 @@ class LibraryDialog(QDialog):
             stem = f"{nums[0]}_{nums[1].ljust(4, '0')}" if len(nums) > 1 else L.safe_file_name(f.stem)
             out = self._library / f"{stem}.toml"
             if out.exists():
-                ans = QMessageBox.question(self, "Import", f"{out.name} already exists in the library. Replace it?")
+                ans = QMessageBox.question(self, tr("Import"), tr("{name} already exists in the library. Replace it?").format(name=out.name))
                 if ans != QMessageBox.Yes:
                     continue
                 out.unlink()
@@ -274,25 +274,24 @@ class LibraryDialog(QDialog):
                 report.append(f"<b>{esc(f.name)}</b> → {esc(path.name)}<ul>"
                               + "".join(f"<li>{esc(n)}</li>" for n in notes) + "</ul>")
             except Exception as e:  # noqa: BLE001
-                report.append(f"<b>{esc(f.name)}</b>: FAILED — {esc(e)}")
+                report.append(tr("<b>{esc}</b>: FAILED — {esc2}").format(esc=esc(f.name), esc2=esc(e)))
         self.refresh(select=last)
         if report:
-            box = QMessageBox(QMessageBox.Information, "Import MATLAB parameters", "Imported:", parent=self)
+            box = QMessageBox(QMessageBox.Information, tr("Import MATLAB parameters"), tr("Imported:"), parent=self)
             box.setTextFormat(Qt.RichText)
-            box.setText("<br>".join(report) + "<br>Check each one on the Configuration page before processing.")
+            box.setText("<br>".join(report) + tr("<br>Check each one on the Configuration page before processing."))
             box.exec()
 
     def _trash(self):
         p = self.selected()
         if p is None:
             return
-        ans = QMessageBox.question(self, "Move to recycle bin",
-                                   f"Move {p.name} to the recycle bin?\n\n{p}\n\nIts results and calibration are not "
-                                   "touched. It can be restored from the recycle bin.")
+        ans = QMessageBox.question(self, tr("Move to recycle bin"),
+                                   tr("Move {name} to the recycle bin?\n\n{p}\n\nIts results and calibration are not touched. It can be restored from the recycle bin.").format(name=p.name, p=p))
         if ans != QMessageBox.Yes:
             return
         if not QFile.moveToTrash(str(p)):
-            QMessageBox.warning(self, "Move to recycle bin", f"{p.name} could not be moved to the recycle bin.")
+            QMessageBox.warning(self, tr("Move to recycle bin"), tr("{name} could not be moved to the recycle bin.").format(name=p.name))
             return
         self.extra = [x for x in self.extra if Path(x).resolve() != p.resolve()]
         self.refresh()
@@ -303,15 +302,15 @@ class DuplicateDialog(QDialog):
 
     def __init__(self, info: L.ConfigInfo, library: Path, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Duplicate {info.name}")
+        self.setWindowTitle(tr("Duplicate {name}").format(name=info.name))
         self.library = library
         self.name = QLineEdit(f"{info.name}_copy")
         self.description = QLineEdit(info.description)
-        self.change_depth = QCheckBox("Another water depth")
+        self.change_depth = QCheckBox(tr("Another water depth"))
         self.depth = DecimalSpinBox()
         self.depth.setRange(1, 10000)
         self.depth.setDecimals(1)
-        self.depth.setSuffix(" mm")
+        self.depth.setSuffix(tr(" mm"))
         self.depth.setValue(info.depth_mm or 400.0)
         self.depth.setEnabled(False)
         self.change_depth.toggled.connect(self.depth.setEnabled)
@@ -319,15 +318,15 @@ class DuplicateDialog(QDialog):
         self.file_label.setObjectName("mutedText")
         self.name.textChanged.connect(self._update)
         f = QFormLayout(self)
-        f.addRow("Name", self.name)
-        f.addRow("Description", self.description)
+        f.addRow(tr("Name"), self.name)
+        f.addRow(tr("Description"), self.description)
         h = QHBoxLayout()
         h.addWidget(self.change_depth)
         h.addWidget(self.depth, 1)
         f.addRow("", h)
-        f.addRow("File", self.file_label)
-        note = QLabel("The copy keeps the setup (ROIs, detection, runs) and gets its own results folder. "
-                      "At the same depth it keeps the calibration; at another depth it must be calibrated.")
+        f.addRow(tr("File"), self.file_label)
+        note = QLabel(tr("The copy keeps the setup (ROIs, detection, runs) and gets its own results folder. "
+                      "At the same depth it keeps the calibration; at another depth it must be calibrated."))
         note.setWordWrap(True)
         note.setObjectName("mutedText")
         f.addRow(note)
@@ -342,12 +341,12 @@ class DuplicateDialog(QDialog):
 
     def _update(self, *_):
         t = self.target()
-        self.file_label.setText(str(t) + ("   (already exists)" if t.exists() else ""))
+        self.file_label.setText(str(t) + (tr("   (already exists)") if t.exists() else ""))
 
     def _accept(self):
         if not self.name.text().strip():
             return
         if self.target().exists():
-            QMessageBox.warning(self, "Duplicate", f"{self.target().name} already exists: choose another name.")
+            QMessageBox.warning(self, tr("Duplicate"), tr("{name} already exists: choose another name.").format(name=self.target().name))
             return
         self.accept()

@@ -11,6 +11,8 @@ saved later from another folder.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 import json
 import time
 from dataclasses import asdict, dataclass
@@ -60,31 +62,32 @@ def when(ts: float | None, now: float | None = None) -> str:
     t, n = datetime.fromtimestamp(ts), datetime.fromtimestamp(now)
     days = (n.date() - t.date()).days
     if days <= 0:
-        return f"today {t:%H:%M}"
+        return tr("today {t:%H:%M}").format(t=t)
     if days == 1:
-        return f"yesterday {t:%H:%M}"
+        return tr("yesterday {t:%H:%M}").format(t=t)
     if days < 7:
-        return f"{days} days ago"
+        return tr("{days} days ago").format(days=days)
     return f"{t:%Y-%m-%d}"
 
 
 def digest_text(d: FolderDigest | None, now: float | None = None) -> str:
     """The line under the folder."""
     if d is None:
-        return "not opened with this version yet"
+        return tr("not opened with this version yet")
     parts = []
     nv = d.videos
     if nv or d.decays:
-        parts.append(f"{nv} video{'s' if nv != 1 else ''}" + (" + free decay" if d.decays == 1 else
-                                                               f" + {d.decays} free decays" if d.decays else ""))
+        parts.append(trn(nv, "1 video", "{n} videos") + (tr(" + free decay") if d.decays == 1 else
+                                                         tr(" + {n} free decays").format(n=d.decays) if d.decays
+                                                         else ""))
     else:
-        parts.append("no videos")
+        parts.append(tr("no videos"))
     if d.total is not None:
-        parts.append(f"processed {d.done}/{d.total}" + (" ✓" if d.total and d.done == d.total else ""))
+        parts.append(tr("processed {done}/{total}").format(done=d.done, total=d.total) + (" ✓" if d.total and d.done == d.total else ""))
     elif nv:
-        parts.append("no configuration yet")
+        parts.append(tr("no configuration yet"))
     if d.opened:
-        parts.append(f"opened {when(d.opened, now)}")
+        parts.append(tr("opened {when}").format(when=when(d.opened, now)))
     return "  ·  ".join(parts)
 
 
@@ -92,9 +95,9 @@ def digest_tip(path: str, d: FolderDigest | None, now: float | None = None) -> s
     lines = [path]
     if d is not None:
         if d.config:
-            lines.append(f"Configuration: {d.config}")
+            lines.append(tr("Configuration: {config}").format(config=d.config))
         if d.checked:
-            lines.append(f"Read {when(d.checked, now)}: open the folder to read it again")
+            lines.append(tr("Read {when}: open the folder to read it again").format(when=when(d.checked, now)))
     return "\n".join(lines)
 
 

@@ -10,6 +10,8 @@ what there was.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import copy
 
 from PySide6.QtCore import Qt
@@ -37,7 +39,7 @@ from .tables import CurveSpec, TablePlot, guess_curves
 from .validators import DecimalSpinBox
 
 PREVIEW_ROWS = 200
-STYLES = [("markers", "Markers (measured points)"), ("line", "Line"), ("both", "Markers and line")]
+STYLES = [("markers", tr("Markers (measured points)")), ("line", tr("Line")), ("both", tr("Markers and line"))]
 COL_X, COL_Y, COL_ERR, COL_LABEL = range(4)
 
 
@@ -70,7 +72,7 @@ class TableDialog(QDialog):
         self.plots: list[TablePlot] = copy.deepcopy(rs.plots)
         self.applied = False
         self._loading = False
-        self.setWindowTitle(f"Plot the table {rs.source.name}")
+        self.setWindowTitle(tr("Plot the table {name}").format(name=rs.source.name))
         self.setMinimumSize(860, 620)
 
         self.sheet_box = QComboBox()
@@ -78,7 +80,7 @@ class TableDialog(QDialog):
             self.sheet_box.addItem(t.sheet or t.name)
         self.sheet_box.currentIndexChanged.connect(self._show_table)
         top = QHBoxLayout()
-        self.sheet_label = QLabel("Sheet:")
+        self.sheet_label = QLabel(tr("Sheet:"))
         top.addWidget(self.sheet_label)
         top.addWidget(self.sheet_box)
         top.addStretch(1)
@@ -95,9 +97,9 @@ class TableDialog(QDialog):
         self.preview.verticalHeader().setDefaultSectionSize(20)
 
         # ---- curves
-        cbox = QGroupBox("Curves")
+        cbox = QGroupBox(tr("Curves"))
         self.curves = QTableWidget(0, 4)
-        self.curves.setHorizontalHeaderLabels(["X", "Y", "Error bar", "Legend"])
+        self.curves.setHorizontalHeaderLabels(["X", "Y", tr("Error bar"), tr("Legend")])
         self.curves.verticalHeader().hide()
         self.curves.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.curves.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -105,13 +107,13 @@ class TableDialog(QDialog):
         for c in (COL_X, COL_Y, COL_ERR):
             h.setSectionResizeMode(c, QHeaderView.Interactive)      # widths set by _fit_columns
         h.setSectionResizeMode(COL_LABEL, QHeaderView.Stretch)
-        self.add_button = QPushButton("Add curve")
+        self.add_button = QPushButton(tr("Add curve"))
         self.add_button.clicked.connect(self._add_curve)
-        self.remove_button = QPushButton("Remove curve")
+        self.remove_button = QPushButton(tr("Remove curve"))
         self.remove_button.clicked.connect(self._remove_curve)
-        self.guess_button = QPushButton("Guess again")
-        self.guess_button.setToolTip("Columns named Ω / omega / f/f1 / freq / time are x; each takes the columns "
-                                     "on its right (one curve each; a column named err / std / σ is its error bar)")
+        self.guess_button = QPushButton(tr("Guess again"))
+        self.guess_button.setToolTip(tr("Columns named Ω / omega / f/f1 / freq / time are x; each takes the columns "
+                                     "on its right (one curve each; a column named err / std / σ is its error bar)"))
         self.guess_button.clicked.connect(self._guess)
         cb = QHBoxLayout()
         cb.addWidget(self.add_button)
@@ -123,20 +125,20 @@ class TableDialog(QDialog):
         cl.addLayout(cb)
 
         # ---- where and how
-        wbox = QGroupBox("Plot")
+        wbox = QGroupBox(tr("Plot"))
         self.target_box = QComboBox()
         self.target_box.setModel(self._targets_model())
         self.target_box.setMaxVisibleItems(24)
-        self.target_box.setToolTip("The plot of the tables, or a slosh plot to compare with (e.g. a paper's "
-                                   "response curve over Horizontal CM amplitude X̂)")
+        self.target_box.setToolTip(tr("The plot of the tables, or a slosh plot to compare with (e.g. a paper's "
+                                   "response curve over Horizontal CM amplitude X̂)"))
         self.style_box = QComboBox()
         for key, text in STYLES:
             self.style_box.addItem(text, key)
-        self.x_scale = _scale_box("Multiplies x (units): e.g. a frequency in Hz → Ω: × 1 / f₁")
-        self.y_scale = _scale_box("Multiplies y and its error (units): e.g. mm → % of a 500 mm wide tank: × 0.2")
+        self.x_scale = _scale_box(tr("Multiplies x (units): e.g. a frequency in Hz → Ω: × 1 / f₁"))
+        self.y_scale = _scale_box(tr("Multiplies y and its error (units): e.g. mm → % of a 500 mm wide tank: × 0.2"))
         f = QFormLayout(wbox)
-        f.addRow("Plot on", self.target_box)
-        f.addRow("Style", self.style_box)
+        f.addRow(tr("Plot on"), self.target_box)
+        f.addRow(tr("Style"), self.style_box)
         sc = QHBoxLayout()
         sc.addWidget(QLabel("x ×"))
         sc.addWidget(self.x_scale)
@@ -144,14 +146,14 @@ class TableDialog(QDialog):
         sc.addWidget(QLabel("y ×"))
         sc.addWidget(self.y_scale)
         sc.addStretch(1)
-        f.addRow("Units", sc)
+        f.addRow(tr("Units"), sc)
         for w in (self.target_box, self.style_box):
             w.currentIndexChanged.connect(self._plot_changed)
         for w in (self.x_scale, self.y_scale):
             w.valueChanged.connect(self._plot_changed)
 
-        hint = QLabel("Rows where x or y is empty or text are left out. The legend is the name of the entry "
-                      "on the left of the Results page (double-click there to rename it) unless one is typed here.")
+        hint = QLabel(tr("Rows where x or y is empty or text are left out. The legend is the name of the entry "
+                      "on the left of the Results page (double-click there to rename it) unless one is typed here."))
         hint.setObjectName("mutedText")
         hint.setWordWrap(True)
 
@@ -159,7 +161,7 @@ class TableDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         self.buttons.button(QDialogButtonBox.Apply).clicked.connect(self.apply)
-        self.buttons.button(QDialogButtonBox.Apply).setToolTip("Draw it on the page without closing")
+        self.buttons.button(QDialogButtonBox.Apply).setToolTip(tr("Draw it on the page without closing"))
 
         lay = QVBoxLayout(self)
         lay.addLayout(top)
@@ -190,7 +192,7 @@ class TableDialog(QDialog):
                 f.setBold(True)
                 head.setFont(f)
                 m.appendRow(head)
-            it = QStandardItem("    " + ("Its own plot: " + v.title if v.key == "other" else v.title))
+            it = QStandardItem("    " + (tr("Its own plot: ") + v.title if v.key == "other" else v.title))
             it.setData(v.key, Qt.UserRole)
             m.appendRow(it)
         return m
@@ -209,7 +211,7 @@ class TableDialog(QDialog):
         if optional:
             b.addItem("—", None)
         if row_number:
-            b.addItem("row number", -1)
+            b.addItem(tr("row number"), -1)
         for j in self.table.numeric:
             b.addItem(self.table.columns[j], j)
         i = b.findData(value)
@@ -235,9 +237,9 @@ class TableDialog(QDialog):
                 it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.preview.setItem(i, j, it)
         self.preview.resizeColumnsToContents()
-        more = f" (first {PREVIEW_ROWS} shown)" if len(t.data) > PREVIEW_ROWS else ""
-        skipped = f" · {t.skipped} rows without numbers left out" if t.skipped else ""
-        self.info.setText(f"{len(t.data)} rows × {len(t.columns)} columns{more}{skipped}")
+        more = tr(" (first {PREVIEW_ROWS} shown)").format(PREVIEW_ROWS=PREVIEW_ROWS) if len(t.data) > PREVIEW_ROWS else ""
+        skipped = tr(" · {skipped} rows without numbers left out").format(skipped=t.skipped) if t.skipped else ""
+        self.info.setText(tr("{len} rows × {len2} columns{more}{skipped}").format(len=len(t.data), len2=len(t.columns), more=more, skipped=skipped))
         self._fill_curves()
         pl = self.plot
         i = self.target_box.findData(pl.target)
@@ -263,7 +265,7 @@ class TableDialog(QDialog):
         self.curves.setCellWidget(r, COL_Y, self._column_box(spec.y, False))
         self.curves.setCellWidget(r, COL_ERR, self._column_box(spec.err, True))
         e = QLineEdit(spec.label)
-        e.setPlaceholderText("automatic")
+        e.setPlaceholderText(tr("automatic"))
         e.textChanged.connect(self._curves_changed)
         self.curves.setCellWidget(r, COL_LABEL, e)
         self._fit_columns()

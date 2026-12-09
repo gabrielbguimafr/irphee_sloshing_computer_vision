@@ -27,6 +27,8 @@ opened at its start (the interface then names the section to look for).
 
 from __future__ import annotations
 
+from .i18n import N_
+
 import os
 import shutil
 import subprocess
@@ -40,15 +42,15 @@ ENV_MANUAL = "SLOSH_MANUAL"
 
 # page of the interface -> (label of its section in slosh_manual.tex, title)
 SECTIONS = {
-    "home": ("sec:gui-home", "Home"),
-    "configuration": ("sec:gui-config", "Configuration"),
-    "calibration": ("sec:gui-calibration", "Calibration"),
-    "processing": ("sec:gui-processing", "Processing"),
-    "results": ("sec:gui-results", "Results"),
-    "damping": ("sec:gui-damping", "Damping"),
-    "duffing": ("sec:gui-duffing", "Duffing"),
-    "library": ("sec:gui-library", "Configuration library"),
-    "guide": ("sec:gui-guide", "Set-up guide"),
+    "home": ("sec:gui-home", N_("Home")),
+    "configuration": ("sec:gui-config", N_("Configuration")),
+    "calibration": ("sec:gui-calibration", N_("Calibration")),
+    "processing": ("sec:gui-processing", N_("Processing")),
+    "results": ("sec:gui-results", N_("Results")),
+    "damping": ("sec:gui-damping", N_("Damping")),
+    "duffing": ("sec:gui-duffing", N_("Duffing")),
+    "library": ("sec:gui-library", N_("Configuration library")),
+    "guide": ("sec:gui-guide", N_("Set-up guide")),
 }
 
 BROWSERS = {"msedge", "chrome", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
@@ -71,8 +73,21 @@ def expected_locations() -> list[Path]:
     return out
 
 
-def find_manual() -> Path | None:
-    """The compiled manual, or None when there is none yet."""
+# the manual in the language of the interface, when it exists (pt_BR has none yet: English)
+MANUAL_BY_LANGUAGE = {"fr": "slosh_manual_fr.pdf"}
+
+
+def find_manual(language: str | None = None) -> Path | None:
+    """The compiled manual — in ``language`` (default: that of the interface) when there is one,
+    else the English one — or None when there is none yet."""
+    from . import i18n
+    lang = language or i18n.language()
+    own = MANUAL_BY_LANGUAGE.get(lang)
+    if own:
+        for p in expected_locations():
+            q = p.with_name(own) if p.name == MANUAL_PDF else None
+            if q is not None and q.is_file():
+                return q
     for p in expected_locations():
         if p.is_file():
             return p

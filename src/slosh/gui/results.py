@@ -27,6 +27,8 @@ MATLAB, a spreadsheet) are plotted together with the results: the dialog of
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import warnings
 from pathlib import Path
 
@@ -78,8 +80,8 @@ from .results_eta import (color_limit, continuous_profile, has_eta, load_eta, po
                           zeta_limit)
 from .tables import TABLE_EXT, TableError, write_table
 
-TABLE_FILTER = ("Data and tables (*.dat *.txt *.csv *.xlsx *.xlsm);;Result files (*.dat);;"
-                "Excel (*.xlsx *.xlsm);;CSV (*.csv);;All files (*)")
+TABLE_FILTER = (tr("Data and tables (*.dat *.txt *.csv *.xlsx *.xlsm);;Result files (*.dat);;"
+                "Excel (*.xlsx *.xlsm);;CSV (*.csv);;All files (*)"))
 
 HOVER_RADIUS_PX = 25
 FONT = {"font.family": ["Arial", "DejaVu Sans"], "font.size": 9.5,
@@ -219,9 +221,9 @@ class HoverTool:
             self._hide()
             return
         i, j, z = hit
-        xs = f"ξ = {f.xi[j]:.1f} mm" if f.xi_mm else f"ξ/w = {f.xi[j]:.3f}"
-        ts = f"t = {f.t[i]:.3f} s" if f.t_s else f"frame {f.t[i]:.0f}"
-        zs = f"ζ = {z:+.2f} mm  (η = {z + f.h_mm:.2f} mm)" if np.isfinite(z) else "ζ = — (not detected)"
+        xs = tr("ξ = {xi:.1f} mm").format(xi=f.xi[j]) if f.xi_mm else f"ξ/w = {f.xi[j]:.3f}"
+        ts = f"t = {f.t[i]:.3f} s" if f.t_s else tr("frame {t:.0f}").format(t=f.t[i])
+        zs = tr("ζ = {z:+.2f} mm  (η = {v:.2f} mm)").format(z=z, v=z + f.h_mm) if np.isfinite(z) else tr("ζ = — (not detected)")
         self.marker.set_data([f.xi[j]], [f.t[i]])
         self.marker.set_visible(True)
         self.annot.xy = (f.xi[j], f.t[i])
@@ -240,9 +242,9 @@ class ResultsPage(QWidget):
     replay_requested = Signal(object, str)     # result folder, frequency: the replay of the Processing page
 
     # point of a response curve -> what it opens (view key, menu text)
-    POINT_VIEWS = (("s_cm_x", "CM X time series"), ("s_cm_y", "CM Y time series"), ("s_tank", "Tank motion"),
-                   ("s_hysteresis", "Hysteresis loop (CM × tank)"), ("s_eta", "Free surface η(x, t)"),
-                   ("s_eta_profile", "Free surface profile η(x)"))
+    POINT_VIEWS = (("s_cm_x", tr("CM X time series")), ("s_cm_y", tr("CM Y time series")), ("s_tank", tr("Tank motion")),
+                   ("s_hysteresis", tr("Hysteresis loop (CM × tank)")), ("s_eta", tr("Free surface η(x, t)")),
+                   ("s_eta_profile", tr("Free surface profile η(x)")))
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -276,23 +278,23 @@ class ResultsPage(QWidget):
 
     # ================================================================ layout
     def _build_left(self) -> QWidget:
-        title = QLabel("Data")
+        title = QLabel(tr("Data"))
         title.setObjectName("section")
-        self.add_folder_button = QPushButton("Add folder…")
-        self.add_folder_button.setToolTip("A result folder (slosh or MATLAB names). A folder without .dat "
-                                          "files adds each of its sub-folders that has some.")
+        self.add_folder_button = QPushButton(tr("Add folder…"))
+        self.add_folder_button.setToolTip(tr("A result folder (slosh or MATLAB names). A folder without .dat "
+                                          "files adds each of its sub-folders that has some."))
         self.add_folder_button.clicked.connect(self._choose_folder)
-        self.add_files_button = QPushButton("Add files…")
-        self.add_files_button.setToolTip("Result files (.dat), or tables from elsewhere — .dat, .txt, .csv, "
+        self.add_files_button = QPushButton(tr("Add files…"))
+        self.add_files_button.setToolTip(tr("Result files (.dat), or tables from elsewhere — .dat, .txt, .csv, "
                                           ".xlsx (a paper,\nMATLAB, a spreadsheet) — to plot together with "
-                                          "the results. Each file is its own entry.")
+                                          "the results. Each file is its own entry."))
         self.add_files_button.clicked.connect(self._choose_files)
-        self.remove_button = QPushButton("Remove")
+        self.remove_button = QPushButton(tr("Remove"))
         self.remove_button.clicked.connect(self.remove_selected)
-        self.clear_button = QPushButton("Clear all")
+        self.clear_button = QPushButton(tr("Clear all"))
         self.clear_button.clicked.connect(self.clear)
-        self.reload_button = QPushButton("Reload")
-        self.reload_button.setToolTip("Read the files again (e.g. after a new processing)")
+        self.reload_button = QPushButton(tr("Reload"))
+        self.reload_button.setToolTip(tr("Read the files again (e.g. after a new processing)"))
         self.reload_button.clicked.connect(self.reload_all)
         r1 = QHBoxLayout()
         r1.addWidget(self.add_folder_button)
@@ -309,16 +311,16 @@ class ResultsPage(QWidget):
         self.set_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.set_list.customContextMenuRequested.connect(self._set_menu)
         self.set_list.itemChanged.connect(self._set_changed)
-        hint = QLabel("Tick = shown · double-click = rename · right-click = colour, columns of a table.\n"
-                      "You can also drop folders or .dat, .csv, .xlsx files here.")
+        hint = QLabel(tr("Tick = shown · double-click = rename · right-click = colour, columns of a table.\n"
+                      "You can also drop folders or .dat, .csv, .xlsx files here."))
         hint.setObjectName("mutedText")
         hint.setWordWrap(True)
 
-        self.items_title = QLabel("Frequencies")
+        self.items_title = QLabel(tr("Frequencies"))
         self.items_title.setObjectName("section")
-        self.items_all = QPushButton("All")
+        self.items_all = QPushButton(tr("All"))
         self.items_all.clicked.connect(lambda: self._check_items(True))
-        self.items_none = QPushButton("None")
+        self.items_none = QPushButton(tr("None"))
         self.items_none.clicked.connect(lambda: self._check_items(False))
         ih = QHBoxLayout()
         ih.addWidget(self.items_title)
@@ -351,28 +353,28 @@ class ResultsPage(QWidget):
         self.view_box.setMinimumWidth(300)
         self.view_box.setMaxVisibleItems(24)
         self.view_box.currentIndexChanged.connect(self._view_changed)
-        self.errors_box = QCheckBox("Error bars")
+        self.errors_box = QCheckBox(tr("Error bars"))
         self.errors_box.setChecked(True)
-        self.peaks_box = QCheckBox("Peaks")
-        self.peaks_box.setToolTip("Mark one maximum and one minimum per cycle (time series)\n"
-                                  "and show their mean and spread below the plot.")
-        self.align_box = QCheckBox("Align start")
-        self.align_box.setToolTip("Time series: start every curve at t = 0 (the steady windows of\n"
-                                  "different frequencies are at different times in the videos)")
-        self.legend_box = QCheckBox("Legend")
+        self.peaks_box = QCheckBox(tr("Peaks"))
+        self.peaks_box.setToolTip(tr("Mark one maximum and one minimum per cycle (time series)\n"
+                                  "and show their mean and spread below the plot."))
+        self.align_box = QCheckBox(tr("Align start"))
+        self.align_box.setToolTip(tr("Time series: start every curve at t = 0 (the steady windows of\n"
+                                  "different frequencies are at different times in the videos)"))
+        self.legend_box = QCheckBox(tr("Legend"))
         self.legend_box.setChecked(True)
-        self.diff_box = QCheckBox("Difference to")
-        self.diff_box.setToolTip("A panel under the plot with every curve minus the same curve of the reference\n"
+        self.diff_box = QCheckBox(tr("Difference to"))
+        self.diff_box.setToolTip(tr("A panel under the plot with every curve minus the same curve of the reference\n"
                                  "set (same frequency, same sub-curve), with its mean, rms and maximum. The\n"
-                                 "reference is interpolated at the x of the other curve, never extrapolated.")
+                                 "reference is interpolated at the x of the other curve, never extrapolated."))
         self.ref_box = QComboBox()
-        self.ref_box.setToolTip("The reference set of the difference")
+        self.ref_box.setToolTip(tr("The reference set of the difference"))
         self.ref_box.setMinimumWidth(120)
         self.ref_box.currentIndexChanged.connect(lambda _i: self.diff_box.isChecked() and self.redraw())
         for c in (self.errors_box, self.peaks_box, self.align_box, self.legend_box, self.diff_box):
             c.toggled.connect(lambda _on: self.redraw())
-        self.back_button = QPushButton("← back")
-        self.back_button.setToolTip("Back to the response curve")
+        self.back_button = QPushButton(tr("← back"))
+        self.back_button.setToolTip(tr("Back to the response curve"))
         self.back_button.clicked.connect(self.go_back)
         self.back_button.hide()
 
@@ -381,21 +383,21 @@ class ResultsPage(QWidget):
         self.canvas.setMinimumSize(300, 220)
         self.toolbar = _Toolbar(self.canvas, self)
         self.toolbar.setIconSize(self.toolbar.iconSize() * 0.85)
-        self.save_button = QPushButton("Save figure…")
-        self.save_button.setToolTip("PDF, SVG, EPS or PNG with a white background: presets for a report, an\n"
-                                    "article (one or two columns, LaTeX fonts) or slides")
+        self.save_button = QPushButton(tr("Save figure…"))
+        self.save_button.setToolTip(tr("PDF, SVG, EPS or PNG with a white background: presets for a report, an\n"
+                                    "article (one or two columns, LaTeX fonts) or slides"))
         self.save_button.clicked.connect(self._save_figure)
-        self.export_button = QPushButton("Export data…")
-        self.export_button.setToolTip("The curves of this plot as columns (x, y, error of each) in .csv, .xlsx "
+        self.export_button = QPushButton(tr("Export data…"))
+        self.export_button.setToolTip(tr("The curves of this plot as columns (x, y, error of each) in .csv, .xlsx "
                                       "or .dat:\nto plot them in another program, or to edit them and load them "
-                                      "back here (Add files…)")
+                                      "back here (Add files…)"))
         self.export_button.clicked.connect(self._export_data)
         self.hover = HoverTool(self.canvas, self.toolbar, self._set_readout)
         self.canvas.mpl_connect("button_press_event", self._on_click)
 
         bar = QHBoxLayout()
         bar.addWidget(self.back_button)
-        bar.addWidget(QLabel("Plot:"))
+        bar.addWidget(QLabel(tr("Plot:")))
         bar.addWidget(self.view_box, 1)
         bar.addWidget(self.errors_box)
         bar.addWidget(self.peaks_box)
@@ -406,20 +408,20 @@ class ResultsPage(QWidget):
         # η(x) at one instant: which frame, and the detected samples under the curve
         self.instant_slider = QSlider(Qt.Horizontal)
         self.instant_slider.setRange(0, 0)
-        self.instant_slider.setToolTip("Instant of the profile (← / → one frame, Page Up / Down ten)")
+        self.instant_slider.setToolTip(tr("Instant of the profile (← / → one frame, Page Up / Down ten)"))
         self.instant_slider.setPageStep(10)
         self.instant_slider.valueChanged.connect(self._instant_changed)
         self.instant_label = QLabel(" ")
         self.instant_label.setMinimumWidth(190)
-        self.points_box = QCheckBox("Detected points")
-        self.points_box.setToolTip("The samples of the detection under the curve: one per pixel column,\n"
+        self.points_box = QCheckBox(tr("Detected points"))
+        self.points_box.setToolTip(tr("The samples of the detection under the curve: one per pixel column,\n"
                                    "heights in whole pixels (steps). The curve goes through the centre\n"
-                                   "of each step.")
+                                   "of each step."))
         self.points_box.toggled.connect(lambda _on: self.redraw())
         self.instant_row = QWidget()
         ir = QHBoxLayout(self.instant_row)
         ir.setContentsMargins(0, 0, 0, 0)
-        ir.addWidget(QLabel("Instant:"))
+        ir.addWidget(QLabel(tr("Instant:")))
         ir.addWidget(self.instant_slider, 1)
         ir.addWidget(self.instant_label)
         ir.addWidget(self.points_box)
@@ -481,9 +483,9 @@ class ResultsPage(QWidget):
                 continue
             added.append(self._add_set(scan_folder(f, label if f == folder else None)))
         if not candidates and not quiet:
-            self.message.emit(f"No .dat files in {folder} or in its sub-folders.")
+            self.message.emit(tr("No .dat files in {folder} or in its sub-folders.").format(folder=folder))
         elif added:
-            self.message.emit("Loaded: " + ", ".join(f"{s.label} ({s.summary()})" for s in added))
+            self.message.emit(tr("Loaded: ") + ", ".join(f"{s.label} ({s.summary()})" for s in added))
         self._sets_changed(new=added)
         return added
 
@@ -493,10 +495,10 @@ class ResultsPage(QWidget):
         added, tables, problems = [], [], []
         for p in map(Path, files):
             if not p.is_file():
-                problems.append(f"{p.name}: not found")
+                problems.append(tr("{name}: not found").format(name=p.name))
                 continue
             if p.suffix.lower() not in TABLE_EXT + (".xls",):
-                problems.append(f"{p.name}: not a .dat, .txt, .csv or .xlsx file")
+                problems.append(tr("{name}: not a .dat, .txt, .csv or .xlsx file").format(name=p.name))
                 continue
             self.last_dir = p.parent
             if self.find_set(p) is not None:
@@ -515,9 +517,9 @@ class ResultsPage(QWidget):
             added.append(self._add_set(rs))
             tables.append(rs)
         if problems:
-            self.message.emit("Not loaded: " + "; ".join(problems))
+            self.message.emit(tr("Not loaded: ") + "; ".join(problems))
         elif tables and not (ask and len(tables) == 1):
-            self.message.emit("Loaded: " + ", ".join(f"{s.label} ({s.summary()})" for s in tables))
+            self.message.emit(tr("Loaded: ") + ", ".join(f"{s.label} ({s.summary()})" for s in tables))
         self._sets_changed(new=added)
         if ask and len(tables) == 1:
             self.open_table_dialog(tables[0], new=True)
@@ -642,17 +644,17 @@ class ResultsPage(QWidget):
             return
         rs = self.sets[self.set_list.row(it)]
         m = QMenu(self)
-        a_table = m.addAction("Columns and plot…") if rs.is_table else None
-        a_color = m.addAction("Change colour…")
-        a_rename = m.addAction("Rename")
-        a_open = m.addAction("Show in file explorer")
+        a_table = m.addAction(tr("Columns and plot…")) if rs.is_table else None
+        a_color = m.addAction(tr("Change colour…"))
+        a_rename = m.addAction(tr("Rename"))
+        a_open = m.addAction(tr("Show in file explorer"))
         m.addSeparator()
-        a_remove = m.addAction("Remove")
+        a_remove = m.addAction(tr("Remove"))
         a = m.exec(self.set_list.mapToGlobal(pos))
         if a is not None and a is a_table:
             self.open_table_dialog(rs)
         elif a is a_color:
-            c = QColorDialog.getColor(QColor(rs.color), self, f"Colour of {rs.label}")
+            c = QColorDialog.getColor(QColor(rs.color), self, tr("Colour of {label}").format(label=rs.label))
             if c.isValid():
                 rs.color = c.name()
                 self._sets_changed()
@@ -667,12 +669,12 @@ class ResultsPage(QWidget):
 
     # ---------------------------------------------------------------- dialogs / drops
     def _choose_folder(self):
-        p = QFileDialog.getExistingDirectory(self, "Add a result folder", str(self.last_dir or Path.home()))
+        p = QFileDialog.getExistingDirectory(self, tr("Add a result folder"), str(self.last_dir or Path.home()))
         if p:
             self.add_folder(p)
 
     def _choose_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add files", str(self.last_dir or Path.home()), TABLE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Add files"), str(self.last_dir or Path.home()), TABLE_FILTER)
         if files:
             self.add_files(files, ask=True)
 
@@ -712,7 +714,7 @@ class ResultsPage(QWidget):
             it.setData(v.key, Qt.UserRole)
             if visible and not any(s.has_view(v) for s in visible):
                 it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
-                it.setToolTip("No loaded data for this plot")
+                it.setToolTip(tr("No loaded data for this plot"))
             model.appendRow(it)
         self.view_box.blockSignals(True)
         self.view_box.setModel(model)
@@ -764,7 +766,7 @@ class ResultsPage(QWidget):
         self.ref_box.setVisible(can)
         if view.group == "response":
             return
-        self.items_title.setText("Frequencies" if view.group == "series" else "Files")
+        self.items_title.setText(tr("Frequencies") if view.group == "series" else tr("Files"))
         avail = available_items(view, self.sets)
         if view.group == "other" and not avail:
             self.items_box.setVisible(False)          # only tables: they are always drawn
@@ -883,12 +885,13 @@ class ResultsPage(QWidget):
 
         if not curves:
             if not self.sets:
-                msg = ("No data loaded.\n\nAdd a result folder, .dat files or tables (.csv, .xlsx)\n"
-                       "on the left (or drop them here).")
+                msg = (tr("No data loaded.\n\nAdd a result folder, .dat files or tables (.csv, .xlsx)\n"
+                       "on the left (or drop them here)."))
             elif view.group != "response" and not self.selected_items():
-                msg = "Tick one or more " + ("frequencies" if view.group == "series" else "files") + " on the left."
+                msg = (tr("Tick one or more frequencies on the left.") if view.group == "series"
+                       else tr("Tick one or more files on the left."))
             else:
-                msg = "The visible data has nothing for this plot."
+                msg = tr("The visible data has nothing for this plot.")
             if errors:
                 msg += "\n\n" + "\n".join(errors)
             ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
@@ -940,7 +943,7 @@ class ResultsPage(QWidget):
             title += f"  —  {freq_label(items[0])}"
         if show_title:
             ax.set_title(title, color=colors["text"], fontsize=10.5 * k, fontweight="bold")
-        xlabel = "Time from the start of the window (s)" if align else view.xlabel
+        xlabel = tr("Time from the start of the window (s)") if align else view.xlabel
         ax.set_ylabel(view.ylabel, color=colors["text"])
         if axd is not None:
             self._draw_differences(axd, view, colors, is_resp, k)
@@ -953,9 +956,9 @@ class ResultsPage(QWidget):
                             labelcolor=colors["text"], loc="best")
             leg.get_frame().set_linewidth(0.5)
         if errors:
-            self.message.emit("Some files could not be read: " + "; ".join(errors))
+            self.message.emit(tr("Some files could not be read: ") + "; ".join(errors))
         if self.diff_box.isChecked() and self._can_compare() and not self.diffs and curves:
-            self.peak_stats.append("Difference: no curve of the other sets matches one of the reference.")
+            self.peak_stats.append(tr("Difference: no curve of the other sets matches one of the reference."))
         fig.tight_layout()
         return hover
 
@@ -996,7 +999,7 @@ class ResultsPage(QWidget):
         ref = self.ref_box.currentText()
         axd.set_ylabel(f"Δ {view.y_short}" + (f" ({view.unit.strip()})" if view.unit.strip() else ""),
                        color=colors["text"])
-        axd.text(0.995, 0.96, f"minus {ref}", transform=axd.transAxes, ha="right", va="top",
+        axd.text(0.995, 0.96, tr("minus {ref}").format(ref=ref), transform=axd.transAxes, ha="right", va="top",
                  color=colors["text"], alpha=0.7, fontsize=8 * k)
 
     # ---------------------------------------------------------------- η(x, t)
@@ -1018,11 +1021,11 @@ class ResultsPage(QWidget):
             try:
                 field = load_eta(folder, f)
             except Exception as e:  # noqa: BLE001 — shown on the plot
-                self.message.emit(f"η of {f} could not be read: {e}")
+                self.message.emit(tr("η of {f} could not be read: {e}").format(f=f, e=e))
         if field is None:
-            msg = ("Tick a frequency on the left." if not self.selected_items() else
-                   "No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
-                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on).")
+            msg = (tr("Tick a frequency on the left.") if not self.selected_items() else
+                   tr("No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
+                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on)."))
             ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
                     color=colors["text"], alpha=0.7, fontsize=10)
             ax.set_xticks([])
@@ -1035,22 +1038,20 @@ class ResultsPage(QWidget):
                        vmin=-lim, vmax=lim, interpolation="nearest",
                        extent=(field.xi[0], field.xi[-1], field.t[0], field.t[-1]))
         cb = fig.colorbar(im, ax=ax, pad=0.015, use_gridspec=True)
-        cb.set_label("ζ = η − h (mm)", color=colors["text"])
+        cb.set_label(tr("ζ = η − h (mm)"), color=colors["text"])
         cb.ax.tick_params(colors=colors["text"], direction="in")
         cb.outline.set_edgecolor(colors["text"])
         cb.outline.set_linewidth(0.6)
         ax.set_xlabel(field.xlabel, color=colors["text"])
         ax.set_ylabel(field.tlabel, color=colors["text"])
         if show_title:
-            ax.set_title(f"Free surface η(x, t)  —  {freq_label(f)}  ·  {rs.label}", color=colors["text"],
+            ax.set_title(tr("Free surface η(x, t)  —  {freq_label}  ·  {label}").format(freq_label=freq_label(f), label=rs.label), color=colors["text"],
                          fontsize=10.5 * k, fontweight="bold")
         nan = 100 * float(np.mean(~np.isfinite(field.zeta)))
-        self.peak_stats.append(f"{rs.label} · {freq_label(f)}:  mean level h = {field.h_mm:.2f} mm  ·  colour "
-                               f"scale ±{lim:.2f} mm (99 % of |ζ|)  ·  {field.zeta.shape[0]} frames × "
-                               f"{field.zeta.shape[1]} positions  ·  {nan:.2f} % not detected  ·  {field.source.name}")
+        self.peak_stats.append(tr("{label} · {freq_label}:  mean level h = {h_mm:.2f} mm  ·  colour scale ±{lim:.2f} mm (99 % of |ζ|)  ·  {shape} frames × {shape2} positions  ·  {nan:.2f} % not detected  ·  {name}").format(label=rs.label, freq_label=freq_label(f), h_mm=field.h_mm, lim=lim, shape=field.zeta.shape[0], shape2=field.zeta.shape[1], nan=nan, name=field.source.name))
         if len(src) > 1:
-            self.peak_stats.append("One frequency at a time: the first one ticked is shown ("
-                                   + ", ".join(f"{s.label} · {freq_label(x)}" for s, x in src[1:]) + " not shown).")
+            self.peak_stats.append(tr("One frequency at a time: the first one ticked is shown ({others} not shown).")
+                                   .format(others=", ".join(f"{s.label} · {freq_label(x)}" for s, x in src[1:])))
         fig.tight_layout()
         return {"ax": ax, "image": field}
 
@@ -1065,12 +1066,12 @@ class ResultsPage(QWidget):
         try:
             field = load_eta(folder, f)
         except Exception as e:  # noqa: BLE001 — shown on the plot
-            self.message.emit(f"η of {f} could not be read: {e}")
+            self.message.emit(tr("η of {f} could not be read: {e}").format(f=f, e=e))
             return None
         return None if field is None else (rs, f, field)
 
     def _instant_text(self, field, i: int) -> str:
-        t = f"t = {field.t[i]:.3f} s" if field.t_s else f"frame {field.t[i]:.0f}"
+        t = f"t = {field.t[i]:.3f} s" if field.t_s else tr("frame {t:.0f}").format(t=field.t[i])
         return f"{t}  ({i + 1} / {field.t.size})"
 
     def _draw_eta_profile(self, fig: Figure, colors: dict, k: float, show_title: bool, saving: bool):
@@ -1080,9 +1081,9 @@ class ResultsPage(QWidget):
         self._style_axes(ax, colors)
         got = self._eta_field()
         if got is None:
-            msg = ("Tick a frequency on the left." if not self.selected_items() else
-                   "No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
-                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on).")
+            msg = (tr("Tick a frequency on the left.") if not self.selected_items() else
+                   tr("No η(x, t) for the frequencies ticked.\n\nIt is saved with the results "
+                   "(result_<f>.npz, and eta_profile_<f>.dat when\n[output] save_eta is on)."))
             ax.text(0.5, 0.5, msg, ha="center", va="center", transform=ax.transAxes,
                     color=colors["text"], alpha=0.7, fontsize=10)
             ax.set_xticks([])
@@ -1111,32 +1112,29 @@ class ResultsPage(QWidget):
         pts = None
         if self.points_box.isChecked():
             pts, = ax.plot(p.x_points, p.zeta_points + h, ".", ms=2.2 * g, color=colors["text"], alpha=0.35,
-                           ls="none", label="detected (one per pixel column)")
+                           ls="none", label=tr("detected (one per pixel column)"))
         meas = np.where(p.measured, p.zeta, np.nan) + h
         gap = np.where(~p.measured, p.zeta, np.nan) + h
-        line, = ax.plot(p.x, meas, lw=1.6 * g, color=color, label="free surface")
+        line, = ax.plot(p.x, meas, lw=1.6 * g, color=color, label=tr("free surface"))
         bridge, = ax.plot(p.x, gap, lw=1.2 * g, color=color, ls="--", alpha=0.8)
         ax.set_xlim(0.0, 1.0)
         ax.set_xticks([0.0, 1.0])
         ax.set_xticklabels(["0", "L"])
         ax.set_ylim(h - lim, h + lim)
         ax.set_xlabel("x", color=colors["text"])
-        ax.set_ylabel("η (mm)", color=colors["text"])
+        ax.set_ylabel(tr("η (mm)"), color=colors["text"])
         title = None
         if show_title:
-            title = ax.set_title(f"Free surface η(x)  —  {freq_label(f)}  ·  {rs.label}  ·  "
-                                 f"{self._instant_text(field, i).split('  (')[0]}",
+            title = ax.set_title(tr("Free surface η(x)  —  {freq_label}  ·  {label}  ·  {split}").format(freq_label=freq_label(f), label=rs.label, split=self._instant_text(field, i).split('  (')[0]),
                                  color=colors["text"], fontsize=10.5 * k, fontweight="bold")
         if self.points_box.isChecked() and self.legend_box.isChecked():
             leg = ax.legend(loc="upper right", fontsize=8 * k, frameon=False)
             for t in leg.get_texts():
                 t.set_color(colors["text"])
         self.peak_stats.append(
-            f"{rs.label} · {freq_label(f)}:  mean level h = {h:.2f} mm  ·  continuous curve through the centre "
-            f"of each step of the detection (monotone cubic), only where the surface was detected  ·  "
-            f"{field.zeta.shape[0]} frames × {field.zeta.shape[1]} positions  ·  {field.source.name}")
+            tr("{label} · {freq_label}:  mean level h = {h:.2f} mm  ·  continuous curve through the centre of each step of the detection (monotone cubic), only where the surface was detected  ·  {shape} frames × {shape2} positions  ·  {name}").format(label=rs.label, freq_label=freq_label(f), h=h, shape=field.zeta.shape[0], shape2=field.zeta.shape[1], name=field.source.name))
         if len(self._eta_sources()) > 1:
-            self.peak_stats.append("One frequency at a time: the first one ticked is shown.")
+            self.peak_stats.append(tr("One frequency at a time: the first one ticked is shown."))
         fig.tight_layout()
         if not saving:
             self._prof = {"field": field, "frac": frac, "line": line, "bridge": bridge, "points": pts,
@@ -1149,7 +1147,7 @@ class ResultsPage(QWidget):
         """The gaps of the detection bridged at this instant, after the time (they are dashed)."""
         if p.gaps:
             self.instant_label.setText(self.instant_label.text()
-                                       + f"  ·  {p.gaps} gap{'s' if p.gaps != 1 else ''} bridged (dashed)")
+                                       + (tr('  ·  {gaps} gaps bridged (dashed)') if p.gaps != 1 else tr('  ·  {gaps} gap bridged (dashed)')).format(gaps=p.gaps))
 
     def _instant_changed(self, i: int):
         """Moves the profile to another frame without drawing the whole figure again."""
@@ -1165,8 +1163,7 @@ class ResultsPage(QWidget):
         if pr["points"] is not None:
             pr["points"].set_data(p.x_points, p.zeta_points + h)
         if pr["title"] is not None:
-            pr["title"].set_text(f"Free surface η(x)  —  {freq_label(pr['freq'])}  ·  {pr['rs'].label}  ·  "
-                                 f"{self._instant_text(field, i).split('  (')[0]}")
+            pr["title"].set_text(tr("Free surface η(x)  —  {freq_label}  ·  {label}  ·  {split}").format(freq_label=freq_label(pr['freq']), label=pr['rs'].label, split=self._instant_text(field, i).split('  (')[0]))
         self.instant_label.setText(self._instant_text(field, i))
         self._set_gap_note(p)
         self.canvas.draw_idle()
@@ -1175,7 +1172,7 @@ class ResultsPage(QWidget):
         """The continuous curve of the instant shown: x / L and η (mm); and the detected samples."""
         pr = self._prof
         if pr is None:
-            self.message.emit("Nothing to export: the plot is empty.")
+            self.message.emit(tr("Nothing to export: the plot is empty."))
             return None
         field = pr["field"]
         i = min(max(self.instant_slider.value(), 0), field.t.size - 1)
@@ -1183,15 +1180,15 @@ class ResultsPage(QWidget):
         h = field.h_mm
         when = self._instant_text(field, i).split("  (")[0]
         who = f"{pr['rs'].label} · {freq_label(pr['freq'])} · {when}"
-        names = [f"{who}: x / L (curve)", f"{who}: η (mm, curve)", f"{who}: bridges a gap (1/0)",
-                 f"{who}: x / L (detected)", f"{who}: η (mm, detected)"]
+        names = [tr("{who}: x / L (curve)").format(who=who), tr("{who}: η (mm, curve)").format(who=who), tr("{who}: bridges a gap (1/0)").format(who=who),
+                 tr("{who}: x / L (detected)").format(who=who), tr("{who}: η (mm, detected)").format(who=who)]
         cols = [p.x, p.zeta + h, (~p.measured).astype(float), p.x_points, p.zeta_points + h]
         try:
             out = write_table(Path(path), names, cols)
         except (OSError, TableError) as e:
-            self.message.emit(f"Not exported: {e}")
+            self.message.emit(tr("Not exported: {e}").format(e=e))
             return None
-        self.message.emit(f"Profile exported ({when}): {out}")
+        self.message.emit(tr("Profile exported ({when}): {out}").format(when=when, out=out))
         return out
 
     # ---------------------------------------------------------------- a point of a response curve -> its video
@@ -1210,7 +1207,7 @@ class ResultsPage(QWidget):
         rs = self.sets[c.set_index]
         freq = self.freq_at(rs, float(s["x"][i]))
         if freq is None:
-            self.message.emit(f"{rs.label}: no time series of Ω = {s['x'][i]:.3f} in this folder.")
+            self.message.emit(tr("{label}: no time series of Ω = {s:.3f} in this folder.").format(label=rs.label, s=s['x'][i]))
             return
         h = self.canvas.height()
         pos = self.canvas.mapToGlobal(QPoint(int(ev.x / self.canvas.devicePixelRatioF()),
@@ -1245,12 +1242,12 @@ class ResultsPage(QWidget):
             a.triggered.connect(lambda _c=False, k=key: self.open_frequency(freq, k))
         m.addSeparator()
         idx = self.replay_lookup(folder, freq) if self.replay_lookup is not None else None
-        a = m.addAction("Replay in Processing (this session)")
+        a = m.addAction(tr("Replay in Processing (this session)"))
         a.setEnabled(idx is not None)
-        a.setToolTip("" if idx is not None else "Only for videos processed since the program was opened")
+        a.setToolTip("" if idx is not None else tr("Only for videos processed since the program was opened"))
         a.triggered.connect(lambda: self.replay_requested.emit(folder, freq))
         video = self.video_lookup(folder, freq) if self.video_lookup is not None else None
-        a = m.addAction("Open the video")
+        a = m.addAction(tr("Open the video"))
         a.setEnabled(video is not None)
         if video is not None:
             a.setToolTip(str(video))
@@ -1291,13 +1288,11 @@ class ResultsPage(QWidget):
         st = pk.stats(c.y)
         u = view.unit
         name = c.label or view.y_short
-        per = (f" · period {st['period']:.3f} s ({1 / st['period']:.3f} Hz)"
+        per = (tr(" · period {st:.3f} s ({v:.3f} Hz)").format(st=st['period'], v=1 / st['period'])
                if np.isfinite(st["period"]) and st["period"] > 0 else "")
         sd = lambda v: f" (σ {v:.3f})" if np.isfinite(v) else ""  # noqa: E731
         self.peak_stats.append(
-            f"{name}:  {st['n_max']} maxima, mean {st['mean_max']:+.3f}{u}{sd(st['std_max'])}  ·  "
-            f"{st['n_min']} minima, mean {st['mean_min']:+.3f}{u}{sd(st['std_min'])}  ·  "
-            f"semi-amplitude {st['semi_amplitude']:.3f}{u}{per}")
+            tr("{name}:  {st} maxima, mean {st2:+.3f}{u}{sd}  ·  {st3} minima, mean {st4:+.3f}{u}{sd2}  ·  semi-amplitude {st5:.3f}{u}{per}").format(name=name, st=st['n_max'], st2=st['mean_max'], u=u, sd=sd(st['std_max']), st3=st['n_min'], st4=st['mean_min'], sd2=sd(st['std_min']), st5=st['semi_amplitude'], per=per))
         out = []
         for kind, idx in (("max", pk.i_max), ("min", pk.i_min)):
             out.append({"x": c.x[idx], "y": c.y[idx], "err": None, "curve": c, "kind": kind, "fmt": fmt})
@@ -1313,7 +1308,7 @@ class ResultsPage(QWidget):
             if view.group == "response":
                 xs = f"Ω = {x:.3f}"
             elif view.kind == "hysteresis":
-                xs = f"tank = {x:+.3f} mm"
+                xs = tr("tank = {x:+.3f} mm").format(x=x)
             elif view.group == "series":
                 xs = f"t = {x:.3f} s"
             else:
@@ -1330,8 +1325,8 @@ class ResultsPage(QWidget):
         return fmt
 
     def _set_readout(self, text: str):
-        self.readout.setText(text or "Move the mouse over the plot to read the values of the nearest point. "
-                                     "Zoom: magnifier tool (drag a box); Home: back to the full view.")
+        self.readout.setText(text or tr("Move the mouse over the plot to read the values of the nearest point. "
+                                     "Zoom: magnifier tool (drag a box); Home: back to the full view."))
 
     # ================================================================ session (what is reopened next time)
     def session_state(self) -> dict:
@@ -1420,7 +1415,7 @@ class ResultsPage(QWidget):
             return self._export_profile(Path(path))
         curves = self.plotted_curves()
         if not curves:
-            self.message.emit("Nothing to export: the plot is empty.")
+            self.message.emit(tr("Nothing to export: the plot is empty."))
             return None
         xname = view.xlabel if view.group != "other" else "x"
         yname = view.ylabel if view.group != "other" else "y"
@@ -1430,20 +1425,20 @@ class ResultsPage(QWidget):
             names += [f"{who}: {xname}", f"{who}: {yname}"]
             cols += [np.asarray(c.x, float), np.asarray(c.y, float)]
             if c.err is not None and np.any(np.isfinite(c.err)):
-                names.append(f"{who}: error")
+                names.append(tr("{who}: error").format(who=who))
                 cols.append(np.asarray(c.err, float))
         try:
             out = write_table(Path(path), names, cols)
         except (OSError, TableError) as e:
-            self.message.emit(f"Not exported: {e}")
+            self.message.emit(tr("Not exported: {e}").format(e=e))
             return None
-        self.message.emit(f"Data exported ({len(curves)} curve{'s' if len(curves) != 1 else ''}): {out}")
+        self.message.emit((tr('Data exported ({len} curves): {out}') if len(curves) != 1 else tr('Data exported ({len} curve): {out}')).format(len=len(curves), out=out))
         return out
 
     def _export_data(self):
         start = str((self.last_dir or Path.home()) / (self.current_view().key + ".csv"))
-        path, _ = QFileDialog.getSaveFileName(self, "Export the data of the plot", start,
-                                              "CSV (*.csv);;Excel (*.xlsx);;Text for MATLAB (*.dat)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Export the data of the plot"), start,
+                                              tr("CSV (*.csv);;Excel (*.xlsx);;Text for MATLAB (*.dat)"))
         if path:
             if Path(path).suffix.lower() not in (".csv", ".xlsx", ".dat"):
                 path += ".csv"
@@ -1456,7 +1451,7 @@ class ResultsPage(QWidget):
         dlg.remember()
         st = dlg.style()
         start = str((self.last_dir or Path.home()) / f"{self.current_view().key}.{st.fmt}")
-        path, _ = QFileDialog.getSaveFileName(self, "Save figure", start, f"{FORMATS[st.fmt]} (*.{st.fmt})")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save figure"), start, f"{tr(FORMATS[st.fmt])} (*.{st.fmt})")
         if path:
             self.save_figure(path, st)
 
@@ -1486,5 +1481,5 @@ class ResultsPage(QWidget):
             fig.tight_layout()                       # again: the texts changed size (LaTeX look)
             fig.savefig(path, facecolor="white", dpi=style.dpi)
         self.peak_stats, self.diffs = stats, diffs
-        self.message.emit(f"Figure saved: {path}")
+        self.message.emit(tr("Figure saved: {path}").format(path=path))
         return path

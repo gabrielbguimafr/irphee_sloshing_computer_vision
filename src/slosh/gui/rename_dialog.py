@@ -8,6 +8,8 @@ ticked. The files are renamed in place, never replaced.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -34,25 +36,21 @@ class RenameDialog(QDialog):
                  parent=None):
         """``names``: every name of the folder (to refuse a name already taken)."""
         super().__init__(parent)
-        self.setWindowTitle("Rename videos to the pattern")
+        self.setWindowTitle(tr("Rename videos to the pattern"))
         self.setMinimumSize(820, 320)
         self.folder = Path(folder)
         self.misnamed = list(misnamed)
         self.pattern = pattern
         self._names = {n.lower() for n in names}
 
-        series = (f"The videos of this series are named <b>{pattern.text}</b> ({pattern.source})."
-                  if pattern else "The videos of a series are named <b>&lt;prefix&gt;_&lt;freq&gt;.mp4</b>.")
-        top = QLabel(f"{series} These videos are outside it, so no configuration finds them "
-                     "(freq = Ω×1000 in 4 digits, <i>d</i> at the end for the free decay).<br><br>"
-                     "Renaming <b>changes the files on disk</b>: notes, spreadsheets or scripts that use the old "
-                     "names will not find them any more. Only the ticked rows are renamed; edit a new name with a "
-                     "double click.")
+        series = (tr("The videos of this series are named <b>{text}</b> ({source}).").format(text=pattern.text, source=pattern.source)
+                  if pattern else tr("The videos of a series are named <b>&lt;prefix&gt;_&lt;freq&gt;.mp4</b>."))
+        top = QLabel(tr("{series} These videos are outside it, so no configuration finds them (freq = Ω×1000 in 4 digits, <i>d</i> at the end for the free decay).<br><br>Renaming <b>changes the files on disk</b>: notes, spreadsheets or scripts that use the old names will not find them any more. Only the ticked rows are renamed; edit a new name with a double click.").format(series=series))
         top.setWordWrap(True)
         top.setTextFormat(Qt.RichText)
 
         self.table = QTableWidget(len(self.misnamed), 3)
-        self.table.setHorizontalHeaderLabels(["Video", "New name", "Why"])
+        self.table.setHorizontalHeaderLabels([tr("Video"), tr("New name"), tr("Why")])
         self.table.verticalHeader().hide()
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
@@ -78,7 +76,7 @@ class RenameDialog(QDialog):
         self.table.itemChanged.connect(self._changed)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        self.ok_button = QPushButton("Rename")
+        self.ok_button = QPushButton(tr("Rename"))
         self.buttons.addButton(self.ok_button, QDialogButtonBox.AcceptRole)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -116,9 +114,9 @@ class RenameDialog(QDialog):
         """Why the new name of ``row`` cannot be used ("" if it can)."""
         m, new = self.misnamed[row], self.new_name(row)
         if not new:
-            return "type the new name"
+            return tr("type the new name")
         if new == m.name:
-            return "same name"
+            return tr("same name")
         # the folder after the renaming: the other new names count, the old names of ticked rows are freed
         others = set(self._names) - {m.name.lower()}
         for r, o in enumerate(self.misnamed):
@@ -148,7 +146,7 @@ class RenameDialog(QDialog):
             why.setToolTip(why.text())
             n += self.is_ticked(r)
         self.table.blockSignals(False)
-        self.ok_button.setText(f"Rename {n} video{'s' if n != 1 else ''}" if n else "Rename")
+        self.ok_button.setText((tr('Rename {n} videos') if n != 1 else tr('Rename {n} video')).format(n=n) if n else tr("Rename"))
         self.ok_button.setEnabled(n > 0)
 
     def pairs(self) -> list[tuple[str, str]]:

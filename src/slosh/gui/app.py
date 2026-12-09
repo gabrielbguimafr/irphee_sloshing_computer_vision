@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import os
 import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QLibraryInfo, QSettings, QTimer, QTranslator
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .theme import apply_theme, saved_theme, stylesheet  # noqa: F401 (stylesheet: public API)
@@ -22,8 +24,8 @@ def _install_error_dialog():
     def hook(etype, value, tb):
         text = "".join(traceback.format_exception(etype, value, tb))
         try:
-            box = QMessageBox(QMessageBox.Critical, "slosh — unexpected error", f"{etype.__name__}: {value}")
-            box.setInformativeText("The operation was interrupted; the program is still open.")
+            box = QMessageBox(QMessageBox.Critical, tr("slosh — unexpected error"), f"{etype.__name__}: {value}")
+            box.setInformativeText(tr("The operation was interrupted; the program is still open."))
             box.setDetailedText(text)
             box.exec()
         except Exception:  # noqa: BLE001
@@ -31,6 +33,19 @@ def _install_error_dialog():
         previous(etype, value, tb)
 
     sys.excepthook = hook
+
+
+def _install_language(app) -> str:
+    """The language of the interface, before any page is built: View → Language, else the
+    system's (any Portuguese → pt_BR, any French → fr, else English). The standard buttons and
+    dialogs of Qt (Yes / No / Cancel, file dialogs) follow it with Qt's own translations."""
+    from .. import i18n
+    lang = i18n.init(QSettings("slosh", "slosh-gui").value("language", "auto"))
+    if lang != i18n.DEFAULT:
+        tr_qt = QTranslator(app)
+        if tr_qt.load(f"qtbase_{lang}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(tr_qt)
+    return lang
 
 
 def main(argv=None) -> int:
@@ -41,6 +56,7 @@ def main(argv=None) -> int:
     app.setApplicationName("slosh")
     app.setOrganizationName("slosh")
     app.setStyle("Fusion")
+    _install_language(app)                    # before the pages: their texts are read when they are built
     apply_theme(app, saved_theme())   # default: dark
     _install_error_dialog()
 
@@ -62,12 +78,11 @@ def main(argv=None) -> int:
         window.restore_session()              # where the last session left off
     if ws.problems:
         QMessageBox.warning(
-            window, "slosh — folders",
-            "The slosh folders could not be created:\n\n" + "\n".join(ws.problems)
-            + f"\n\nThe program works, but choose another folder for the results (Processing → Results folder…) "
-            f"or set the environment variable {ENV_HOME} to a folder you can write.")
+            window, tr("slosh — folders"),
+            tr("The slosh folders could not be created:\n\n") + "\n".join(ws.problems)
+            + tr("\n\nThe program works, but choose another folder for the results (Processing → Results folder…) or set the environment variable {ENV_HOME} to a folder you can write.").format(ENV_HOME=ENV_HOME))
     elif ws.created:
-        window.statusBar().showMessage(f"First run: slosh folders created in {ws.root}", 15000)
+        window.statusBar().showMessage(tr("First run: slosh folders created in {root}").format(root=ws.root), 15000)
 
     # only for automated launcher tests: quit by itself after N ms
     quit_ms = os.environ.get("SLOSH_GUI_TEST_QUIT_MS")

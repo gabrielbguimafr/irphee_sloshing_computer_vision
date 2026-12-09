@@ -14,6 +14,8 @@ still-water depth, since the volume of water does not change).
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,11 +38,11 @@ class EtaField:
 
     @property
     def xlabel(self) -> str:
-        return "Position ξ along the tank (mm)" if self.xi_mm else "Position ξ / tank width"
+        return tr("Position ξ along the tank (mm)") if self.xi_mm else tr("Position ξ / tank width")
 
     @property
     def tlabel(self) -> str:
-        return "Time (s)" if self.t_s else "Frame of the window"
+        return tr("Time (s)") if self.t_s else tr("Frame of the window")
 
     def value_at(self, x: float, t: float) -> tuple[int, int, float] | None:
         """(row, column, ζ) of the sample nearest to (x, t), or None outside."""

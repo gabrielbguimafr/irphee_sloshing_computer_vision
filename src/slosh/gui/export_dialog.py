@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import re
 from pathlib import Path
 
@@ -51,7 +53,7 @@ class ExportDialog(QDialog):
     def __init__(self, recordings, current: int = 0, frame: int = 0, folder: Path | None = None,
                  speed: float = 1.0, window_s: float = 10.0, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Export replay as video")
+        self.setWindowTitle(tr("Export replay as video"))
         self.recs = list(recordings)
         self.folder = default_dir(folder)
         self.window_s = window_s
@@ -69,15 +71,15 @@ class ExportDialog(QDialog):
         for s in (self.first, self.last):
             s.setMinimum(1)
             s.valueChanged.connect(self._update_info)
-        all_b = QPushButton("All")
-        all_b.setToolTip("Whole recording")
+        all_b = QPushButton(tr("All"))
+        all_b.setToolTip(tr("Whole recording"))
         all_b.clicked.connect(self._range_all)
-        here_b = QPushButton("From the current frame")
-        here_b.setToolTip("Start at the frame shown in the animation")
+        here_b = QPushButton(tr("From the current frame"))
+        here_b.setToolTip(tr("Start at the frame shown in the animation"))
         here_b.clicked.connect(lambda: self.first.setValue(self._frame + 1))
         rng = QHBoxLayout()
         rng.addWidget(self.first)
-        rng.addWidget(QLabel("to"))
+        rng.addWidget(QLabel(tr("to")))
         rng.addWidget(self.last)
         rng.addWidget(all_b)
         rng.addWidget(here_b)
@@ -85,21 +87,21 @@ class ExportDialog(QDialog):
 
         self.speed = QComboBox()
         for x in SPEEDS:
-            self.speed.addItem(f"{x:g}×" + ("  (real time)" if x == 1 else ""), x)
+            self.speed.addItem(f"{x:g}×" + (tr("  (real time)") if x == 1 else ""), x)
         self.speed.setCurrentIndex(SPEEDS.index(speed) if speed in SPEEDS else SPEEDS.index(1.0))
-        self.speed.setToolTip("Playback speed of the file. Above 60 frames per second of output,\n"
-                              "frames are skipped instead of raising the frame rate.")
+        self.speed.setToolTip(tr("Playback speed of the file. Above 60 frames per second of output,\n"
+                              "frames are skipped instead of raising the frame rate."))
         self.speed.currentIndexChanged.connect(self._update_info)
         self.scale = QComboBox()
         for x in SCALES:
             self.scale.addItem(f"{x:g}×", x)
-        self.scale.setToolTip("Size relative to the recorded image (the animation keeps the ROI at\n"
-                              "half resolution: 2× gives back about the original ROI size).")
+        self.scale.setToolTip(tr("Size relative to the recorded image (the animation keeps the ROI at\n"
+                              "half resolution: 2× gives back about the original ROI size)."))
         self.scale.currentIndexChanged.connect(self._update_info)
 
-        self.overlay = QCheckBox("Detection drawn on top (surface, walls, dots, CM)")
-        self.caption = QCheckBox("Caption line (run, frame, time, CM)")
-        self.traces = QCheckBox(f"CM X and CM Y traces under the frame ({window_s:g} s window)")
+        self.overlay = QCheckBox(tr("Detection drawn on top (surface, walls, dots, CM)"))
+        self.caption = QCheckBox(tr("Caption line (run, frame, time, CM)"))
+        self.traces = QCheckBox(tr("CM X and CM Y traces under the frame ({window_s:g} s window)").format(window_s=window_s))
         for c in (self.overlay, self.caption, self.traces):
             c.setChecked(True)
             c.toggled.connect(self._update_info)
@@ -111,7 +113,7 @@ class ExportDialog(QDialog):
 
         self.path = QLineEdit()
         self.path.textEdited.connect(lambda _t: setattr(self, "_path_edited", True))
-        browse = QPushButton("Browse…")
+        browse = QPushButton(tr("Browse…"))
         browse.clicked.connect(self._browse)
         ph = QHBoxLayout()
         ph.addWidget(self.path, 1)
@@ -122,19 +124,19 @@ class ExportDialog(QDialog):
         self.info.setWordWrap(True)
 
         form = QFormLayout(self)
-        form.addRow("Recording", self.rec_box)
-        form.addRow("Frames", rng)
-        form.addRow("Speed", self.speed)
-        form.addRow("Size", self.scale)
-        form.addRow("Show", self.overlay)
+        form.addRow(tr("Recording"), self.rec_box)
+        form.addRow(tr("Frames"), rng)
+        form.addRow(tr("Speed"), self.speed)
+        form.addRow(tr("Size"), self.scale)
+        form.addRow(tr("Show"), self.overlay)
         form.addRow("", self.caption)
         form.addRow("", self.traces)
-        form.addRow("File", ph)
+        form.addRow(tr("File"), ph)
         form.addRow("", self.info)
         bb = QDialogButtonBox(QDialogButtonBox.Cancel)
-        self.png_button = bb.addButton("Save current frame as PNG", QDialogButtonBox.ActionRole)
+        self.png_button = bb.addButton(tr("Save current frame as PNG"), QDialogButtonBox.ActionRole)
         self.png_button.clicked.connect(self._save_png)
-        self.export_button = bb.addButton("Export", QDialogButtonBox.AcceptRole)
+        self.export_button = bb.addButton(tr("Export"), QDialogButtonBox.AcceptRole)
         bb.accepted.connect(self._export)
         bb.rejected.connect(self.reject)
         form.addRow(bb)
@@ -173,11 +175,11 @@ class ExportDialog(QDialog):
     def _update_info(self, *_):
         rec = self.rec()
         if rec is None or not rec.count:
-            self.info.setText("This recording has no frames.")
+            self.info.setText(tr("This recording has no frames."))
             self.export_button.setEnabled(False)
             return
         if self.last.value() < self.first.value():
-            self.info.setText("The last frame comes before the first one.")
+            self.info.setText(tr("The last frame comes before the first one."))
             self.export_button.setEnabled(False)
             return
         o = self.options()
@@ -191,15 +193,15 @@ class ExportDialog(QDialog):
             w = _even(iw * o.scale)
             h = int(round(ih * w / iw)) + (CAPTION_H if o.caption else 0) \
                 + (2 * max(80, int(round(w * 0.18))) if o.traces else 0)
-            size = f"{w} × {_even(h)} px, "
-        skip = f", 1 frame in {step}" if step > 1 else ""
-        running = "" if rec.finished else "  The video is still being processed: only the frames recorded so far."
-        self.info.setText(f"{len(idx)} frames → {len(idx) / fps:.1f} s of video ({size}{fps:.3g} fps{skip}).{running}")
+            size = tr("{w} × {even} px, ").format(w=w, even=_even(h))
+        skip = tr(", 1 frame in {step}").format(step=step) if step > 1 else ""
+        running = "" if rec.finished else tr("  The video is still being processed: only the frames recorded so far.")
+        self.info.setText(tr("{len} frames → {v:.1f} s of video ({size}{fps:.3g} fps{skip}).{running}").format(len=len(idx), v=len(idx) / fps, size=size, fps=fps, skip=skip, running=running))
         self.export_button.setEnabled(True)
 
     def _browse(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Export replay as", self.path.text(),
-                                           "MP4 video (*.mp4);;AVI video (*.avi)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("Export replay as"), self.path.text(),
+                                           tr("MP4 video (*.mp4);;AVI video (*.avi)"))
         if p:
             self.path.setText(p)
             self._path_edited = True
@@ -225,7 +227,7 @@ class ExportDialog(QDialog):
     def _confirm_overwrite(self, p: Path) -> bool:
         if not p.exists():
             return True
-        return QMessageBox.question(self, "Export", f"{p.name} already exists. Replace it?") == QMessageBox.Yes
+        return QMessageBox.question(self, tr("Export"), tr("{name} already exists. Replace it?").format(name=p.name)) == QMessageBox.Yes
 
     def _export(self):
         rec, p = self.rec(), self._target()
@@ -233,8 +235,8 @@ class ExportDialog(QDialog):
             return
         o = self.options()
         total = len(frame_indices(rec.count, o, rec.fps))
-        dlg = QProgressDialog("Exporting the replay…", "Cancel", 0, total, self)
-        dlg.setWindowTitle("Export")
+        dlg = QProgressDialog(tr("Exporting the replay…"), tr("Cancel"), 0, total, self)
+        dlg.setWindowTitle(tr("Export"))
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(300)
 
@@ -247,7 +249,7 @@ class ExportDialog(QDialog):
             n = export_recording(rec, p, o, progress)
         except Exception as e:                       # noqa: BLE001 — shown to the user
             dlg.close()
-            QMessageBox.warning(self, "Export", f"The export failed:\n{e}")
+            QMessageBox.warning(self, tr("Export"), tr("The export failed:\n{e}").format(e=e))
             return
         dlg.close()
         if n == 0:                                   # cancelled
@@ -263,12 +265,12 @@ class ExportDialog(QDialog):
         i = min(self._frame, rec.count - 1)
         k = rec.k[i]
         start = str(self.folder / f"{_safe(rec.label)}_frame{k:05d}.png")
-        p, _ = QFileDialog.getSaveFileName(self, "Save frame as", start, "PNG image (*.png)")
+        p, _ = QFileDialog.getSaveFileName(self, tr("Save frame as"), start, tr("PNG image (*.png)"))
         if not p:
             return
         img = render_one(rec, i, self.options())
         if img is None or not img.save(p):
-            QMessageBox.warning(self, "Export", "The frame could not be saved.")
+            QMessageBox.warning(self, tr("Export"), tr("The frame could not be saved."))
             return
         self._remember(Path(p))
         self.output = Path(p)

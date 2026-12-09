@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from ..i18n import N_, tr
+
 from pathlib import Path
 
 import json
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -55,15 +57,31 @@ def _settings() -> QSettings:
 # Workflow steps: (name, tooltip, page key or None). Steps without a page are
 # shown disabled to make the direction of the integration visible.
 STEPS = [
-    ("Home", "Open the folder of the videos of a series and browse its files", "home"),
-    ("Configuration", "Videos, results folder, ROIs, detection and the runs of a test series", "configuration"),
-    ("Calibration", "Walls, dots, scale and still-water surface of the setup", "calibration"),
-    ("Processing", "Queue one or more videos and run the analysis with live feedback", "processing"),
-    ("Results", "Interactive plots of the .dat files, with overlay of several sets", "results"),
-    ("Damping", "Damping of the first mode: free decay (motor stopped) and effective damping per frequency",
+    (N_("Home"), N_("Open the folder of the videos of a series and browse its files"), "home"),
+    (N_("Configuration"), N_("Videos, results folder, ROIs, detection and the runs of a test series"), "configuration"),
+    (N_("Calibration"), N_("Walls, dots, scale and still-water surface of the setup"), "calibration"),
+    (N_("Processing"), N_("Queue one or more videos and run the analysis with live feedback"), "processing"),
+    (N_("Results"), N_("Interactive plots of the .dat files, with overlay of several sets"), "results"),
+    (N_("Damping"), N_("Damping of the first mode: free decay (motor stopped) and effective damping per frequency"),
      "damping"),
-    ("Duffing", "Duffing oscillator fitted to the response curve: the nonlinearity ε", "duffing"),
+    (N_("Duffing"), N_("Duffing oscillator fitted to the response curve: the nonlinearity ε"), "duffing"),
 ]
+
+
+class _Sidebar(QListWidget):
+    """The steps on the left: as wide as the longest step with its marks ("Processing 18/18  ✓") in
+    the language of the interface. Measured again when the theme changes its font (10.5 pt, theme.py)."""
+
+    def fit(self):
+        fm = self.fontMetrics()
+        widest = max(fm.horizontalAdvance(tr(name) + (" 88/88" if key == "processing" else "") + "  ⚠")
+                     for name, _tip, key in STEPS)
+        self.setFixedWidth(max(200, widest + 2 * (14 + 10) + 8))    # padding 14, margin 10 px a side, text margin
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if ev.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self.fit()
 
 
 class MainWindow(QMainWindow):
@@ -139,26 +157,26 @@ class MainWindow(QMainWindow):
                  "duffing": self.duffing}
         self._page_keys = {w: k for k, w in pages.items()}       # page -> its section of the manual
 
-        self.sidebar = QListWidget()
+        self.sidebar = _Sidebar()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(200)
         self.sidebar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         for row, (name, tip, key) in enumerate(STEPS):
-            it = QListWidgetItem(name)
-            it.setToolTip(tip)
+            it = QListWidgetItem(tr(name))
+            it.setToolTip(tr(tip))
             if key is None:
                 it.setFlags(it.flags() & ~Qt.ItemIsEnabled & ~Qt.ItemIsSelectable)
             else:
                 self.pages.addWidget(pages[key])
                 self._page_of_row[row] = pages[key]
             self.sidebar.addItem(it)
+        self.sidebar.fit()
         self.sidebar.setCurrentRow(0)
         self.sidebar.currentRowChanged.connect(self._show_step)
 
-        brand = QLabel("slosh")
+        brand = QLabel(tr("slosh"))
         brand.setObjectName("brand")
-        notice = QLabel("Greyed-out steps arrive in upcoming versions.")
-        notice.setToolTip("Calibration: for now run `slosh calibrate <config.toml>` in a terminal.")
+        notice = QLabel(tr("Greyed-out steps arrive in upcoming versions."))
+        notice.setToolTip(tr("Calibration: for now run `slosh calibrate <config.toml>` in a terminal."))
         notice.setObjectName("mutedText")
         notice.setWordWrap(True)
         notice.setVisible(any(key is None for *_x, key in STEPS))
@@ -205,7 +223,7 @@ class MainWindow(QMainWindow):
         self._progress: list = []
         self._folder_changed(None)
         self.setAcceptDrops(True)        # a folder (or a file of it) dropped on the window opens it
-        self.statusBar().showMessage("Ready. Start by opening the folder of the videos (Ctrl+O).")
+        self.statusBar().showMessage(tr("Ready. Start by opening the folder of the videos (Ctrl+O)."))
 
     def show_library(self):
         """The saved configurations: open one, use it, duplicate, import, remove."""
@@ -225,15 +243,15 @@ class MainWindow(QMainWindow):
 
     def _library_use(self, path):
         if self.processing.is_running():
-            QMessageBox.information(self, "Configuration library", "Processing is running: stop it first.")
+            QMessageBox.information(self, tr("Configuration library"), tr("Processing is running: stop it first."))
             return
         self.processing.load_config(path)
         self.show_step("Processing")
 
     def _show_history(self):
         if self.processing.cfg is None:
-            self.statusBar().showMessage("Load a configuration on the Processing page first: the history is in its "
-                                         "results folder.", 8000)
+            self.statusBar().showMessage(tr("Load a configuration on the Processing page first: the history is in its "
+                                         "results folder."), 8000)
             return
         self.processing.show_history()
 
@@ -242,62 +260,63 @@ class MainWindow(QMainWindow):
         self.processing.export_replay()
 
     def _menus(self):
-        m = self.menuBar().addMenu("&File")
-        m.addAction(QAction("&Open the videos folder…", self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
-        m.addAction(QAction("&Refresh", self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
+        m = self.menuBar().addMenu(tr("&File"))
+        m.addAction(QAction(tr("&Open the videos folder…"), self, shortcut=QKeySequence.Open, triggered=self.home.choose_folder))
+        m.addAction(QAction(tr("&Refresh"), self, shortcut=QKeySequence.Refresh, triggered=self.home.refresh))
         m.addSeparator()
-        m.addAction(QAction("Configuration &library…", self, shortcut="Ctrl+L", triggered=self.show_library))
-        m.addAction(QAction("&Export replay…", self, shortcut="Ctrl+E", triggered=self._export_replay))
-        m.addAction(QAction("Processing &history…", self, triggered=self._show_history))
+        m.addAction(QAction(tr("Configuration &library…"), self, shortcut="Ctrl+L", triggered=self.show_library))
+        m.addAction(QAction(tr("&Export replay…"), self, shortcut="Ctrl+E", triggered=self._export_replay))
+        m.addAction(QAction(tr("Processing &history…"), self, triggered=self._show_history))
         m.addSeparator()
-        m.addAction(QAction("&Quit", self, shortcut=QKeySequence("Ctrl+Q"), triggered=self.close))   # (none on Windows)
+        m.addAction(QAction(tr("&Quit"), self, shortcut=QKeySequence("Ctrl+Q"), triggered=self.close))   # (none on Windows)
 
-        g = self.menuBar().addMenu("&Go")
-        self.palette_action = QAction("&Go to… (command palette)", self, shortcut=QKeySequence("Ctrl+K"),
+        g = self.menuBar().addMenu(tr("&Go"))
+        self.palette_action = QAction(tr("&Go to… (command palette)"), self, shortcut=QKeySequence("Ctrl+K"),
                                       triggered=self.show_palette)
         self.palette_action.setShortcutContext(Qt.ApplicationShortcut)
         g.addAction(self.palette_action)
         g.addSeparator()
         for i, (name, _tip, key) in enumerate(STEPS):
             if key is not None:
-                a = QAction(name, self, shortcut=QKeySequence(f"Ctrl+{i + 1}"))
+                a = QAction(tr(name), self, shortcut=QKeySequence(f"Ctrl+{i + 1}"))
                 a.setShortcutContext(Qt.ApplicationShortcut)
                 a.triggered.connect(lambda _c=False, n=name: self.show_step(n))
                 g.addAction(a)
 
-        v = self.menuBar().addMenu("&View")
-        mt = v.addMenu("&Theme")
+        v = self.menuBar().addMenu(tr("&View"))
+        mt = v.addMenu(tr("&Theme"))
         self._theme_group = QActionGroup(self)
         self._theme_group.setExclusive(True)
         current = saved_theme()
         for key, name in THEMES.items():
-            a = QAction(name, self, checkable=True, checked=(key == current))
+            a = QAction(tr(name), self, checkable=True, checked=(key == current))
             a.setData(key)
             self._theme_group.addAction(a)
             mt.addAction(a)
         self._theme_group.triggered.connect(lambda a: self.set_theme(a.data()))
+        self._build_language_menu(v)
         # "Follow the system" tracks a Windows theme change while the window is open
         hints = QApplication.styleHints()
         if hasattr(hints, "colorSchemeChanged"):
             hints.colorSchemeChanged.connect(self._system_theme_changed)
 
-        hm = self.menuBar().addMenu("&Help")
-        self.manual_action = QAction("&Manual", self, shortcut=QKeySequence("F1"), triggered=self.show_manual)
+        hm = self.menuBar().addMenu(tr("&Help"))
+        self.manual_action = QAction(tr("&Manual"), self, shortcut=QKeySequence("F1"), triggered=self.show_manual)
         self.manual_action.setShortcutContext(Qt.ApplicationShortcut)    # F1 from any page
-        self.manual_action.setToolTip("Open the slosh manual (PDF)")
+        self.manual_action.setToolTip(tr("Open the slosh manual (PDF)"))
         hm.addAction(self.manual_action)
-        self.page_help_action = QAction("This &page in the manual", self, shortcut=QKeySequence("Shift+F1"),
+        self.page_help_action = QAction(tr("This &page in the manual"), self, shortcut=QKeySequence("Shift+F1"),
                                         triggered=self.show_page_help)
         self.page_help_action.setShortcutContext(Qt.ApplicationShortcut)
         hm.addAction(self.page_help_action)
-        self.shortcuts_action = QAction("&Keyboard shortcuts", self, shortcut=QKeySequence("Ctrl+/"),
+        self.shortcuts_action = QAction(tr("&Keyboard shortcuts"), self, shortcut=QKeySequence("Ctrl+/"),
                                         triggered=self.show_shortcuts)
         self.shortcuts_action.setShortcutContext(Qt.ApplicationShortcut)
         hm.addAction(self.shortcuts_action)
         hm.addSeparator()
-        hm.addAction(QAction("&Check installation…", self, triggered=self.check_installation))
+        hm.addAction(QAction(tr("&Check installation…"), self, triggered=self.check_installation))
         hm.addSeparator()
-        hm.addAction(QAction("&About slosh", self, triggered=self._about))
+        hm.addAction(QAction(tr("&About slosh"), self, triggered=self._about))
 
         # "?" at the right end of the menu bar: the section of the page shown
         self.help_button = QToolButton()
@@ -316,8 +335,8 @@ class MainWindow(QMainWindow):
     def _update_page_help(self):
         from ..manual import SECTIONS
         sec = SECTIONS.get(self.current_page_key())
-        what = f"the {sec[1]} page" if sec else "this page"
-        tip = f"Help on {what}: opens the manual at its section (Shift+F1)"
+        what = tr("the {page} page").format(page=tr(sec[1])) if sec else tr("this page")
+        tip = tr("Help on {what}: opens the manual at its section (Shift+F1)").format(what=what)
         self.help_button.setToolTip(tip)
         self.page_help_action.setStatusTip(tip)
 
@@ -336,6 +355,58 @@ class MainWindow(QMainWindow):
         from .doctor_dialog import DoctorDialog
         DoctorDialog(self.processing.cfg_path, parent=self).exec()
 
+    # ---------------------------------------------------------------- language of the interface
+    def _build_language_menu(self, view_menu):
+        """View → Language: automatic (the system's) or one of the languages; at the next start."""
+        from .. import i18n
+        ml = view_menu.addMenu(tr("&Language"))
+        self._language_group = QActionGroup(self)
+        self._language_group.setExclusive(True)
+        saved = str(_settings().value("language", "auto") or "auto")
+        system = i18n.LANGUAGES[i18n.system_language()]
+        choices = [("auto", tr("Automatic (the system's: {language})").format(language=system))]
+        choices += [(code, name) for code, name in i18n.LANGUAGES.items()]   # each in its own language
+        for code, text in choices:
+            a = QAction(text, self, checkable=True, checked=(code == saved))
+            a.setData(code)
+            self._language_group.addAction(a)
+            ml.addAction(a)
+        self._language_group.triggered.connect(lambda a: self.set_language(a.data()))
+
+    def set_language(self, code: str):
+        """Saves the language; the pages are built with it at the next start (offered now)."""
+        from .. import i18n
+        _settings().setValue("language", code)
+        new = i18n.resolve(code)
+        if new == i18n.language():
+            self.statusBar().showMessage(tr("Language: {language}").format(language=i18n.LANGUAGES[new]), 5000)
+            return
+        box = QMessageBox(QMessageBox.Question, tr("Language"),
+                          tr("The interface will be in {language} at the next start of slosh.").format(
+                              language=i18n.LANGUAGES[new]), parent=self)
+        restart = box.addButton(tr("Restart now"), QMessageBox.AcceptRole)
+        box.addButton(tr("Later"), QMessageBox.RejectRole)
+        if self._exec_box(box) is not None and box.clickedButton() is restart:
+            self.restart()
+
+    @staticmethod
+    def _exec_box(box):
+        return box.exec()                       # replaced in the tests
+
+    def restart(self) -> bool:
+        """Closes the window (with its usual questions) and starts slosh again (the session is reopened)."""
+        import sys
+        from PySide6.QtCore import QProcess
+        if not self.close():                    # unsaved changes kept, or a processing not stopped
+            return False
+        args = [a for a in sys.argv[1:] if a.startswith("-")]
+        if sys.argv and sys.argv[0].endswith(("slosh-gui", "slosh-gui.exe")):
+            QProcess.startDetached(sys.argv[0], args)
+        else:
+            QProcess.startDetached(sys.executable, ["-m", "slosh.gui.app", *args])
+        QApplication.instance().quit()
+        return True
+
     def set_theme(self, theme: str):
         # save BEFORE applying: applying emits colorSchemeChanged, and the
         # handler below must already see the new choice (otherwise it would
@@ -346,7 +417,8 @@ class MainWindow(QMainWindow):
             effective = apply_theme(QApplication.instance(), theme)
         finally:
             self._applying_theme = False
-        self.statusBar().showMessage(f"Theme: {THEMES[theme]}" + (f" ({effective})" if theme == "system" else ""), 4000)
+        shown = tr(THEMES[theme]) + (f" ({tr(THEMES.get(effective, effective))})" if theme == "system" else "")
+        self.statusBar().showMessage(tr("Theme: {theme}").format(theme=shown), 4000)
         self._update_sidebar(self._progress)
 
     def _system_theme_changed(self, *_):
@@ -373,15 +445,15 @@ class MainWindow(QMainWindow):
             it = self.sidebar.item(row)
             s = by_name.get(name)
             if s is None:
-                it.setText(name)
-                it.setToolTip(tip)
+                it.setText(tr(name))
+                it.setToolTip(tr(tip))
                 it.setData(Qt.ForegroundRole, None)
                 it.setData(Qt.UserRole, None)
                 continue
             extra = ""
             if name == "Processing" and "/" in s.text:
                 extra = " " + s.text.split()[-2 if s.text.endswith("✓") else -1]
-            it.setText(f"{name}{extra}  {STEP_MARK.get(s.state, '')}")
+            it.setText(f"{tr(name)}{extra}  {STEP_MARK.get(s.state, '')}")
             it.setToolTip(f"{s.text}\n\n{s.tip}" if s.tip else s.text)
             it.setData(Qt.UserRole, s.state)
             it.setForeground(colors.get(s.state, muted if s.state == "off" else text))
@@ -411,8 +483,9 @@ class MainWindow(QMainWindow):
         out: list[Command] = []
         for i, (name, tip, key) in enumerate(STEPS):
             if key is not None:
-                out.append(Command(f"Go to {name}", lambda n=name: self.show_step(n), "Page",
-                                   PAGE_WORDS.get(name, ""), f"Ctrl+{i + 1}", tip=tip))
+                out.append(Command(tr("Go to {name}").format(name=tr(name)), lambda n=name: self.show_step(n),
+                                   tr("Page"), PAGE_WORDS.get(name, "") + " " + name, f"Ctrl+{i + 1}",
+                                   tip=tr(tip)))
         # the menus (File, View → Theme, Help)
         def walk(menu, path):
             for a in menu.actions():
@@ -428,24 +501,28 @@ class MainWindow(QMainWindow):
         p, r = self.processing, self.results
         on = lambda f: (lambda: (self.show_step("Processing"), f()))  # noqa: E731
         out += [
-            Command("Start processing (the ticked videos)", on(p.start), "Processing", "processar iniciar start run",
+            Command(tr("Start processing (the ticked videos)"), on(p.start), tr("Processing"), "processar iniciar start run",
                     enabled=p.start_button.isEnabled()),
-            Command("Stop processing", on(p.stop), "Processing", "parar stop", enabled=p.stop_button.isEnabled()),
-            Command("Tick every video", on(p.all_button.click), "Processing", "selecionar todos all"),
-            Command("Tick the videos not processed", on(p.new_button.click), "Processing", "nao processados new"),
-            Command("Tick the outdated videos", on(p.tick_outdated), "Processing", "desatualizados outdated stale",
+            Command(tr("Stop processing"), on(p.stop), tr("Processing"), "parar stop", enabled=p.stop_button.isEnabled()),
+            Command(tr("Tick every video"), on(p.all_button.click), tr("Processing"), "selecionar todos all"),
+            Command(tr("Tick the videos not processed"), on(p.new_button.click), tr("Processing"),
+                    "nao processados new"),
+            Command(tr("Tick the outdated videos"), on(p.tick_outdated), tr("Processing"),
+                    "desatualizados outdated stale",
                     enabled=bool(p._outdated)),
-            Command("Summary of the last run", on(p.show_summary), "Processing", "resumo summary",
+            Command(tr("Summary of the last run"), on(p.show_summary), tr("Processing"), "resumo summary",
                     enabled=p.summary_button.isEnabled()),
-            Command("Save the configuration", lambda: (self.show_step("Configuration"), self.configuration.save()),
-                    "Configuration", "salvar save", "Ctrl+S", enabled=self.configuration.doc is not None),
-            Command("New configuration…", lambda: (self.show_step("Configuration"), self.configuration.new()),
-                    "Configuration", "nova novo new"),
+            Command(tr("Save the configuration"),
+                    lambda: (self.show_step("Configuration"), self.configuration.save()),
+                    tr("Configuration"), "salvar save", "Ctrl+S", enabled=self.configuration.doc is not None),
+            Command(tr("New configuration…"), lambda: (self.show_step("Configuration"), self.configuration.new()),
+                    tr("Configuration"), "nova novo new"),
         ]
         from .results_data import VIEWS
         for v in VIEWS:
-            out.append(Command(f"Plot: {v.title}", lambda k=v.key: (self.show_step("Results"), r.select_view(k)),
-                               "Results", f"grafico plot {v.key} {v.y_short}"))
+            out.append(Command(tr("Plot: {title}").format(title=tr(v.title)),
+                               lambda k=v.key: (self.show_step("Results"), r.select_view(k)),
+                               tr("Results"), f"grafico plot {v.key} {v.y_short} {v.title}"))
         # the videos of the configuration of Processing
         cfg = p.cfg
         if cfg is not None:
@@ -458,30 +535,31 @@ class MainWindow(QMainWindow):
                 head = f"{f} · Ω {om:.3f}" if om == om else f
                 words = f"{f} {om:.3f} omega frequencia frequence video"
                 has = find_processed(cfg.output_data, f) is not None
-                out.append(Command(f"{head} — in the queue", lambda f=f: self._queue_row(f), "Video", words))
-                out.append(Command(f"{head} — CM X series", lambda f=f: self._results_frequency(f, "s_cm_x"),
-                                   "Video", words + " serie temporal cm", enabled=has))
-                out.append(Command(f"{head} — free surface η(x, t)", lambda f=f: self._results_frequency(f, "s_eta"),
-                                   "Video", words + " eta superficie surface espaco tempo",
+                out.append(Command(tr("{head} — in the queue").format(head=head), lambda f=f: self._queue_row(f),
+                                   tr("Video"), words))
+                out.append(Command(tr("{head} — CM X series").format(head=head),
+                                   lambda f=f: self._results_frequency(f, "s_cm_x"), tr("Video"), words + " serie temporal cm", enabled=has))
+                out.append(Command(tr("{head} — free surface η(x, t)").format(head=head),
+                                   lambda f=f: self._results_frequency(f, "s_eta"), tr("Video"), words + " eta superficie surface espaco tempo",
                                    enabled=has and has_eta(cfg.output_data, f)))
                 if p.replay_index(cfg.output_data, f) is not None:
-                    out.append(Command(f"{head} — replay", lambda f=f: self._show_replay(cfg.output_data, f),
-                                       "Video", words + " replay animacao"))
+                    out.append(Command(tr("{head} — replay").format(head=head),
+                                       lambda f=f: self._show_replay(cfg.output_data, f), tr("Video"), words + " replay animacao"))
                 video = p.video_of(cfg.output_data, f)
                 if video is not None:
                     from PySide6.QtCore import QUrl
                     from PySide6.QtGui import QDesktopServices
-                    out.append(Command(f"{head} — open the video", lambda v=video: QDesktopServices.openUrl(
-                        QUrl.fromLocalFile(str(v))), "Video", words + " abrir player"))
+                    out.append(Command(tr("{head} — open the video").format(head=head), lambda v=video: QDesktopServices.openUrl(
+                        QUrl.fromLocalFile(str(v))), tr("Video"), words + " abrir player"))
         # recent folders and configurations
         from .home import recent_folders
         for folder in recent_folders()[:10]:
-            out.append(Command(f"Open folder {Path(folder).name}  —  {folder}",
+            out.append(Command(tr("Open folder {name}  —  {folder}").format(name=Path(folder).name, folder=folder),
                                lambda d=folder: (self.show_step("Home"), self.home.open_folder(Path(d))),
-                               "Folder", "abrir pasta recent recente", enabled=Path(folder).is_dir()))
+                               tr("Folder"), "abrir pasta recent recente", enabled=Path(folder).is_dir()))
         for c in p._config_paths()[:20]:
-            out.append(Command(f"Use configuration {Path(c).stem}", lambda c=c: self._library_use(c),
-                               "Configuration", f"usar usar config {Path(c).parent.name}"))
+            out.append(Command(tr("Use configuration {name}").format(name=Path(c).stem), lambda c=c: self._library_use(c),
+                               tr("Configuration"), f"usar usar config {Path(c).parent.name}"))
         return out
 
     def _tick_from_home(self, cfg_path, codes: list):
@@ -489,15 +567,15 @@ class MainWindow(QMainWindow):
         p = self.processing
         if p.is_running():
             self.show_step("Processing")
-            self.statusBar().showMessage("A video is being processed: wait for it, or stop it, before ticking "
-                                         "others.", 8000)
+            self.statusBar().showMessage(tr("A video is being processed: wait for it, or stop it, before ticking "
+                                         "others."), 8000)
             return
         from .processing import _same_dir
         if p.cfg_path is None or not _same_dir(Path(p.cfg_path), Path(cfg_path)):
             p.load_config(cfg_path)
         n = p.tick(list(codes))
         self.show_step("Processing")
-        self.statusBar().showMessage(f"{n} video{'s' if n != 1 else ''} ticked: press Start.", 8000)
+        self.statusBar().showMessage((tr('{n} videos ticked: press Start.') if n != 1 else tr('{n} video ticked: press Start.')).format(n=n), 8000)
 
     def _results_view_from_home(self, folder, view: str):
         folder = Path(folder)
@@ -565,12 +643,12 @@ class MainWindow(QMainWindow):
         if name is not None:
             self.show_step(name)
         if missing:
-            self.statusBar().showMessage("Not found since the last session: " + "; ".join(missing[:3])
+            self.statusBar().showMessage(tr("Not found since the last session: ") + "; ".join(missing[:3])
                                          + (" …" if len(missing) > 3 else ""), 12000)
         return missing
 
     def _folder_changed(self, folder: Path | None):
-        self.setWindowTitle(f"slosh — {folder}" if folder else "slosh")
+        self.setWindowTitle(tr("slosh — {folder}").format(folder=folder) if folder else tr("slosh"))
         if folder is None:
             self._update_sidebar([])
         if folder:
@@ -609,9 +687,9 @@ class MainWindow(QMainWindow):
         if c.doc is not None and c.doc.path and Path(c.doc.path).resolve() == Path(cfg_path).resolve():
             if c.dirty:
                 QMessageBox.information(
-                    self, "Calibration saved",
-                    "[calibration] of the configuration was updated on disk, but the Configuration page has "
-                    "unsaved changes to the same file. Saving them there writes its own [calibration] values.")
+                    self, tr("Calibration saved"),
+                    tr("[calibration] of the configuration was updated on disk, but the Configuration page has "
+                    "unsaved changes to the same file. Saving them there writes its own [calibration] values."))
             else:
                 c.open(cfg_path, force=True)
 
@@ -624,7 +702,7 @@ class MainWindow(QMainWindow):
         if self.processing.show_replay(folder, freq):
             self.show_step("Processing")
         else:
-            self.statusBar().showMessage(f"No recording of {freq} in this session.", 8000)
+            self.statusBar().showMessage(tr("No recording of {freq} in this session.").format(freq=freq), 8000)
 
     def show_step(self, name: str):
         """Selects a workflow step by name ("Home", "Processing"…)."""
@@ -690,19 +768,16 @@ class MainWindow(QMainWindow):
         p = self.processing
         if p.is_running():
             self.show_step("Processing")
-            self.statusBar().showMessage("A video is being processed: stop it or wait before changing the "
-                                         "configuration.", 8000)
+            self.statusBar().showMessage(tr("A video is being processed: stop it or wait before changing the "
+                                         "configuration."), 8000)
             return
         matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
         if not matches:
-            what = (f"{codes[0]}" if len(codes) == 1 else f"{len(codes)} selected videos" if codes
-                    else f"the videos of {folder.name}")
+            what = (f"{codes[0]}" if len(codes) == 1 else tr("{len} selected videos").format(len=len(codes)) if codes
+                    else tr("the videos of {name}").format(name=folder.name))
             ans = QMessageBox.question(
-                self, "No configuration for these videos",
-                f"No configuration uses the videos of {folder.name}, so {what} cannot be processed yet.\n\n"
-                "A configuration says, for each video, the steady-state window to analyse, and gives the tank, "
-                "the water depth, the regions and the calibration. The set-up guide takes you through it step by "
-                "step, then opens Processing.\n\nCreate one now?",
+                self, tr("No configuration for these videos"),
+                tr("No configuration uses the videos of {name}, so {what} cannot be processed yet.\n\nA configuration says, for each video, the steady-state window to analyse, and gives the tank, the water depth, the regions and the calibration. The set-up guide takes you through it step by step, then opens Processing.\n\nCreate one now?").format(name=folder.name, what=what),
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
             if ans == QMessageBox.Yes:
                 self.start_new_config(folder, codes)
@@ -721,8 +796,7 @@ class MainWindow(QMainWindow):
         p.load_config(chosen)                          # with the results folder chosen in the dialog
         n = p.tick(wanted)                             # also the videos already processed
         self.show_step("Processing")
-        self.statusBar().showMessage(f"Processing: {chosen.name} (videos of {folder.name}), {n} ticked — press "
-                                     f"Start. Results in {p.cfg.output_data if p.cfg else '?'}", 10000)
+        self.statusBar().showMessage(tr("Processing: {name} (videos of {name2}), {n} ticked — press Start. Results in {v}").format(name=chosen.name, name2=folder.name, n=n, v=p.cfg.output_data if p.cfg else '?'), 10000)
 
     def process_decay(self, folder, videos):
         """Home → free-decay videos (…d): they give the damping, not a point of the response
@@ -737,26 +811,24 @@ class MainWindow(QMainWindow):
         matches = [c for c in config_candidates(folder) if config_matches_folder(c, folder)]
         if not matches:
             ans = QMessageBox.question(
-                self, "Free-decay video",
-                f"{videos[0].name} is a free-decay video: it is processed on the Damping page, with the "
-                f"configuration of the series (its calibration and regions).\n\nNo configuration uses the videos of "
-                f"{folder.name} yet. Create one now (set-up guide)?",
+                self, tr("Free-decay video"),
+                tr("{name} is a free-decay video: it is processed on the Damping page, with the configuration of the series (its calibration and regions).\n\nNo configuration uses the videos of {name2} yet. Create one now (set-up guide)?").format(name=videos[0].name, name2=folder.name),
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
             if ans == QMessageBox.Yes:
                 self.start_new_config(folder)
             return
         if p.cfg_path is None or not any(Path(p.cfg_path).resolve() == m.resolve() for m in matches):
             if p.is_running():
-                self.statusBar().showMessage("A video is being processed: wait or stop it first.", 8000)
+                self.statusBar().showMessage(tr("A video is being processed: wait or stop it first."), 8000)
                 return
             p.load_config(matches[0])                  # the Damping page follows the configuration of Processing
         self.show_step("Damping")
         d = self.damping
         found = d.select_video(videos[0])
-        rest = f" ({len(videos) - 1} more: choose them there one after the other)" if len(videos) > 1 else ""
+        rest = tr(" ({v} more: choose them there one after the other)").format(v=len(videos) - 1) if len(videos) > 1 else ""
         self.statusBar().showMessage(
-            (f"Damping: {videos[0].name} chosen — press Process (the whole video, a few minutes){rest}" if found else
-             f"Damping: {videos[0].name} is not next to the runs of {Path(p.cfg_path).name}: use Other video…"),
+            (tr("Damping: {name} chosen — press Process (the whole video, a few minutes){rest}").format(name=videos[0].name, rest=rest) if found else
+             tr("Damping: {name} is not next to the runs of {name2}: use Other video…").format(name=videos[0].name, name2=Path(p.cfg_path).name)),
             12000)
 
     # ------------------------------------------------------------------ set-up guide
@@ -778,11 +850,11 @@ class MainWindow(QMainWindow):
             bar.select(Path(base))
             bar.depth.setFocus()
             bar.depth.selectAll()
-            self.statusBar().showMessage(f"Set the water depth of the new series, then Copy its settings "
-                                         f"(from {Path(base).stem})", 10000)
+            self.statusBar().showMessage(tr("Set the water depth of the new series, then Copy its settings (from {stem})").format(stem=Path(base).stem), 10000)
             return
         self._guide_codes = list(codes or [])
-        self.guide.start(f"New configuration{f' for {Path(folder).name}' if folder else ''}",
+        self.guide.start(tr("New configuration for {name}").format(name=Path(folder).name) if folder
+                         else tr("New configuration"),
                          "tank" if pattern is not None else "videos")
 
     def complete_config(self, path: Path, missing, tick, folder=None):
@@ -792,7 +864,7 @@ class MainWindow(QMainWindow):
             return
         self.configuration.add_runs(list(missing))
         self._guide_codes = list(tick)
-        self.guide.start(f"Completing {Path(path).name}", "runs")
+        self.guide.start(tr("Completing {name}").format(name=Path(path).name), "runs")
 
     def fix_config(self, path, step: str):
         """Processing → *Fix*: the guide at the step that fixes what the configuration misses."""
@@ -804,7 +876,7 @@ class MainWindow(QMainWindow):
             if not self.configuration.open(path):
                 return
         self._guide_codes = [j.freq for j in self.processing.queue.jobs if j.checked]
-        self.guide.start(f"Completing {Path(path).name}", step)
+        self.guide.start(tr("Completing {name}").format(name=Path(path).name), step)
 
     def _guide_checks(self) -> dict:
         c = self.configuration.guide_checks()
@@ -822,9 +894,9 @@ class MainWindow(QMainWindow):
                 probs = readiness.check(cfg)
                 c["calibration"] = next((q.text for q in probs if q.step == "calibration"), None)
             except Exception as e:  # noqa: BLE001
-                c["calibration"] = f"The saved file could not be read: {e}"
+                c["calibration"] = tr("The saved file could not be read: {e}").format(e=e)
         else:
-            c["calibration"] = "Save the configuration first (step 6)"
+            c["calibration"] = tr("Save the configuration first (step 6)")
         c["process"] = None
         return c
 
@@ -860,15 +932,14 @@ class MainWindow(QMainWindow):
             return
         p = self.processing
         if p.is_running():
-            self.statusBar().showMessage("A video is being processed: wait or stop it first.", 8000)
+            self.statusBar().showMessage(tr("A video is being processed: wait or stop it first."), 8000)
             return
         p.load_config(doc.path)
         codes = self._guide_codes or [j.freq for j in p.queue.jobs]
         n = p.tick(codes)
         self.guide.close_guide()
         self.show_step("Processing")
-        self.statusBar().showMessage(f"{Path(doc.path).name}: {n} video{'s' if n != 1 else ''} ticked — press "
-                                     "Start to process them.", 10000)
+        self.statusBar().showMessage((tr('{name}: {n} videos ticked — press Start to process them.') if n != 1 else tr('{name}: {n} video ticked — press Start to process them.')).format(name=Path(doc.path).name, n=n), 10000)
 
     @staticmethod
     def _exec_process_dialog(dlg) -> int:
@@ -884,7 +955,7 @@ class MainWindow(QMainWindow):
         target = drop_target(self._dropped(ev))
         if target is not None:
             ev.acceptProposedAction()
-            self.statusBar().showMessage(f"Drop to open {target[0]}")
+            self.statusBar().showMessage(tr("Drop to open {target}").format(target=target[0]))
 
     def dragLeaveEvent(self, ev):  # noqa: N802
         self.statusBar().clearMessage()
@@ -898,7 +969,7 @@ class MainWindow(QMainWindow):
         The Results page keeps its own drops (they add data to the plots)."""
         target = drop_target(paths)
         if target is None:
-            self.statusBar().showMessage("Nothing to open: the dropped items are not on this computer", 6000)
+            self.statusBar().showMessage(tr("Nothing to open: the dropped items are not on this computer"), 6000)
             return False
         folder, name = target
         self.home.open_folder(folder, select=name)
@@ -913,7 +984,7 @@ class MainWindow(QMainWindow):
 
     def _running_changed(self, running: bool):
         row = next(r for r, s in enumerate(STEPS) if s[0] == "Processing")
-        self.sidebar.item(row).setText("Processing   ●" if running else "Processing")
+        self.sidebar.item(row).setText(tr("Processing   ●") if running else tr("Processing"))
 
     def _busy(self) -> bool:
         """Work running in a thread (processing, decay video, calibration)."""
@@ -928,10 +999,10 @@ class MainWindow(QMainWindow):
         if not self._closing:
             if self.processing.is_running():
                 ans = QMessageBox.question(
-                    self, "Processing is running",
-                    "A video is being processed. Stop the processing and quit?\n\n"
+                    self, tr("Processing is running"),
+                    tr("A video is being processed. Stop the processing and quit?\n\n"
                     "Videos already finished keep their results; the ones being processed are not saved. "
-                    "The window closes as soon as the processing has stopped.",
+                    "The window closes as soon as the processing has stopped."),
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                 if ans != QMessageBox.Yes:
                     ev.ignore()
@@ -946,7 +1017,7 @@ class MainWindow(QMainWindow):
             self.calibration.request_stop()
             self.pages.setEnabled(False)              # nothing new can start meanwhile
             self.sidebar.setEnabled(False)
-            self.statusBar().showMessage("Stopping… the window closes as soon as the processing has stopped.")
+            self.statusBar().showMessage(tr("Stopping… the window closes as soon as the processing has stopped."))
             self._close_timer.start()
             ev.ignore()
             return
@@ -964,9 +1035,6 @@ class MainWindow(QMainWindow):
 
     def _about(self):
         QMessageBox.about(
-            self, "About slosh",
-            f"<b>slosh</b> v{__version__}<br><br>"
-            "Liquid sloshing analysis with computer vision: tank tracking, free-surface "
-            "detection, centre of mass, phase lag and response curves.<br><br>"
-            "Method: Bäuerlein &amp; Avila (2021), <i>J. Fluid Mech.</i> 925, A22.",
+            self, tr("About slosh"),
+            tr("<b>slosh</b> v{version__}<br><br>Liquid sloshing analysis with computer vision: tank tracking, free-surface detection, centre of mass, phase lag and response curves.<br><br>Method: Bäuerlein &amp; Avila (2021), <i>J. Fluid Mech.</i> 925, A22.").format(version__=__version__),
         )

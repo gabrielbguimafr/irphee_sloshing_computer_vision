@@ -618,7 +618,9 @@ prints which keys to rename and the Configuration page rewrites them on save.
 The interface has a sidebar with the steps \menu{Home}, \menu{Configuration},
 \menu{Calibration}, \menu{Processing}, \menu{Results}, \menu{Damping} and
 \menu{Duffing} (\key{Ctrl+1} \ldots\ \key{Ctrl+7}). \menu{View $\rightarrow$ Theme} switches between dark (default),
-light and the system theme. Unexpected errors are shown in a dialog with the
+light and the system theme. \menu{View $\rightarrow$ Language} chooses English, Português (Brasil) or
+Français; by default the language of the system (English when it is none of them). It applies at the
+next start; the plots follow it, the processing log stays in English. Unexpected errors are shown in a dialog with the
 details; the program stays open.
 
 \paragraph{The steps of the folder in the sidebar.} With an experiment folder
@@ -2446,7 +2448,9 @@ pytest tests/test_dots_tracker.py -q
 
 The interface tests run with Qt's \code{offscreen} platform. Conventions:
 0-based indices everywhere except in the configuration and calibration files;
-English names in code, files and interface; comments explain \emph{why}.
+English names in code and files; the texts of the interface are written in English
+and translated through \code{src/slosh/locale/*.json} (\code{tools/i18n\_update.py},
+\code{tools/i18n\_layout\_check.py}); comments explain \emph{why}.
 
 \subsection{Extending the code}
 

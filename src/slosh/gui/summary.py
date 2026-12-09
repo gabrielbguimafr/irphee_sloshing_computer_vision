@@ -15,6 +15,8 @@ The dialog is not modal: the program goes on while it is open.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import math
 import time
 
@@ -54,9 +56,9 @@ def summary_rows(queue: JobQueue) -> list[dict]:
         r = j.result or {}
         om = omega_nondim(j.freq)
         if j.state == "failed":
-            notes = [f"error: {j.message}"] if j.message else ["error"]
+            notes = [tr("error: {message}").format(message=j.message)] if j.message else ["error"]
         elif j.state == "stopped":
-            notes = ["stopped by the user (nothing saved)"]
+            notes = [tr("stopped by the user (nothing saved)")]
         else:
             notes = list(j.warnings)
         rows.append({
@@ -81,7 +83,7 @@ def history_rows(entries: list[dict]) -> list[dict]:
         freq = str(e.get("freq", ""))
         path = (e.get("video") or {}).get("path") or ""
         state = e.get("state", "")
-        notes = ([f"error: {e.get('error')}"] if e.get("error") else ["error"]) if state == "failed" \
+        notes = ([tr("error: {get}").format(get=e.get('error'))] if e.get("error") else ["error"]) if state == "failed" \
             else list(e.get("warnings") or [])
         try:
             om = omega_nondim(freq)
@@ -103,31 +105,31 @@ def history_rows(entries: list[dict]) -> list[dict]:
 def headline(rows: list[dict]) -> str:
     n = {s: sum(r["state"] == s for r in rows) for s in STATUS}
     warn = sum(r["state"] == "done" and bool(r["notes"]) for r in rows)
-    parts = [f"{n['done']} done"]
+    parts = [tr("{n} done").format(n=n['done'])]
     if n["failed"]:
-        parts.append(f"{n['failed']} failed")
+        parts.append(tr("{n} failed").format(n=n['failed']))
     if n["stopped"]:
-        parts.append(f"{n['stopped']} stopped")
-    parts.append(f"{warn} with warnings" if warn else "no quality warning")
+        parts.append(tr("{n} stopped").format(n=n['stopped']))
+    parts.append(tr("{warn} with warnings").format(warn=warn) if warn else tr("no quality warning"))
     return " · ".join(parts)
 
 
 class QueueSummaryDialog(QDialog):
     show_results = Signal()
 
-    COLUMNS = ["Video", "Ω", "Status", "X̂ (%)", "Δφ (°)", "Ŷ (%)", "θ̂ (°)", "Time (s)", "Warnings"]
+    COLUMNS = [tr("Video"), "Ω", tr("Status"), "X̂ (%)", "Δφ (°)", "Ŷ (%)", "θ̂ (°)", tr("Time (s)"), tr("Warnings")]
 
     def __init__(self, queue: JobQueue | None, title: str, parent=None, show_again: bool = True,
                  rows: list[dict] | None = None, when: str | None = None):
         """The videos of the last session of ``queue``, or ``rows`` (:func:`history_rows`) finished at
         ``when``."""
         super().__init__(parent)
-        self.setWindowTitle("Queue summary" if rows is None else "Summary of the last run")
+        self.setWindowTitle(tr("Queue summary") if rows is None else tr("Summary of the last run"))
         self.setModal(False)
         self.resize(980, 420)
         self.rows = summary_rows(queue) if rows is None else rows
 
-        head = QLabel(f"<b>{title}</b><br>{headline(self.rows)}  ·  {when or time.strftime('%H:%M')}")
+        head = QLabel(tr("<b>{title}</b><br>{headline}  ·  {v}").format(title=title, headline=headline(self.rows), v=when or time.strftime('%H:%M')))
         head.setTextFormat(Qt.RichText)
         head.setWordWrap(True)
 
@@ -145,7 +147,7 @@ class QueueSummaryDialog(QDialog):
             om = f"{r['omega']:.3f}" if r["omega"] == r["omega"] else r["freq"]
             it = QTreeWidgetItem([r["video"], om, STATUS.get(r["state"], r["state"]), r["x_hat"], r["phase"],
                                   r["y_hat"], r["theta"] if r["rotation"] else "—", r["time"], notes])
-            it.setToolTip(8, "\n".join(r["notes"]) if r["notes"] else "No quality warning")
+            it.setToolTip(8, "\n".join(r["notes"]) if r["notes"] else tr("No quality warning"))
             color = err if r["state"] == "failed" else warn if (r["notes"] or r["state"] == "stopped") else None
             if color is not None:
                 for c in (2, 8):
@@ -160,16 +162,16 @@ class QueueSummaryDialog(QDialog):
         for c in range(len(self.COLUMNS) - 1):
             hdr.setSectionResizeMode(c, QHeaderView.ResizeToContents)
 
-        self.again = QCheckBox("Show this summary at the end of every queue")
+        self.again = QCheckBox(tr("Show this summary at the end of every queue"))
         self.again.setChecked(show_again)
         self.again.setVisible(rows is None)
-        self.results_button = results = QPushButton("Show in Results")
+        self.results_button = results = QPushButton(tr("Show in Results"))
         results.clicked.connect(self.show_results.emit)
         results.clicked.connect(self.close)
-        copy = QPushButton("Copy table")
-        copy.setToolTip("Copy the table (tab separated) to paste it in a spreadsheet")
+        copy = QPushButton(tr("Copy table"))
+        copy.setToolTip(tr("Copy the table (tab separated) to paste it in a spreadsheet"))
         copy.clicked.connect(self.copy_table)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setDefault(True)
         close.clicked.connect(self.close)
 

@@ -13,6 +13,8 @@ frequencies, this is the value itself. The error of the difference is
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -35,10 +37,9 @@ class Difference:
 
     def describe(self, unit: str) -> str:
         if not self.n:
-            return f"{self.curve.label or 'curve'}: no common range with the reference"
-        rel = f" ({self.rel_rms_pct:.1f} % of the reference)" if np.isfinite(self.rel_rms_pct) else ""
-        return (f"{self.curve.label or 'curve'} − reference:  {self.n} points  ·  mean {self.mean:+.4g}{unit}  ·  "
-                f"rms {self.rms:.4g}{unit}{rel}  ·  max |Δ| {self.max_abs:.4g}{unit}")
+            return tr("{v}: no common range with the reference").format(v=self.curve.label or 'curve')
+        rel = tr(" ({rel_rms_pct:.1f} % of the reference)").format(rel_rms_pct=self.rel_rms_pct) if np.isfinite(self.rel_rms_pct) else ""
+        return (tr("{v} − reference:  {n} points  ·  mean {mean:+.4g}{unit}  ·  rms {rms:.4g}{unit}{rel}  ·  max |Δ| {max_abs:.4g}{unit}").format(v=self.curve.label or 'curve', n=self.n, mean=self.mean, unit=unit, rms=self.rms, rel=rel, max_abs=self.max_abs))
 
 
 def _interp_ref(ref: Curve, x: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:

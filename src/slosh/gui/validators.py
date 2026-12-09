@@ -22,6 +22,8 @@ Text
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import html
 import math
 import re
@@ -117,18 +119,17 @@ def parse_number(text: str, kind: str = "float", name: str = "value", lo: float 
     s = str(text).strip()
     if not s:
         if required:
-            raise ValueError(f"{name} is empty")
+            raise ValueError(tr("{name} is empty").format(name=name))
         return None
     rx = r"[0-9]+" if kind == "int" else r"[0-9]+([.,][0-9]*)?|[.,][0-9]+"
     if not re.fullmatch(rx, s):
-        what = "a whole number" if kind == "int" else "a number"
-        raise ValueError(f"{name} must be {what} (digits only{'' if kind == 'int' else ', . or , as decimal mark'}), "
-                         f"not {s[:20]!r}")
+        what = tr("a whole number") if kind == "int" else tr("a number")
+        raise ValueError(tr("{name} must be {what} (digits only{v}), not {s!r}").format(name=name, what=what, v='' if kind == 'int' else ', . or , as decimal mark', s=s[:20]))
     v = int(s) if kind == "int" else float(s.replace(",", "."))
     if not math.isfinite(v):
-        raise ValueError(f"{name} is too large")
+        raise ValueError(tr("{name} is too large").format(name=name))
     if lo is not None and v < lo:
-        raise ValueError(f"{name} must be at least {lo:g}")
+        raise ValueError(tr("{name} must be at least {lo:g}").format(name=name, lo=lo))
     if hi is not None and v > hi:
-        raise ValueError(f"{name} must be at most {hi:g}")
+        raise ValueError(tr("{name} must be at most {hi:g}").format(name=name, hi=hi))
     return v

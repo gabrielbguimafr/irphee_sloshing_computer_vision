@@ -23,6 +23,8 @@ a new configuration is not saved yet.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import copy
 import re
 from pathlib import Path
@@ -43,7 +45,7 @@ def series_values(base: dict, new: dict, depth_mm: float | None, codes: list[str
     desc = str(base[""].get("description", "")).strip()
     base_name = str(base[""].get("name", "")).strip()
     if not v[""].get("description"):
-        v[""]["description"] = f"Set up from {base_name}" + (f" ({desc})" if desc else "")
+        v[""]["description"] = tr("Set up from {base_name}").format(base_name=base_name) + (f" ({desc})" if desc else "")
     p, np_ = v["paths"], new["paths"]
     for k in ("video", "output_data", "output_figures"):
         p[k] = np_.get(k, p.get(k))
@@ -74,18 +76,16 @@ def series_values(base: dict, new: dict, depth_mm: float | None, codes: list[str
 
 
 def report_text(rep: dict, depth_mm: float) -> str:
-    parts = [f"Settings copied from {rep['base']}: tank, ROIs, detection and filter, reading, outputs, "
-             "calibration choices."]
-    runs = f"{len(rep['kept'])} run(s) keep the time windows of {rep['base']}"
+    parts = [tr("Settings copied from {rep}: tank, ROIs, detection and filter, reading, outputs, calibration choices.").format(rep=rep['base'])]
+    runs = tr("{len} run(s) keep the time windows of {rep}").format(len=len(rep['kept']), rep=rep['base'])
     if rep["new"]:
-        runs += (f"; {len(rep['new'])} new with the whole video as their window "
-                 f"({', '.join(rep['new'][:8])}{'…' if len(rep['new']) > 8 else ''})")
+        runs += (tr("; {len} new with the whole video as their window ({join}{v})").format(len=len(rep['new']), join=', '.join(rep['new'][:8]), v='…' if len(rep['new']) > 8 else ''))
     if rep["dropped"]:
-        runs += (f"; not in this folder: {', '.join(rep['dropped'][:8])}{'…' if len(rep['dropped']) > 8 else ''}")
+        runs += (tr("; not in this folder: {join}{v}").format(join=', '.join(rep['dropped'][:8]), v='…' if len(rep['dropped']) > 8 else ''))
     parts.append(runs + ".")
-    check = "Check the surface ROI on the frame of these videos"
-    check += (f" (water depth {depth_mm:g} mm: the water line moves)" if rep["depth_changed"] else "")
-    parts.append(check + ", then calibrate: new videos need their own calibration.")
+    check = tr("Check the surface ROI on the frame of these videos")
+    check += (tr(" (water depth {depth_mm:g} mm: the water line moves)").format(depth_mm=depth_mm) if rep["depth_changed"] else "")
+    parts.append(check + tr(", then calibrate: new videos need their own calibration."))
     return " ".join(parts)
 
 
@@ -99,24 +99,24 @@ class SeriesBar(QFrame):
         self.base_box = QComboBox()
         self.base_box.setMinimumContentsLength(18)
         self.base_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.base_box.setToolTip("A configuration already set up (the same tank and camera)")
+        self.base_box.setToolTip(tr("A configuration already set up (the same tank and camera)"))
         self.base_box.currentIndexChanged.connect(self._base_changed)
         self.depth = DecimalSpinBox()
         self.depth.setRange(1, 10000)
         self.depth.setDecimals(1)
-        self.depth.setSuffix(" mm")
-        self.depth.setToolTip("Still-water depth of the new series")
-        self.copy_button = QPushButton("Copy its settings")
-        self.copy_button.setToolTip("Tank, ROIs, detection, reading, outputs and the runs of the frequencies found "
-                                    "here;\nnot the calibration. Undo (Ctrl+Z) goes back.")
+        self.depth.setSuffix(tr(" mm"))
+        self.depth.setToolTip(tr("Still-water depth of the new series"))
+        self.copy_button = QPushButton(tr("Copy its settings"))
+        self.copy_button.setToolTip(tr("Tank, ROIs, detection, reading, outputs and the runs of the frequencies found "
+                                    "here;\nnot the calibration. Undo (Ctrl+Z) goes back."))
         self.copy_button.clicked.connect(
             lambda: self.base_box.currentData() and self.copy_requested.emit(Path(self.base_box.currentData()),
                                                                             self.depth.value()))
         h = QHBoxLayout(self)
         h.setContentsMargins(10, 6, 10, 6)
-        h.addWidget(QLabel("Start from an existing series:"))
+        h.addWidget(QLabel(tr("Start from an existing series:")))
         h.addWidget(self.base_box, 1)
-        h.addWidget(QLabel("water depth"))
+        h.addWidget(QLabel(tr("water depth")))
         h.addWidget(self.depth)
         h.addWidget(self.copy_button)
         self._depths: dict[str, float] = {}
@@ -130,7 +130,7 @@ class SeriesBar(QFrame):
             info = read_info(Path(p))
             if info.error:
                 continue
-            depth = f" · {info.depth_mm:g} mm" if info.depth_mm else ""
+            depth = tr(" · {depth_mm:g} mm").format(depth_mm=info.depth_mm) if info.depth_mm else ""
             self.base_box.addItem(f"{info.name}{depth}  —  {Path(p).parent.name}", str(p))
             if info.depth_mm:
                 self._depths[str(p)] = float(info.depth_mm)
@@ -145,7 +145,7 @@ class SeriesBar(QFrame):
                   if Path(self.base_box.itemData(i)).resolve() == Path(path).resolve()), -1)
         if k < 0:
             info = read_info(Path(path))
-            depth = f" · {info.depth_mm:g} mm" if info.depth_mm else ""
+            depth = tr(" · {depth_mm:g} mm").format(depth_mm=info.depth_mm) if info.depth_mm else ""
             self.base_box.insertItem(0, f"{info.name}{depth}  —  {Path(path).parent.name}", str(path))
             if info.depth_mm:
                 self._depths[str(path)] = float(info.depth_mm)

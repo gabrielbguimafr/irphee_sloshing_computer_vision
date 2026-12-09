@@ -16,6 +16,8 @@ one chosen with ↑ ↓), Esc closes.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import unicodedata
 from dataclasses import dataclass
 from typing import Callable
@@ -69,13 +71,13 @@ class CommandPalette(QDialog):
 
     def __init__(self, commands: list[Command], parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Go to…")
+        self.setWindowTitle(tr("Go to…"))
         self.setModal(True)
         self.resize(640, 420)
         self.commands = commands
         self.chosen: Command | None = None
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("Type a page, a frequency (0960), an action… — Enter runs, Esc closes")
+        self.edit.setPlaceholderText(tr("Type a page, a frequency (0960), an action… — Enter runs, Esc closes"))
         self.edit.setClearButtonEnabled(True)
         self.edit.textChanged.connect(self._fill)
         self.edit.returnPressed.connect(self.run_current)
@@ -104,7 +106,7 @@ class CommandPalette(QDialog):
         if self.list.count():
             self.list.setCurrentRow(0)
         n = self.list.count()
-        self.hint.setText("Nothing found" if not n else f"{n} command{'s' if n != 1 else ''} · ↑ ↓ to choose")
+        self.hint.setText(tr("Nothing found") if not n else (tr('{n} commands · ↑ ↓ to choose') if n != 1 else tr('{n} command · ↑ ↓ to choose')).format(n=n))
 
     def eventFilter(self, obj, ev):  # noqa: N802 (Qt API)
         from PySide6.QtCore import QEvent

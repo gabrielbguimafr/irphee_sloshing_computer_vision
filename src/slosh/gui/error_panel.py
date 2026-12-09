@@ -9,6 +9,8 @@ log*). A row goes away when the video is processed, or with ×.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QVBoxLayout
 
@@ -16,17 +18,17 @@ from ..errors import Advice
 from .validators import esc
 
 LABELS = {
-    "reveal": "Show in file explorer",
-    "decoder": "Try another decoder",
-    "retry": "Try again",
-    "skip": "Skip",
-    "runs": "Edit the time window",
-    "rois": "Edit the ROIs",
-    "calibration": "Open Calibration",
-    "one_at_a_time": "One video at a time",
-    "results_folder": "Another results folder…",
-    "log": "Show in the log",
-    "copy": "Copy the error",
+    "reveal": tr("Show in file explorer"),
+    "decoder": tr("Try another decoder"),
+    "retry": tr("Try again"),
+    "skip": tr("Skip"),
+    "runs": tr("Edit the time window"),
+    "rois": tr("Edit the ROIs"),
+    "calibration": tr("Open Calibration"),
+    "one_at_a_time": tr("One video at a time"),
+    "results_folder": tr("Another results folder…"),
+    "log": tr("Show in the log"),
+    "copy": tr("Copy the error"),
 }
 
 
@@ -50,8 +52,7 @@ class ErrorPanel(QFrame):
         row.setProperty("key", key)
         h = QHBoxLayout(row)
         h.setContentsMargins(10, 6, 6, 6)
-        text = QLabel(f"<b>⚠ {esc(who)} — {esc(advice.title)}</b><br>{esc(advice.text)}"
-                      f"<br><span style='color:#8b949e'>{esc(error[:300])}</span>")
+        text = QLabel(tr("<b>⚠ {esc} — {esc2}</b><br>{esc3}<br><span style='color:#8b949e'>{esc4}</span>").format(esc=esc(who), esc2=esc(advice.title), esc3=esc(advice.text), esc4=esc(error[:300])))
         text.setTextFormat(Qt.RichText)
         text.setWordWrap(True)
         text.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -74,7 +75,7 @@ class ErrorPanel(QFrame):
         close = QToolButton()
         close.setText("×")
         close.setAutoRaise(True)
-        close.setToolTip("Close this message (the video stays as it is in the queue)")
+        close.setToolTip(tr("Close this message (the video stays as it is in the queue)"))
         close.clicked.connect(lambda _c=False, k=key: self.remove(k))
         h.addWidget(close, 0, Qt.AlignTop)
         self._lay.addWidget(row)

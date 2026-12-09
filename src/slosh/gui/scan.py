@@ -12,6 +12,8 @@ Recognises what the pipeline uses and produces:
 
 from __future__ import annotations
 
+from ..i18n import N_, tr
+
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,12 +23,12 @@ from ..filenames import classify_name
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".m4v", ".mpg", ".mpeg", ".wmv"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif"}
 TEXT_EXT = {".txt", ".md", ".log", ".json", ".m", ".py"}
-SHEET_EXT = {".csv": "Table (.csv)", ".xlsx": "Spreadsheet (.xlsx)", ".xlsm": "Spreadsheet (.xlsm)",
-             ".xls": "Spreadsheet (.xls, old format)"}   # data from elsewhere: plotted on Results
+SHEET_EXT = {".csv": tr("Table (.csv)"), ".xlsx": tr("Spreadsheet (.xlsx)"), ".xlsm": tr("Spreadsheet (.xlsm)"),
+             ".xls": tr("Spreadsheet (.xls, old format)")}   # data from elsewhere: plotted on Results
 CALIBRATION_FILES = ("calibracao_decaimento.mat", "offsets_paredes.mat")
 
 # Categories used by the type filter of the interface (in display order)
-CATEGORIES = ["Folders", "Videos", "Calibration", "Results", "Figures", "Configs", "Other"]
+CATEGORIES = [N_("Folders"), N_("Videos"), N_("Calibration"), N_("Results"), N_("Figures"), N_("Configs"), N_("Other")]
 
 _RE_FREQ = re.compile(r"_(\d{4})(d?)$")          # ..._0960  |  ..._1000d
 
@@ -80,45 +82,45 @@ def classify(path: Path) -> Entry:
         return Entry(path, kind, label, cat, None if kind == "folder" else size, modified, freq, omega)
 
     if path.is_dir():
-        return e("folder", "Folder", "Folders")
+        return e("folder", tr("Folder"), "Folders")
 
     if ext in VIDEO_EXT:
         freq, omega, decay = freq_from_name(stem)
         if decay:
-            return e("video_decay", "Free-decay video", "Videos", freq)
+            return e("video_decay", tr("Free-decay video"), "Videos", freq)
         if freq:
-            return e("video_freq", "Frequency video", "Videos", freq, omega)
-        return e("video", "Video", "Videos")
+            return e("video_freq", tr("Frequency video"), "Videos", freq, omega)
+        return e("video", tr("Video"), "Videos")
 
     if ext == ".mat":
         if name == "calibracao_decaimento.mat":
-            return e("calibration", "Calibration — rest / free decay", "Calibration")
+            return e("calibration", tr("Calibration — rest / free decay"), "Calibration")
         if name == "offsets_paredes.mat":
-            return e("calibration", "Calibration — walls", "Calibration")
-        return e("mat", "MATLAB file (.mat)", "Other")
+            return e("calibration", tr("Calibration — walls"), "Calibration")
+        return e("mat", tr("MATLAB file (.mat)"), "Other")
 
     known = classify_name(path.name)
     if known is not None:
         role, _kind, freq = known
         if ext == ".npz":
-            return e("npz", "Full result (.npz)", "Results", freq, _omega(freq))
+            return e("npz", tr("Full result (.npz)"), "Results", freq, _omega(freq))
         if role == "series":
-            return e("dat_series", "Result — time series", "Results", freq, _omega(freq))
-        return e("dat_response", "Result — response curve", "Results")
+            return e("dat_series", tr("Result — time series"), "Results", freq, _omega(freq))
+        return e("dat_response", tr("Result — response curve"), "Results")
     if ext == ".dat":
-        return e("dat", "Data (.dat)", "Results")
+        return e("dat", tr("Data (.dat)"), "Results")
     if ext == ".npz":
-        return e("npz", "NumPy archive (.npz)", "Results")
+        return e("npz", tr("NumPy archive (.npz)"), "Results")
 
     if ext == ".toml":
-        return e("config", "Experiment config", "Configs")
+        return e("config", tr("Experiment config"), "Configs")
     if ext in SHEET_EXT:
         return e("table", SHEET_EXT[ext], "Results")
     if ext in IMAGE_EXT:
-        return e("image", "Figure / image", "Figures")
+        return e("image", tr("Figure / image"), "Figures")
     if ext in TEXT_EXT:
-        return e("text", "Text", "Other")
-    return e("other", f"{ext[1:].upper()} file" if ext else "File", "Other")
+        return e("text", tr("Text"), "Other")
+    return e("other", tr("{upper} file").format(upper=ext[1:].upper()) if ext else tr("File"), "Other")
 
 
 def list_folder(folder: Path, show_hidden: bool = False) -> list[Entry]:

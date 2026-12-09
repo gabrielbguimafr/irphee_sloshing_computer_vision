@@ -15,6 +15,8 @@ The buttons only ask (signal ``action``): Home and the main window do it.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -35,7 +37,7 @@ from PySide6.QtWidgets import (
 from .series_data import SeriesOverview, history_line
 from .validators import esc
 
-CURVES = (("cm_x", "X̂ (% of width)", "r_cm_x"), ("phase", "Δφ (°)", "r_phase"), ("cm_y", "Ŷ (% of depth)", "r_cm_y"))
+CURVES = (("cm_x", tr("X̂ (% of width)"), "r_cm_x"), ("phase", "Δφ (°)", "r_phase"), ("cm_y", tr("Ŷ (% of depth)"), "r_cm_y"))
 
 
 class SeriesPanel(QWidget):
@@ -84,21 +86,21 @@ class SeriesPanel(QWidget):
         self.canvas.setMaximumHeight(260)
         self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.canvas.setCursor(Qt.PointingHandCursor)
-        self.canvas.setToolTip("Click a curve to open it on the Results page")
+        self.canvas.setToolTip(tr("Click a curve to open it on the Results page"))
         self.canvas.mpl_connect("button_press_event", self._clicked)
-        self.no_curves = QLabel("No response curve yet: the curves appear here as the videos are processed.")
+        self.no_curves = QLabel(tr("No response curve yet: the curves appear here as the videos are processed."))
         self.no_curves.setObjectName("mutedText")
         self.no_curves.setAlignment(Qt.AlignCenter)
         self.no_curves.setMinimumHeight(60)
 
         self.issues_box = QVBoxLayout()
         self.issues_box.setSpacing(6)
-        issues = self._section("To do", self.issues_box)
+        issues = self._section(tr("To do"), self.issues_box)
         self.history_box = QVBoxLayout()
         self.history_box.setSpacing(2)
-        self.history_button = QPushButton("Full history…")
+        self.history_button = QPushButton(tr("Full history…"))
         self.history_button.clicked.connect(self.history_requested.emit)
-        hist = self._section("Recent activity", self.history_box, self.history_button)
+        hist = self._section(tr("Recent activity"), self.history_box, self.history_button)
         bottom = QHBoxLayout()
         bottom.setSpacing(12)
         bottom.addWidget(issues, 3)
@@ -150,7 +152,7 @@ class SeriesPanel(QWidget):
         self.description.setVisible(bool(ov.description))
         self._clear(self.facts)
         for text, tip in ov.facts + ([(f"ε = {ov.epsilon[0]:.4g} ± {ov.epsilon[1]:.2g}",
-                                       "Nonlinearity of the Duffing fit (duffing_fit.dat)")] if ov.epsilon else []):
+                                       tr("Nonlinearity of the Duffing fit (duffing_fit.dat)"))] if ov.epsilon else []):
             c = QLabel(text)
             c.setObjectName("chip")
             c.setTextFormat(Qt.PlainText)
@@ -164,7 +166,7 @@ class SeriesPanel(QWidget):
             self.done_label.hide()
         else:
             self.next_button.hide()
-            self.done_label.setText("✓ Every step done" if ov.config is not None else "")
+            self.done_label.setText(tr("✓ Every step done") if ov.config is not None else "")
             self.done_label.setVisible(ov.config is not None)
         self._draw_curves()
         self._fill_issues()
@@ -239,7 +241,7 @@ class SeriesPanel(QWidget):
         self._clear(self.issues_box)
         ov = self.overview
         if not ov.issues:
-            ok = QLabel("Nothing pending." if ov.config is not None else "")
+            ok = QLabel(tr("Nothing pending.") if ov.config is not None else "")
             ok.setObjectName("guideDone")
             self.issues_box.addWidget(ok)
             return
@@ -263,7 +265,7 @@ class SeriesPanel(QWidget):
         ov = self.overview
         self.history_button.setEnabled(ov.output is not None)
         if not ov.history:
-            t = QLabel("Nothing processed yet with this version of slosh." if ov.config is not None else "")
+            t = QLabel(tr("Nothing processed yet with this version of slosh.") if ov.config is not None else "")
             t.setObjectName("mutedText")
             t.setWordWrap(True)
             self.history_box.addWidget(t)

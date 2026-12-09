@@ -6,6 +6,8 @@ and follow the light/dark theme.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from collections import deque
 
 import numpy as np
@@ -39,7 +41,7 @@ class FrameView(QWidget):
         self.setFocusPolicy(Qt.ClickFocus)
         self._img: QImage | None = None
         self._f: dict | None = None
-        self.placeholder = "The animation appears here while a video is processed."
+        self.placeholder = tr("The animation appears here while a video is processed.")
 
     def set_placeholder(self, text: str, clear: bool = True):
         self.placeholder = text
@@ -220,7 +222,7 @@ class TracePlot(QWidget):
         self.setMinimumHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click or drag to go to that instant of the recording")
+        self.setToolTip(tr("Click or drag to go to that instant of the recording"))
 
     def clear(self):
         self.t.clear()

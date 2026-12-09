@@ -8,6 +8,8 @@ for a problem, what to do (also in the tooltip).
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
@@ -53,7 +55,7 @@ def configs_to_check(extra: Path | None = None) -> list[Path]:
 class DoctorDialog(QDialog):
     def __init__(self, extra_config: Path | None = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Check installation")
+        self.setWindowTitle(tr("Check installation"))
         self.resize(980, 640)
         self.extra = extra_config
         self.report: D.Report | None = None
@@ -63,7 +65,7 @@ class DoctorDialog(QDialog):
         self.summary.setWordWrap(True)
         self.tree = QTreeWidget()
         self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels(["", "Check", "Found"])
+        self.tree.setHeaderLabels(["", tr("Check"), tr("Found")])
         self.tree.setRootIsDecorated(True)
         self.tree.setUniformRowHeights(True)
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -72,16 +74,16 @@ class DoctorDialog(QDialog):
         h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         h.setStretchLastSection(True)
 
-        self.video_check = QCheckBox("Decode the first frame of each configuration's videos")
+        self.video_check = QCheckBox(tr("Decode the first frame of each configuration's videos"))
         self.video_check.setChecked(True)
-        self.video_check.setToolTip("Checks that the videos can really be read and that the ROIs fit in them "
-                                    "(about a second per configuration)")
-        self.run_button = QPushButton("Check again")
+        self.video_check.setToolTip(tr("Checks that the videos can really be read and that the ROIs fit in them "
+                                    "(about a second per configuration)"))
+        self.run_button = QPushButton(tr("Check again"))
         self.run_button.clicked.connect(self.start)
-        self.copy_button = QPushButton("Copy report")
-        self.copy_button.setToolTip("The report as text (to send to someone who helps)")
+        self.copy_button = QPushButton(tr("Copy report"))
+        self.copy_button.setToolTip(tr("The report as text (to send to someone who helps)"))
         self.copy_button.clicked.connect(self.copy)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.clicked.connect(self.accept)
         bar = QHBoxLayout()
         bar.addWidget(self.video_check)
@@ -102,9 +104,9 @@ class DoctorDialog(QDialog):
         self.tree.clear()
         self.run_button.setEnabled(False)
         self.copy_button.setEnabled(False)
-        self.summary.setText("Checking…")
+        self.summary.setText(tr("Checking…"))
         self._thread = _Run(configs_to_check(self.extra), self.video_check.isChecked(), self)
-        self._thread.progress.connect(lambda t: self.summary.setText(f"Checking: {t}"))
+        self._thread.progress.connect(lambda t: self.summary.setText(tr("Checking: {t}").format(t=t)))
         self._thread.done.connect(self._show)
         self._thread.start()
 
@@ -140,16 +142,16 @@ class DoctorDialog(QDialog):
                     it.setExpanded(True)
             top.setExpanded(worst != D.OK)          # problems open, sections without any closed
         n_ok, n_warn, n_fail = report.count(D.OK), report.count(D.WARN), report.count(D.FAIL)
-        verdict = ("Everything needed is there." if not n_fail and not n_warn else
-                   "Ready, with warnings (see ⚠)." if not n_fail else "Some things must be fixed before processing (see ✗).")
-        self.summary.setText(f"<b>{verdict}</b>  {n_ok} ok · {n_warn} warning(s) · {n_fail} problem(s)")
+        verdict = (tr("Everything needed is there.") if not n_fail and not n_warn else
+                   tr("Ready, with warnings (see ⚠).") if not n_fail else tr("Some things must be fixed before processing (see ✗)."))
+        self.summary.setText(tr("<b>{verdict}</b>  {n_ok} ok · {n_warn} warning(s) · {n_fail} problem(s)").format(verdict=verdict, n_ok=n_ok, n_warn=n_warn, n_fail=n_fail))
         self.run_button.setEnabled(True)
         self.copy_button.setEnabled(True)
 
     def copy(self):
         if self.report is not None:
             QGuiApplication.clipboard().setText(self.report.text())
-            self.summary.setText(self.summary.text() + "  — report copied")
+            self.summary.setText(self.summary.text() + tr("  — report copied"))
 
     def closeEvent(self, ev):  # noqa: N802 (Qt API)
         if self._thread is not None and self._thread.isRunning():

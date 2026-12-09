@@ -19,6 +19,8 @@ videos ticked; nothing starts before the user presses Start.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout
 
@@ -27,19 +29,19 @@ from ..readiness import STEP_TITLES
 STEPS = ["videos", "tank", "rois", "runs", "results", "save", "calibration", "process"]
 
 HINTS = {
-    "videos": "The videos of the series: in the pattern, {freq} stands for the frequency code (0900, 0905…). "
-              "“Pick a video…” fills it in from one file.",
-    "tank": "Inner width of the tank along the motion and depth of the still water, in mm. Both are required: "
-            "nothing is assumed.",
-    "rois": "On the frame at the right, draw the surface ROI (the window where the free surface moves) and the "
-            "dots ROI (the band with the two tracking dots) with the “Draw …” buttons.",
-    "runs": "For each run, the steady-state window: t start – t end in seconds. “Show the motion over the video” "
-            "under the table helps: left click = t start, right click = t end.",
-    "results": "Where the .dat files and the figures go (default: results/<name> of slosh). Change it if you want.",
-    "save": "Save the configuration (.toml). The calibration is written into it, so it must be saved first.",
-    "calibration": "On the Calibration page: mark the walls and the dots, check the still-water surface, then "
-                   "“Save calibration”.",
-    "process": "Everything is ready. Open Processing with the videos ticked; it starts only when you press Start.",
+    "videos": tr("The videos of the series: in the pattern, {freq} stands for the frequency code (0900, 0905…). "
+              "“Pick a video…” fills it in from one file."),
+    "tank": tr("Inner width of the tank along the motion and depth of the still water, in mm. Both are required: "
+            "nothing is assumed."),
+    "rois": tr("On the frame at the right, draw the surface ROI (the window where the free surface moves) and the "
+            "dots ROI (the band with the two tracking dots) with the “Draw …” buttons."),
+    "runs": tr("For each run, the steady-state window: t start – t end in seconds. “Show the motion over the video” "
+            "under the table helps: left click = t start, right click = t end."),
+    "results": tr("Where the .dat files and the figures go (default: results/<name> of slosh). Change it if you want."),
+    "save": tr("Save the configuration (.toml). The calibration is written into it, so it must be saved first."),
+    "calibration": tr("On the Calibration page: mark the walls and the dots, check the still-water surface, then "
+                   "“Save calibration”."),
+    "process": tr("Everything is ready. Open Processing with the videos ticked; it starts only when you press Start."),
 }
 
 
@@ -57,7 +59,7 @@ class SetupGuide(QFrame):
         self.current = STEPS[0]
         self._timer = QTimer(self, singleShot=True, interval=300, timeout=self.refresh)
 
-        self.title = QLabel("Set-up guide")
+        self.title = QLabel(tr("Set-up guide"))
         self.title.setObjectName("guideTitle")
         self.buttons: dict[str, QPushButton] = {}
         steps = QHBoxLayout()
@@ -74,7 +76,7 @@ class SetupGuide(QFrame):
         steps.addStretch(1)
         close = QToolButton()
         close.setText("×")
-        close.setToolTip("Close the guide (the configuration stays as it is)")
+        close.setToolTip(tr("Close the guide (the configuration stays as it is)"))
         close.clicked.connect(self.close_guide)
         steps.addWidget(close)
 
@@ -84,9 +86,9 @@ class SetupGuide(QFrame):
         self.problem = QLabel()
         self.problem.setWordWrap(True)
         self.problem.setTextFormat(Qt.PlainText)
-        self.back_button = QPushButton("‹ Back")
+        self.back_button = QPushButton(tr("‹ Back"))
         self.back_button.clicked.connect(lambda: self._move(-1))
-        self.next_button = QPushButton("Next ›")
+        self.next_button = QPushButton(tr("Next ›"))
         self.next_button.setObjectName("primary")
         self.next_button.clicked.connect(self._next)
         row = QHBoxLayout()
@@ -128,7 +130,7 @@ class SetupGuide(QFrame):
         try:
             self.status = dict(self.checker())
         except Exception as e:  # noqa: BLE001 — the guide never breaks the window
-            self.status = {k: f"Could not check: {e}" for k in STEPS}
+            self.status = {k: tr("Could not check: {e}").format(e=e) for k in STEPS}
         reach = STEPS.index(self.first_todo())
         for i, key in enumerate(STEPS):
             b = self.buttons[key]
@@ -144,23 +146,23 @@ class SetupGuide(QFrame):
 
     def _update_text(self):
         key = self.current
-        self.hint.setText(f"Step {STEPS.index(key) + 1} of {len(STEPS)} — {STEP_TITLES[key]}: {HINTS[key]}")
+        self.hint.setText(tr("Step {v} of {len} — {STEP_TITLES}: {HINTS}").format(v=STEPS.index(key) + 1, len=len(STEPS), STEP_TITLES=STEP_TITLES[key], HINTS=HINTS[key]))
         why = self.status.get(key)
         if key == "process":
-            why = None if self.first_todo() == "process" else "Complete the steps before."
+            why = None if self.first_todo() == "process" else tr("Complete the steps before.")
         self.problem.setObjectName("guideProblem" if why else "guideDone")
-        self.problem.setText(f"Still missing: {why}" if why else "✓ Done" if key != "process" else "✓ Ready")
+        self.problem.setText(tr("Still missing: {why}").format(why=why) if why else tr("✓ Done") if key != "process" else tr("✓ Ready"))
         self.problem.style().unpolish(self.problem)
         self.problem.style().polish(self.problem)
         self.back_button.setEnabled(STEPS.index(key) > 0)
         if key == "save" and why:
-            self.next_button.setText("Save")
+            self.next_button.setText(tr("Save"))
             self.next_button.setEnabled(True)
         elif key == "process":
-            self.next_button.setText("Open in Processing")
+            self.next_button.setText(tr("Open in Processing"))
             self.next_button.setEnabled(why is None)
         else:
-            self.next_button.setText("Next ›")
+            self.next_button.setText(tr("Next ›"))
             self.next_button.setEnabled(why is None)
 
     # ------------------------------------------------------------------ navigation

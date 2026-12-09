@@ -53,6 +53,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from .i18n import N_, tr
 from .matlab_compat import (
     fillmissing_pchip,
     filloutliers_linear_movmedian,
@@ -70,18 +71,18 @@ DEFAULT_THRESHOLDS = {           # V12 values (gradient of the movmean'ed channe
 }
 DEFAULT_THRESHOLD = 0.002        # |threshold| of the other filters
 CHANNELS = {
-    "V": "HSV value (brightness)",
-    "S": "HSV saturation",
-    "RG": "R − G",
-    "M": "R + B − 2G (magenta − green)",
-    "L": "BT.709 luma (brightness)",
-    "R": "red channel",
-    "G": "green channel",
-    "B": "blue channel",
-    "Lab_L": "CIE L* lightness",
-    "Lab_a": "CIE a* (red + / green −)",
-    "Lab_b": "CIE b* (yellow + / blue −)",
-    "color": "projection air colour → liquid colour",
+    "V": N_("HSV value (brightness)"),
+    "S": N_("HSV saturation"),
+    "RG": N_("R − G"),
+    "M": N_("R + B − 2G (magenta − green)"),
+    "L": N_("BT.709 luma (brightness)"),
+    "R": N_("red channel"),
+    "G": N_("green channel"),
+    "B": N_("blue channel"),
+    "Lab_L": N_("CIE L* lightness"),
+    "Lab_a": N_("CIE a* (red + / green −)"),
+    "Lab_b": N_("CIE b* (yellow + / blue −)"),
+    "color": N_("projection air colour → liquid colour"),
 }
 DIRECTIONS = ("drop", "rise")
 MODES = tuple(f"{c}_{d}" for c in CHANNELS for d in DIRECTIONS) + ("M_zero_cross",)
@@ -100,10 +101,12 @@ def parse_mode(mode: str) -> tuple[str, str]:
 
 
 def describe_mode(mode: str) -> str:
+    """In the language of the interface (English unless the GUI chose another: see slosh.i18n)."""
     ch, d = parse_mode(mode)
     if d == "zero_cross":
-        return "zero crossing of R + B − 2G"
-    return f"{CHANNELS[ch]}, {'decreasing' if d == 'drop' else 'increasing'} into the liquid"
+        return tr("zero crossing of R + B − 2G")
+    text = tr("{channel}, decreasing into the liquid") if d == "drop" else tr("{channel}, increasing into the liquid")
+    return text.format(channel=tr(CHANNELS[ch]))
 
 
 def _rgb_f(roi_rgb):

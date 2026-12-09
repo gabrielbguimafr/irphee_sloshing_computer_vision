@@ -18,6 +18,8 @@ always type another one.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import os
 import re
 from dataclasses import dataclass
@@ -69,12 +71,12 @@ def series_pattern(videos: list[Entry], cfg_pattern: str | None = None, cfg_name
         if name.count("{freq}") == 1:
             pre, post = name.split("{freq}")
             if "." in post and not post.startswith("d"):
-                return Pattern(pre, post, f"the video pattern of {cfg_name or 'the configuration'}")
+                return Pattern(pre, post, tr("the video pattern of {v}").format(v=cfg_name or 'the configuration'))
     pat = video_pattern([e for e in videos if e.kind == "video_freq"])
     if pat is None:
         return None
     pre, post = pat.name.split("{freq}")
-    return Pattern(pre, post, "the names of the other videos")
+    return Pattern(pre, post, tr("the names of the other videos"))
 
 
 # a frequency at the end of the name, written in another way
@@ -93,7 +95,7 @@ def _guess_code(stem: str) -> tuple[str, str, str] | None:
     m = _DIGITS.fullmatch(stem)
     if m and m.group("head") and not m.group("head")[-1].isdigit():
         code = m.group("code").rjust(4, "0")
-        note = f"{m.group('code')} read as {code} (Ω = {int(code) / 1000:.3f})" if len(m.group("code")) == 3 else ""
+        note = tr("{group} read as {code} (Ω = {v:.3f})").format(group=m.group('code'), code=code, v=int(code) / 1000) if len(m.group("code")) == 3 else ""
         return m.group("head"), code + m.group("d").lower(), note
     return None
 
@@ -114,15 +116,15 @@ def check_video(entry: Entry, pattern: Pattern | None) -> Misnamed | None:
             code = m.group("code") + m.group("d")
             prefix = pattern.prefix if pattern else m.group("head")
             target = prefix + code + (pattern.ext if pattern and pattern.ext.lower() == ext.lower() else ext)
-            return Misnamed(path, f"something after the frequency code: “{m.group('extra')}”", target,
-                            "a retake or a copy? Check before renaming", sure=False)
+            return Misnamed(path, tr("something after the frequency code: “{group}”").format(group=m.group('extra')), target,
+                            tr("a retake or a copy? Check before renaming"), sure=False)
         g = _guess_code(stem)
         if g is None:
-            return Misnamed(path, "no frequency code at the end of the name (<prefix>_<freq>, freq = Ω×1000 "
-                                  "in 4 digits)", None, "type the name: only you know its frequency")
+            return Misnamed(path, tr("no frequency code at the end of the name (<prefix>_<freq>, freq = Ω×1000 "
+                                  "in 4 digits)"), None, tr("type the name: only you know its frequency"))
         head, code, note = g
         prefix = pattern.prefix if pattern else _prefix(head)
-        return Misnamed(path, "the frequency code is not written as _<4 digits>", prefix + code + ext, note,
+        return Misnamed(path, tr("the frequency code is not written as _<4 digits>"), prefix + code + ext, note,
                         sure="read as" not in note)
     if pattern is None:
         return None
@@ -131,10 +133,9 @@ def check_video(entry: Entry, pattern: Pattern | None) -> Misnamed | None:
     if m and m.group("prefix") == pattern.prefix and m.group("ext").lower() == pattern.ext.lower():
         return None
     if ext.lower() != pattern.ext.lower():
-        return Misnamed(path, f"format {ext} — the series is read as {pattern.text} ({pattern.source})", None,
-                        "renaming does not convert a video: convert it, or change the pattern of the configuration")
-    return Misnamed(path, f"prefix “{m.group('prefix') if m else stem}” — the series is {pattern.text} "
-                          f"({pattern.source})", pattern.name(code), "")
+        return Misnamed(path, tr("format {ext} — the series is read as {text} ({source})").format(ext=ext, text=pattern.text, source=pattern.source), None,
+                        tr("renaming does not convert a video: convert it, or change the pattern of the configuration"))
+    return Misnamed(path, tr("prefix “{v}” — the series is {text} ({source})").format(v=m.group('prefix') if m else stem, text=pattern.text, source=pattern.source), pattern.name(code), "")
 
 
 def misnamed_videos(items: list[Entry], pattern: Pattern | None) -> list[Misnamed]:
@@ -151,9 +152,9 @@ def misnamed_videos(items: list[Entry], pattern: Pattern | None) -> list[Misname
         if not s or s.lower() == m.name.lower() and s != m.name:     # a change of case only: fine
             continue
         if s.lower() in taken:
-            m.suggestion, m.note = None, f"{s} already exists: keep one of the two (a retake?)"
+            m.suggestion, m.note = None, tr("{s} already exists: keep one of the two (a retake?)").format(s=s)
         elif wanted[s.lower()] > 1:
-            m.suggestion, m.note = None, f"{s} would be the name of several videos"
+            m.suggestion, m.note = None, tr("{s} would be the name of several videos").format(s=s)
     return out
 
 
@@ -162,20 +163,20 @@ def check_new_name(old: Path, new: str, others: set[str], pattern: Pattern | Non
     other names (lower case) of the folder after the renaming."""
     new = new.strip()
     if not new:
-        return "empty name"
+        return tr("empty name")
     if any(c in _FORBIDDEN for c in new) or new.endswith((" ", ".")):
-        return "a file name cannot contain < > : \" / \\ | ? * nor end with a space or a point"
+        return tr("a file name cannot contain < > : \" / \\ | ? * nor end with a space or a point")
     if Path(new).suffix.lower() != old.suffix.lower():
-        return f"keep the extension {old.suffix}: renaming does not convert the video"
+        return tr("keep the extension {suffix}: renaming does not convert the video").format(suffix=old.suffix)
     if new.lower() in others:
-        return f"{new} already exists"
+        return tr("{new} already exists").format(new=new)
     m = NAME_RE.fullmatch(new)
     if m is None:
-        return "still outside <prefix>_<freq>.mp4 (freq: 4 digits, d at the end for the free decay)"
+        return tr("still outside <prefix>_<freq>.mp4 (freq: 4 digits, d at the end for the free decay)")
     if pattern is not None and m.group("prefix") != pattern.prefix:
-        return f"the prefix is not that of the series ({pattern.text})"
+        return tr("the prefix is not that of the series ({text})").format(text=pattern.text)
     if pattern is not None and m.group("ext").lower() != pattern.ext.lower():
-        return f"the series is {pattern.text}: a {m.group('ext')} video stays outside it (convert it)"
+        return tr("the series is {text}: a {group} video stays outside it (convert it)").format(text=pattern.text, group=m.group('ext'))
     return ""
 
 
@@ -186,7 +187,7 @@ def rename_videos(folder: Path, pairs: list[tuple[str, str]]) -> tuple[list[tupl
     pending = []
     for old, new in pairs:
         if Path(new).name != new or new in ("", ".", ".."):
-            errors.append(f"{old}: {new} is not a name")
+            errors.append(tr("{old}: {new} is not a name").format(old=old, new=new))
         else:
             pending.append((old, new))
     # a → b while b → c: b first. What still waits on a taken name at the end is an error.
@@ -199,7 +200,7 @@ def rename_videos(folder: Path, pairs: list[tuple[str, str]]) -> tuple[list[tupl
                 if new.lower() in olds:
                     later.append((old, new))
                 else:
-                    errors.append(f"{old}: {new} already exists")
+                    errors.append(tr("{old}: {new} already exists").format(old=old, new=new))
                 continue
             try:
                 os.rename(folder / old, dst)
@@ -209,7 +210,7 @@ def rename_videos(folder: Path, pairs: list[tuple[str, str]]) -> tuple[list[tupl
             done.append((old, new))
             moved = True
         if not moved:
-            errors += [f"{old}: {new} already exists" for old, new in later]
+            errors += [tr("{old}: {new} already exists").format(old=old, new=new) for old, new in later]
             break
         pending = later
     return done, errors

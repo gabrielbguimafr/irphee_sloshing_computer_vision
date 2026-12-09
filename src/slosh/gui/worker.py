@@ -16,6 +16,8 @@ read once per frame.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import time
 import traceback
 
@@ -32,7 +34,7 @@ from .jobs import JobQueue
 
 PROGRESS_INTERVAL_S = 0.1     # progress updates sent to the UI: 10 per second at most
 FRAME_INTERVAL_S = 1 / 30     # animation frames sent to the UI: 30 per second at most
-STOPPED_MSG = "interrupted — Start processes it again from the beginning (nothing of this run was saved)"
+STOPPED_MSG = tr("interrupted — Start processes it again from the beginning (nothing of this run was saved)")
 
 
 def mark_partial(rec, why: str) -> None:
@@ -178,7 +180,7 @@ class ProcessingWorker(QThread):
         finally:
             for rec in self._recs.values():          # parallel videos that never ended
                 if rec is not None:
-                    mark_partial(rec, "stopped (partial)" if error is None else "failed (partial)")
+                    mark_partial(rec, tr("stopped (partial)") if error is None else tr("failed (partial)"))
                     rec.finished = True
             self._recs.clear()
             if self.sink.recorder is not None:
@@ -187,7 +189,7 @@ class ProcessingWorker(QThread):
             if error is None:
                 state, msg = "stopped", STOPPED_MSG
             else:
-                state, msg = "failed", f"not finished: {type(error).__name__}: {error}"
+                state, msg = "failed", tr("not finished: {name__}: {error}").format(name__=type(error).__name__, error=error)
             for i in self.queue.release_running(state, msg):
                 self.log.emit(f"Video {self.queue.jobs[i].freq}: {msg}")
                 self.job_finished.emit(i, state, msg)
@@ -259,13 +261,13 @@ class ProcessingWorker(QThread):
                                   log=self.log.emit, viewer=self.sink, progress=self._on_frame,
                                   checkpoint=self._checkpoint)
             except Stopped:
-                mark_partial(self.sink.recorder, "stopped (partial)")
+                mark_partial(self.sink.recorder, tr("stopped (partial)"))
                 self.queue.finish(i, "stopped", STOPPED_MSG)
                 self.job_finished.emit(i, "stopped", self.queue.jobs[i].message)
                 self.log.emit(f"Video {job.freq}: stopped by the user (nothing saved for it).")
                 break
             except Exception as e:  # noqa: BLE001 — one bad video does not stop the queue
-                mark_partial(self.sink.recorder, "failed (partial)")
+                mark_partial(self.sink.recorder, tr("failed (partial)"))
                 self.log.emit(f"ERROR in {job.name}:\n{traceback.format_exc()}")
                 self._record_failure(i, e)
                 self.queue.finish(i, "failed", f"{type(e).__name__}: {e}")
@@ -387,7 +389,7 @@ class ProcessingWorker(QThread):
             rec = self._recs.pop(i, None)
             if rec is not None:
                 if status != "done":
-                    mark_partial(rec, f"{status} (partial)")
+                    mark_partial(rec, tr("{status} (partial)").format(status=status))
                 rec.finished = True
                 if not self.keep_recordings and self.cache is not None:
                     self.cache.remove(rec)               # it only fed the animation
@@ -404,7 +406,7 @@ class ProcessingWorker(QThread):
                 self.log.emit(f"ERROR in {self.queue.jobs[i].name}:\n{tb}")
                 msg = f"{type(err).__name__}: {err}"
                 if type(err).__name__ == "BrokenProcessPool":
-                    msg += " — a process ended abruptly (often too little free memory: try fewer videos at the same time)"
+                    msg += tr(" — a process ended abruptly (often too little free memory: try fewer videos at the same time)")
                 self._record_failure(i, msg)
                 self.queue.finish(i, "failed", msg)
                 self.job_finished.emit(i, "failed", self.queue.jobs[i].message)

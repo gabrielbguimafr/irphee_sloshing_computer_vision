@@ -22,6 +22,8 @@ each .npz), so it is quick enough to run whenever the folder changes.
 
 from __future__ import annotations
 
+from ..i18n import N_, tr, trn
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,8 +68,16 @@ class SeriesOverview:
     processed: set = field(default_factory=set)                    # codes with a result
 
 
+_PLURALS = {
+    "video": (N_("1 video"), N_("{n} videos")),
+    "run": (N_("1 run"), N_("{n} runs")),
+    "frequency video": (N_("1 frequency video"), N_("{n} frequency videos")),
+}
+
+
 def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'s' if n != 1 else ''}"
+    one, many = _PLURALS[word]
+    return trn(n, one, many)
 
 
 def _listed(codes: list[str], n: int = 8) -> str:
@@ -90,11 +100,11 @@ def _curve(folder: Path, kind: str) -> Curve | None:
 
 
 NEXT = {
-    "Configuration": ("Create the configuration", "Complete the configuration"),
-    "Calibration": ("Calibrate the setup", "Calibrate again"),
-    "Processing": ("Process the videos", "Process the {missing} videos left"),
-    "Damping": ("Process the free-decay video", "Save the damping tables"),
-    "Duffing": ("Fit the Duffing oscillator", "Fit the Duffing oscillator"),
+    "Configuration": (N_("Create the configuration"), N_("Complete the configuration")),
+    "Calibration": (N_("Calibrate the setup"), N_("Calibrate again")),
+    "Processing": (N_("Process the videos"), N_("Process the {missing} videos left")),
+    "Damping": (N_("Process the free-decay video"), N_("Save the damping tables")),
+    "Duffing": (N_("Fit the Duffing oscillator"), N_("Fit the Duffing oscillator")),
 }
 
 
@@ -103,9 +113,9 @@ def next_step(steps: list[Step], missing: int = 0) -> tuple[Step | None, str]:
     for s in steps:
         if s.state in (TODO, PARTIAL):
             todo, partial = NEXT.get(s.name, (s.name, s.name))
-            text = (partial if s.state == PARTIAL else todo).format(missing=missing)
+            text = tr(partial if s.state == PARTIAL else todo).format(missing=missing)
             if s.name == "Processing" and missing == 1:
-                text = "Process the video left"
+                text = tr("Process the video left")
             return s, text
     return None, ""
 
@@ -121,8 +131,8 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
             ov.facts.append((f"{_plural(nv, 'frequency video')} · Ω {om[0]:.3f}–{om[-1]:.3f}", ""))
         ov.next_step, ov.next_text = next_step(steps)
         if cfg_path is None and nv:
-            ov.issues.append(Issue("warn", f"No configuration uses the videos of {summary.folder.name} yet.",
-                                   "configuration", "Create one…", kind="configuration"))
+            ov.issues.append(Issue("warn", tr("No configuration uses the videos of {name} yet.").format(name=summary.folder.name),
+                                   "configuration", tr("Create one…"), kind="configuration"))
         return ov
 
     from ..physics import natural_frequency
@@ -132,9 +142,9 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
     runs = [r.freq for r in cfg.runs]
     oms = sorted(float(f) / 1000 for f in runs if f.isdigit())
     ov.facts = [
-        (f"depth {cfg.water_depth_mm:g} mm", "Still-water depth ([tank] water_depth_mm)"),
-        (f"tank {cfg.tank_width_mm:g} mm", "Inner width of the tank along the motion ([tank] width_mm)"),
-        (f"f₁ = {f1:.3f} Hz", "Natural frequency of the first mode (linear theory, rectangular tank)"),
+        (tr("depth {water_depth_mm:g} mm").format(water_depth_mm=cfg.water_depth_mm), tr("Still-water depth ([tank] water_depth_mm)")),
+        (tr("tank {tank_width_mm:g} mm").format(tank_width_mm=cfg.tank_width_mm), tr("Inner width of the tank along the motion ([tank] width_mm)")),
+        (tr("f₁ = {f1:.3f} Hz").format(f1=f1), tr("Natural frequency of the first mode (linear theory, rectangular tank)")),
     ]
     if oms:
         ov.facts.append((f"{_plural(len(runs), 'run')} · Ω {oms[0]:.3f}–{oms[-1]:.3f}", ", ".join(runs)))
@@ -159,12 +169,12 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
     ov.next_step, ov.next_text = next_step(steps, len(missing))
     conf = next((s for s in steps if s.name == "Configuration"), None)
     if conf is not None and conf.state == PARTIAL:
-        ov.issues.append(Issue("warn", "The configuration is not complete.", "configuration", "Complete it…",
+        ov.issues.append(Issue("warn", tr("The configuration is not complete."), "configuration", tr("Complete it…"),
                                tip=conf.tip, kind="configuration"))
     cal = next((s for s in steps if s.name == "Calibration"), None)
     if cal is not None and cal.state in (TODO, PARTIAL):
-        ov.issues.append(Issue("warn", cal.text if cal.state == PARTIAL else "No calibration yet.", "calibration",
-                               "Calibrate…", tip=cal.tip, kind="calibration"))
+        ov.issues.append(Issue("warn", cal.text if cal.state == PARTIAL else tr("No calibration yet."), "calibration",
+                               tr("Calibrate…"), tip=cal.tip, kind="calibration"))
     elif cal is not None and cal.state == DONE:
         try:
             from ..calcheck import check_calibration
@@ -172,13 +182,13 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
             chk = check_calibration(cfg, load_for_config(cfg, log=lambda *_: None),
                                     read_calibration_file(cfg.calibration))
             if chk.status == "suspect":
-                ov.issues.append(Issue("warn", f"Calibration suspect: {chk.warnings()[0]}", "calibration",
-                                       "Check it…", tip="\n".join(chk.warnings()), kind="calibration"))
+                ov.issues.append(Issue("warn", tr("Calibration suspect: {warnings}").format(warnings=chk.warnings()[0]), "calibration",
+                                       tr("Check it…"), tip="\n".join(chk.warnings()), kind="calibration"))
         except Exception:  # noqa: BLE001 — the strip already says what is wrong
             pass
     if missing and conf is not None and conf.state == DONE:
-        ov.issues.append(Issue("info", f"{_plural(len(missing), 'video')} not processed yet: {_listed(missing)}",
-                               "tick", "Process them…", missing, kind="missing"))
+        ov.issues.append(Issue("info", tr("{plural} not processed yet: {listed}").format(plural=_plural(len(missing), 'video'), listed=_listed(missing)),
+                               "tick", tr("Process them…"), missing, kind="missing"))
     try:
         from ..provenance import outdated
         old = outdated(cfg, done)
@@ -186,9 +196,8 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
         old = {}
     if old:
         what = sorted({k for v in old.values() for k in v})
-        ov.issues.append(Issue("warn", f"{_plural(len(old), 'video')} processed with other settings "
-                                       f"({', '.join(what[:3])}{' …' if len(what) > 3 else ''}): {_listed(sorted(old))}",
-                               "tick", "Process them again…", sorted(old),
+        ov.issues.append(Issue("warn", tr("{plural} processed with other settings ({join}{v}): {listed}").format(plural=_plural(len(old), 'video'), join=', '.join(what[:3]), v=' …' if len(what) > 3 else '', listed=_listed(sorted(old))),
+                               "tick", tr("Process them again…"), sorted(old),
                                tip="\n".join(f"{f}: {', '.join(v)}" for f, v in sorted(old.items())),
                                kind="outdated"))
 
@@ -199,22 +208,21 @@ def series_overview(summary, cfg_path: Path | None, cfg, steps: list[Step], misn
         last[e.get("freq", "")] = e
     failed = sorted(f for f, e in last.items() if e.get("state") == "failed" and f in runs and f not in done)
     if failed:
-        ov.issues.append(Issue("warn", f"{_plural(len(failed), 'video')} failed at the last run: {_listed(failed)}",
-                               "tick", "Try again…", failed,
+        ov.issues.append(Issue("warn", tr("{plural} failed at the last run: {listed}").format(plural=_plural(len(failed), 'video'), listed=_listed(failed)),
+                               "tick", tr("Try again…"), failed,
                                tip="\n".join(f"{f}: {last[f].get('error', '')}" for f in failed), kind="failed"))
     warned = sorted(f for f, e in last.items() if e.get("state") == "done" and e.get("warnings") and f in runs)
     if warned:
-        ov.issues.append(Issue("info", f"{_plural(len(warned), 'video')} with quality warnings: {_listed(warned)}",
-                               "history", "See the history…", warned,
+        ov.issues.append(Issue("info", tr("{plural} with quality warnings: {listed}").format(plural=_plural(len(warned), 'video'), listed=_listed(warned)),
+                               "history", tr("See the history…"), warned,
                                tip="\n".join(f"{f}: {'; '.join(last[f]['warnings'])}" for f in warned),
                                kind="warned"))
     outside = sorted(v.freq for v in summary.videos_freq if v.freq and v.freq not in runs)
     if outside:
-        ov.issues.append(Issue("info", f"{_plural(len(outside), 'video')} of the folder not in the configuration: "
-                                       f"{_listed(outside)}", "add", "Add them…", outside, kind="outside"))
+        ov.issues.append(Issue("info", tr("{plural} of the folder not in the configuration: {listed}").format(plural=_plural(len(outside), 'video'), listed=_listed(outside)), "add", tr("Add them…"), outside, kind="outside"))
     if misnamed:
-        ov.issues.append(Issue("warn", f"{_plural(len(misnamed), 'video')} with a name outside the pattern",
-                               "rename", "Rename…", tip="\n".join(m.path.name for m in misnamed), kind="misnamed"))
+        ov.issues.append(Issue("warn", tr("{plural} with a name outside the pattern").format(plural=_plural(len(misnamed), 'video')),
+                               "rename", tr("Rename…"), tip="\n".join(m.path.name for m in misnamed), kind="misnamed"))
     ov.history = list(reversed(hist))[:N_HISTORY]
     ov.processed = set(done)
     return ov
@@ -232,12 +240,12 @@ def video_mark(ov: SeriesOverview | None, freq: str) -> tuple[str, str]:
     names it (out of date, failed, quality warnings, not in the configuration), ✓ processed, ○ not yet."""
     if ov is None:
         return "", ""
-    why = [i.text for i in ov.issues if freq in i.codes and "not processed yet" not in i.text]
+    why = [i.text for i in ov.issues if freq in i.codes and i.kind != "missing"]
     if why:
         return "⚠", "\n".join(why)
     if freq in ov.processed:
-        return "✓", "processed"
-    return "○", "not processed yet"
+        return "✓", tr("processed")
+    return "○", tr("not processed yet")
 
 
 def history_line(e: dict) -> str:

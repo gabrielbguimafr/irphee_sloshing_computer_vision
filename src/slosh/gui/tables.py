@@ -31,6 +31,8 @@ by MATLAB, Python, Origin, and Excel through *Data → From Text/CSV*),
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import csv
 import io
 import math
@@ -135,7 +137,7 @@ def table_from_rows(rows: list[list], name: str, source: Path, sheet: str = "", 
         if not h and comment_names and len(comment_names) == width:
             h = comment_names[j]
         tag = _col_letter(j) if letters else str(j + 1)
-        names.append(f"{tag}: {h}" if h else (f"column {tag}"))
+        names.append(f"{tag}: {h}" if h else (tr("column {tag}").format(tag=tag)))
     keep = keep or list(range(width))
     return Table(name, [names[j] for j in keep], data[:, keep], Path(source), sheet, skipped)
 
@@ -191,7 +193,7 @@ def read_text_table(path: Path) -> Table:
     rows, names, dec_comma = _split_lines(_decode(path.read_bytes()), path.suffix.lower())
     t = table_from_rows(rows, path.name, path, decimal_comma=dec_comma, comment_names=names)
     if t is None:
-        raise TableError(f"{path.name}: no numbers found")
+        raise TableError(tr("{name}: no numbers found").format(name=path.name))
     return t
 
 
@@ -226,19 +228,18 @@ def xlsx_sheets(path: Path) -> list[tuple[str, list[list]]]:
     try:
         z = zipfile.ZipFile(path)
     except zipfile.BadZipFile as e:
-        raise TableError(f"{path.name}: not an Excel .xlsx file ({e})") from None
+        raise TableError(tr("{name}: not an Excel .xlsx file ({e})").format(name=path.name, e=e)) from None
     with z:
         names = set(z.namelist())
         total = sum(i.file_size for i in z.infolist() if i.filename.startswith("xl/"))
         if total > MAX_XLSX_BYTES:
-            raise TableError(f"{path.name}: too large to read here ({total / 1e6:.0f} MB of sheets); save the "
-                             "data as .csv")
+            raise TableError(tr("{name}: too large to read here ({v:.0f} MB of sheets); save the data as .csv").format(name=path.name, v=total / 1e6))
 
         def xml(part):
             return ET.fromstring(z.read(part))
 
         if "xl/workbook.xml" not in names:
-            raise TableError(f"{path.name}: no workbook inside (is it an .xlsx file?)")
+            raise TableError(tr("{name}: no workbook inside (is it an .xlsx file?)").format(name=path.name))
         shared: list[str] = []
         if "xl/sharedStrings.xml" in names:
             shared = [_text_of(si) for si in _children(xml("xl/sharedStrings.xml"), "si")]
@@ -302,7 +303,7 @@ def read_xlsx(path: Path) -> list[Table]:
         if t is not None:
             out.append(t)
     if not out:
-        raise TableError(f"{path.name}: no sheet has numbers")
+        raise TableError(tr("{name}: no sheet has numbers").format(name=path.name))
     return out
 
 
@@ -311,12 +312,12 @@ def read_table(path: Path) -> list[Table]:
     path = Path(path)
     suf = path.suffix.lower()
     if suf == ".xls":
-        raise TableError(f"{path.name}: the old Excel format (.xls) is not read — save it as .xlsx or .csv")
+        raise TableError(tr("{name}: the old Excel format (.xls) is not read — save it as .xlsx or .csv").format(name=path.name))
     if suf in (".xlsx", ".xlsm"):
         return read_xlsx(path)
     if suf in (".dat", ".txt", ".csv"):
         return [read_text_table(path)]
-    raise TableError(f"{path.name}: not a table (.dat, .txt, .csv or .xlsx)")
+    raise TableError(tr("{name}: not a table (.dat, .txt, .csv or .xlsx)").format(name=path.name))
 
 
 # =========================================================================
@@ -407,7 +408,7 @@ def write_table(path: Path, names: list[str], columns: list[np.ndarray]) -> Path
     elif suf == ".xlsx":
         _write_xlsx(path, names, [[cell(j, i) for j in range(len(columns))] for i in range(n)])
     else:
-        raise TableError(f"{path.name}: write .csv, .xlsx or .dat")
+        raise TableError(tr("{name}: write .csv, .xlsx or .dat").format(name=path.name))
     return path
 
 

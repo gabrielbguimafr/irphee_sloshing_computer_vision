@@ -21,6 +21,8 @@ read; the main window runs it in a background thread.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -72,32 +74,34 @@ def shortcuts(c: SeriesCard, here: bool = False) -> list[tuple[str, str, str]]:
     has_out = c.output is not None and Path(c.output).is_dir()
     out: list[tuple[str, str, str]] = []
     if not here and c.folder is not None:
-        out.append(("open", "Open the series", str(c.folder)))
+        out.append(("open", tr("Open the series"), str(c.folder)))
     if has_out and c.done:
-        out.append(("results", "Show in Results", f"The response curves of {c.name} on the Results page"))
+        out.append(("results", tr("Show in Results"), tr("The response curves of {name} on the Results page").format(name=c.name)))
     if not here:
         left, old = codes_of(ov, "missing"), codes_of(ov, "outdated")
         if left:
-            out.append(("process_left", f"Process {_videos(len(left))} left…", ", ".join(left)))
+            out.append(("process_left", trn(len(left), "Process the video left…", "Process the {n} videos left…"),
+                        ", ".join(left)))
         if old:
-            out.append(("process_outdated", f"Process {_videos(len(old))} out of date again…",
-                        "Processed with other settings than the configuration has now: " + ", ".join(old)))
+            out.append(("process_outdated", trn(len(old), "Process the video out of date again…",
+                                                 "Process the {n} videos out of date again…"),
+                        tr("Processed with other settings than the configuration has now: ") + ", ".join(old)))
     if ov is not None and ov.history:
-        out.append(("last_run", "Summary of the last run…",
-                    "The table of the end of the queue, again: the videos of the last run, their results "
-                    "and warnings"))
+        out.append(("last_run", tr("Summary of the last run…"),
+                    tr("The table of the end of the queue, again: the videos of the last run, their results "
+                    "and warnings")))
     if not here and has_out and ov is not None and ov.history:
-        out.append(("history", "Full history…", "Every video processed in this results folder"))
+        out.append(("history", tr("Full history…"), tr("Every video processed in this results folder")))
     if has_out and ov is not None and ov.curves:
-        out.append(("export", "Export the figures…",
-                    "Every response curve of the series (X̂, Δφ, Ŷ, crests…) in one go, with the style of "
-                    "Save figure (size, font, format)"))
+        out.append(("export", tr("Export the figures…"),
+                    tr("Every response curve of the series (X̂, Δφ, Ŷ, crests…) in one go, with the style of "
+                    "Save figure (size, font, format)")))
     if c.config is not None:
-        out.append(("new_series", "New series from this one…",
-                    "A configuration for the videos of another folder with the settings of this series "
-                    "(tank, ROIs, detection, reading…): only the depth and the runs change"))
+        out.append(("new_series", tr("New series from this one…"),
+                    tr("A configuration for the videos of another folder with the settings of this series "
+                    "(tank, ROIs, detection, reading…): only the depth and the runs change")))
     if has_out:
-        out.append(("folder", "Open the results folder", str(c.output)))
+        out.append(("folder", tr("Open the results folder"), str(c.output)))
     return out
 
 
@@ -183,9 +187,9 @@ def when_text(iso: str, now: datetime | None = None) -> str:
     now = now or datetime.now()
     days = (now.date() - t.date()).days
     if days <= 0:
-        return f"today {t:%H:%M}"
+        return tr("today {t:%H:%M}").format(t=t)
     if days == 1:
-        return "yesterday"
+        return tr("yesterday")
     if days < 30:
-        return f"{days} days ago"
+        return tr("{days} days ago").format(days=days)
     return f"{t:%Y-%m-%d}"

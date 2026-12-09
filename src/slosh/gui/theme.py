@@ -8,13 +8,15 @@ the system, which makes the Windows title bar dark in the dark theme.
 
 from __future__ import annotations
 
+from ..i18n import N_
+
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
-THEMES = {"dark": "Dark", "light": "Light", "system": "Follow the system"}
+THEMES = {"dark": N_("Dark"), "light": N_("Light"), "system": N_("Follow the system")}
 # PNG (not SVG): the SVG image plugin is not part of every PySide6 install.
 # check@2x.png next to it is picked automatically on high-DPI screens.
 CHECK_ICON = (Path(__file__).parent / "icons" / "check.png").as_posix()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QToolButton, QVBoxLayout, QWidget
@@ -61,8 +63,8 @@ class InfoButton(QToolButton):
         self.setFixedSize(20, 20)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
-        self.setToolTip(help_texts.summary(key) + "\n(click for details)")
-        self.setAccessibleName(f"About: {title}")
+        self.setToolTip(help_texts.summary(key) + tr("\n(click for details)"))
+        self.setAccessibleName(tr("About: {title}").format(title=title))
         self.clicked.connect(self.open_panel)
         self.popup: InfoPopup | None = None
 

@@ -10,6 +10,8 @@ by another gets a new picture. Nothing is written next to the videos.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import hashlib
 import os
 import sys
@@ -53,19 +55,19 @@ def make_thumb(video: Path, decoder: str = "opencv", width: int = WIDTH) -> Path
     from ..video import VideoSource
     out = thumb_path(video)
     if out is None:
-        raise FileNotFoundError(f"{video} not found")
+        raise FileNotFoundError(tr("{video} not found").format(video=video))
     if out.is_file():
         return out
     with VideoSource(Path(video), decoder) as vs:
         got = next(vs.frames(FRAME, FRAME), None)
     if got is None:
-        raise ValueError(f"{Path(video).name}: no frame")
+        raise ValueError(tr("{name}: no frame").format(name=Path(video).name))
     bgr = np.asarray(got[1])
     h, w = bgr.shape[:2]
     small = cv2.resize(bgr, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp.png")
     if not cv2.imwrite(str(tmp), small):
-        raise OSError(f"could not write {tmp}")
+        raise OSError(tr("could not write {tmp}").format(tmp=tmp))
     os.replace(tmp, out)
     return out

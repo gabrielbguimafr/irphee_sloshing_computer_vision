@@ -14,6 +14,8 @@ The computations are in :mod:`slosh.duffing` (no Qt).
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 import math
 import warnings
 from pathlib import Path
@@ -37,6 +39,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
+    QStyle,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -49,7 +52,7 @@ from ..physics import natural_frequency
 from .results import FONT, LIGHT, _Toolbar
 from .validators import DecimalSpinBox
 
-TABS = [("response", "Response curve"), ("phase", "Phase")]
+TABS = [("response", tr("Response curve")), ("phase", tr("Phase"))]
 POINT_C, FIT_C, LIN_C, BONE_C, BAD_C = "#262626", "#2f9a4a", "#e9383f", "#7b4fc9", "#9a9a9a"
 
 
@@ -100,21 +103,23 @@ class DuffingPage(QWidget):
         self.tabs.currentChanged.connect(lambda *_: self.redraw())
         split.addWidget(self.tabs)
         split.setStretchFactor(1, 3)
-        split.setSizes([380, 1000])
+        # the panel opens as wide as its content needs (longer in some languages), never cut
+        bar = scroll.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        split.setSizes([max(380, left.minimumSizeHint().width() + bar + 4), 1000])
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(split)
 
     # ================================================================ building
     def _build_source(self):
-        g = QGroupBox("Results")
+        g = QGroupBox(tr("Results"))
         v = QVBoxLayout(g)
         self.folder_label = QLabel("—")
         self.folder_label.setTextFormat(Qt.PlainText)
         self.folder_label.setWordWrap(True)
         self.folder_label.setObjectName("mutedText")
-        b = QPushButton("Other folder…")
-        b.setToolTip("A result folder (data/) of slosh, or a MATLAB dados_brutos folder")
+        b = QPushButton(tr("Other folder…"))
+        b.setToolTip(tr("A result folder (data/) of slosh, or a MATLAB dados_brutos folder"))
         b.clicked.connect(self._choose_folder)
         h = QHBoxLayout()
         h.addWidget(b)
@@ -124,7 +129,7 @@ class DuffingPage(QWidget):
         return g
 
     def _build_points(self):
-        g = QGroupBox("Points (Ω, X̂) — untick to leave out")
+        g = QGroupBox(tr("Points (Ω, X̂) — untick to leave out"))
         v = QVBoxLayout(g)
         self.point_list = QListWidget()
         self.point_list.setMaximumHeight(170)
@@ -140,33 +145,33 @@ class DuffingPage(QWidget):
         return g
 
     def _build_settings(self):
-        g = QGroupBox("Model")
+        g = QGroupBox(tr("Model"))
         f = QFormLayout(g)
         self.A = self._spin(0.001, 100, 0.64, " %", 3)
-        self.A.setToolTip("Forcing amplitude: tank amplitude / tank width ([tank] forcing_pct, else the median "
-                          "measured on the tank)")
+        self.A.setToolTip(tr("Forcing amplitude: tank amplitude / tank width ([tank] forcing_pct, else the median "
+                          "measured on the tank)"))
         self.A_info = QLabel("")
         self.A_info.setObjectName("mutedText")
         self.A_info.setWordWrap(True)
-        f.addRow("Forcing A", self.A)
+        f.addRow(tr("Forcing A"), self.A)
         f.addRow("", self.A_info)
-        self.fit_gamma = QCheckBox("fit γ₁ together with ε (recommended)")
+        self.fit_gamma = QCheckBox(tr("fit γ₁ together with ε (recommended)"))
         self.fit_gamma.setChecked(True)
-        self.fit_gamma.setToolTip("The height of the peak is set by the damping: with a fixed γ₁ that is wrong, "
-                                  "the error goes into ε")
+        self.fit_gamma.setToolTip(tr("The height of the peak is set by the damping: with a fixed γ₁ that is wrong, "
+                                  "the error goes into ε"))
         f.addRow("", self.fit_gamma)
         self.gamma0 = self._spin(1e-4, 0.5, 0.0084, "", 5)
         self.gamma0.setEnabled(False)
-        self.gamma0.setToolTip("γ₁ used when it is not fitted (default: the free-decay γ₁ of this folder)")
-        f.addRow("Fixed γ₁", self.gamma0)
+        self.gamma0.setToolTip(tr("γ₁ used when it is not fitted (default: the free-decay γ₁ of this folder)"))
+        f.addRow(tr("Fixed γ₁"), self.gamma0)
         self.fit_gamma.toggled.connect(lambda on: (self.gamma0.setEnabled(not on), self.fit()))
         self.gamma0.valueChanged.connect(lambda *_: self.fit() if not self.fit_gamma.isChecked() else None)
         self.A.valueChanged.connect(lambda *_: self.fit())
         h = QHBoxLayout()
-        save = QPushButton("Save result")
-        save.setToolTip("duffing_fit.dat (ε, its 95 % interval, γ₁, …) in the data folder")
+        save = QPushButton(tr("Save result"))
+        save.setToolTip(tr("duffing_fit.dat (ε, its 95 % interval, γ₁, …) in the data folder"))
         save.clicked.connect(self.save_result)
-        fig = QPushButton("Save figure…")
+        fig = QPushButton(tr("Save figure…"))
         fig.clicked.connect(self.save_figure)
         h.addWidget(save)
         h.addWidget(fig)
@@ -174,7 +179,7 @@ class DuffingPage(QWidget):
         return g
 
     def _build_result(self):
-        g = QGroupBox("Result")
+        g = QGroupBox(tr("Result"))
         v = QVBoxLayout(g)
         self.eps_label = QLabel("—")
         self.eps_label.setTextFormat(Qt.PlainText)
@@ -210,7 +215,7 @@ class DuffingPage(QWidget):
         try:
             cfg = load_config(path)
         except Exception as e:  # noqa: BLE001
-            self.message.emit(f"Duffing: {path.name} could not be read: {e}")
+            self.message.emit(tr("Duffing: {name} could not be read: {e}").format(name=path.name, e=e))
             return
         from .processing import output_override
         ov = output_override(path)
@@ -241,7 +246,7 @@ class DuffingPage(QWidget):
                     self.omega, self.x_pct = d[:, 0], d[:, 1]
                     self.x_err = d[:, 2] if d.shape[1] > 2 else np.full(d.shape[0], np.nan)
                 except (OSError, ValueError) as e:
-                    self.message.emit(f"Duffing: {p.name} could not be read ({e})")
+                    self.message.emit(tr("Duffing: {name} could not be read ({e})").format(name=p.name, e=e))
             pp = find_response(self.folder, "phase")
             if pp is not None:
                 try:
@@ -269,12 +274,11 @@ class DuffingPage(QWidget):
         self.A.blockSignals(True)
         self.A.setValue(cfg_A if cfg_A else (med if math.isfinite(med) else 0.64))
         self.A.blockSignals(False)
-        src = ("[tank] forcing_pct of the configuration" if cfg_A else
-               "median measured on the tank" if math.isfinite(med) else "default (no tank series)")
-        info = f"from: {src}"
+        src = (tr("[tank] forcing_pct of the configuration") if cfg_A else
+               tr("median measured on the tank") if math.isfinite(med) else tr("default (no tank series)"))
+        info = tr("from: {src}").format(src=src)
         if self.measured_A:
-            info += (f". Measured: median {med:.3f} %, {min(self.measured_A):.3f}–{max(self.measured_A):.3f} % "
-                     f"({len(self.measured_A)} runs)")
+            info += (tr(". Measured: median {med:.3f} %, {min:.3f}–{max:.3f} % ({len} runs)").format(med=med, min=min(self.measured_A), max=max(self.measured_A), len=len(self.measured_A)))
         self.A_info.setText(info)
         if math.isfinite(self.decay_gamma):
             self.gamma0.blockSignals(True)
@@ -309,10 +313,10 @@ class DuffingPage(QWidget):
         c1 = D.participating_mass(w, h)
         if not self.omega.size:
             self.result = None
-            self.eps_label.setText("No response curve")
+            self.eps_label.setText(tr("No response curve"))
             self.eps_label.setStyleSheet("")
-            self.details.setText("This folder has no response_cm_x.dat (or MATLAB dados_cm_total_percent.dat). "
-                                 "Process the videos first, or choose another folder.")
+            self.details.setText(tr("This folder has no response_cm_x.dat (or MATLAB dados_cm_total_percent.dat). "
+                                 "Process the videos first, or choose another folder."))
             self.redraw()
             return
         use = self.used()
@@ -324,7 +328,7 @@ class DuffingPage(QWidget):
             self.eps_label.setText(f"ε = {r.eps:.3g} ± {r.eps_ci95:.2g}")
             self.eps_label.setStyleSheet("")
         else:
-            self.eps_label.setText("No valid Duffing fit")
+            self.eps_label.setText(tr("No valid Duffing fit"))
             self.eps_label.setStyleSheet("color: #d0802a;")
         lines = []
         if not r.valid:
@@ -337,22 +341,22 @@ class DuffingPage(QWidget):
                          + (" (fitted)" if self.fit_gamma.isChecked() else " (fixed)")
                          + f", δ₁ = {r.delta:.4f} 1/s")
             if math.isfinite(self.decay_gamma):
-                lines.append(f"free decay γ₁ = {self.decay_gamma:.5f} → ratio {r.gamma / self.decay_gamma:.2f}")
+                lines.append(tr("free decay γ₁ = {decay_gamma:.5f} → ratio {v:.2f}").format(decay_gamma=self.decay_gamma, v=r.gamma / self.decay_gamma))
             lines.append(f"ℓ = ε ω₁²/w² = {r.ell:.4g} 1/(m² s²)")
-            lines.append(f"mean error of X̂: {r.err_rel:.1f} %   ({r.n} points, c₁ = {c1:.4f}, A = {self.A.value():.3f} %)")
+            lines.append(tr("mean error of X̂: {err_rel:.1f} %   ({n} points, c₁ = {c1:.4f}, A = {value:.3f} %)").format(err_rel=r.err_rel, n=r.n, c1=c1, value=self.A.value()))
         self.details.setText("\n".join(lines))
         self.redraw()
 
     # ================================================================ files
     def _choose_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Result folder (data/)", str(self.folder or Path.home()))
+        d = QFileDialog.getExistingDirectory(self, tr("Result folder (data/)"), str(self.folder or Path.home()))
         if d:
             self.set_folder(Path(d))
 
     def save_result(self):
         r = self.result
         if self.folder is None or r is None or not math.isfinite(r.eps):
-            self.message.emit("Nothing to save.")
+            self.message.emit(tr("Nothing to save."))
             return
         p = self.folder / "duffing_fit.dat"
         try:
@@ -361,20 +365,20 @@ class DuffingPage(QWidget):
                        header="eps eps_ci95 gamma gamma_ci95 delta_1/s ell_1/(m2s2) err_rel_pct n_points A_pct c1 valid"
                        + ("" if r.valid else "  NOT VALID: " + "; ".join(r.reasons)))
         except OSError as e:
-            QMessageBox.warning(self, "Duffing", f"Could not save: {e}")
+            QMessageBox.warning(self, tr("Duffing"), tr("Could not save: {e}").format(e=e))
             return
-        self.message.emit(f"Saved: {p}")
+        self.message.emit(tr("Saved: {p}").format(p=p))
 
     def save_figure(self):
         key = TABS[self.tabs.currentIndex()][0]
         start = str((self.folder or Path.home()) / f"duffing_{key}.png")
-        path, _ = QFileDialog.getSaveFileName(self, "Save figure", start, "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save figure"), start, tr("PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)"))
         if not path:
             return
         fig = Figure(figsize=(7, 4.6), dpi=150)
         self._draw(key, fig, LIGHT)
         fig.savefig(path, facecolor="white")
-        self.message.emit(f"Figure saved: {path}")
+        self.message.emit(tr("Figure saved: {path}").format(path=path))
 
     # ================================================================ drawing
     def mark_stale(self, *_):
@@ -443,15 +447,15 @@ class DuffingPage(QWidget):
 
     def _plot_response(self, ax, colors):
         if not self.omega.size:
-            ax.text(0.5, 0.5, "No response curve in this folder.", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("No response curve in this folder."), ha="center", va="center",
                     transform=ax.transAxes, color=colors["text"])
             return
         use = self.used()
         pc = colors["text"]
         ax.errorbar(self.omega[use], self.x_pct[use], yerr=self.x_err[use], fmt="^", color=pc, mfc=pc, ms=5,
-                    capsize=2, lw=0.8, label="experiment")
+                    capsize=2, lw=0.8, label=tr("experiment"))
         if (~use).any():
-            ax.plot(self.omega[~use], self.x_pct[~use], "^", color=pc, mfc="none", alpha=0.4, ms=5, label="left out")
+            ax.plot(self.omega[~use], self.x_pct[~use], "^", color=pc, mfc="none", alpha=0.4, ms=5, label=tr("left out"))
         r = self.result
         if r is not None and math.isfinite(r.eps):
             lo_, hi_ = float(self.omega.min()), float(self.omega.max())
@@ -459,14 +463,14 @@ class DuffingPage(QWidget):
             om = np.linspace(max(0.05, lo_ - pad), hi_ + pad, 2500)
             lo, up, mid, lin = self._model_curves(om)
             c = FIT_C if r.valid else BAD_C
-            lab = f"Duffing ε = {r.eps:.3g}, γ₁ = {r.gamma:.4f}" + ("" if r.valid else " (not valid)")
+            lab = tr("Duffing ε = {eps:.3g}, γ₁ = {gamma:.4f}").format(eps=r.eps, gamma=r.gamma) + ("" if r.valid else tr(" (not valid)"))
             ax.plot(om, lo * 100, color=c, lw=2.2, label=lab)
             ax.plot(om, up * 100, color=c, lw=2.2)
             if np.isfinite(mid).any():
-                ax.plot(om, mid * 100, color=c, lw=1.4, ls="--", label="unstable branch")
-            ax.plot(om, lin * 100, color=LIN_C, lw=1.2, alpha=0.8, label="linear (ε = 0)")
+                ax.plot(om, mid * 100, color=c, lw=1.4, ls="--", label=tr("unstable branch"))
+            ax.plot(om, lin * 100, color=LIN_C, lw=1.2, alpha=0.8, label=tr("linear (ε = 0)"))
             xs = np.linspace(0, np.nanmax(np.concatenate([up, lo, self.x_pct / 100])) * 1.05, 300)
-            ax.plot(F.backbone(xs, r.eps), xs * 100, color=BONE_C, lw=1, ls=":", label="backbone")
+            ax.plot(F.backbone(xs, r.eps), xs * 100, color=BONE_C, lw=1, ls=":", label=tr("backbone"))
             top = np.nanmax(np.concatenate([self.x_pct, up[np.isfinite(up)] * 100])) if np.isfinite(up).any() \
                 else np.nanmax(self.x_pct)
             ax.set_xlim(om[0], om[-1])
@@ -474,30 +478,30 @@ class DuffingPage(QWidget):
         ax.axvline(1.0, color=colors["text"], ls=":", lw=0.8, alpha=0.6)
         ax.set_xlabel("Ω = f / f₁")
         ax.set_ylabel("X̂ / w (%)")
-        title = "Duffing oscillator fitted to the response curve"
+        title = tr("Duffing oscillator fitted to the response curve")
         if r is not None:
-            title += f" — ε = {r.eps:.3g} ± {r.eps_ci95:.2g}" if r.valid else " — no valid fit"
+            title += f" — ε = {r.eps:.3g} ± {r.eps_ci95:.2g}" if r.valid else tr(" — no valid fit")
         ax.set_title(title)
 
     def _plot_phase(self, ax, colors):
         if self.phase is None:
-            ax.text(0.5, 0.5, "No phase curve (response_phase.dat) in this folder.", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("No phase curve (response_phase.dat) in this folder."), ha="center", va="center",
                     transform=ax.transAxes, color=colors["text"])
             return
         om, dphi, err = self.phase
-        ax.errorbar(om, dphi, yerr=err, fmt="o", color=colors["text"], ms=4, capsize=2, lw=0.8, label="experiment")
+        ax.errorbar(om, dphi, yerr=err, fmt="o", color=colors["text"], ms=4, capsize=2, lw=0.8, label=tr("experiment"))
         r = self.result
         if r is not None and math.isfinite(r.eps):
             o = np.linspace(max(0.05, om.min() - 0.05), om.max() + 0.05, 2500)
             lo, up, _mid, lin = self._model_curves(o)
             c = FIT_C if r.valid else BAD_C
-            for x, lab in ((lo, "Duffing (lower branch)"), (up, "Duffing (upper branch)")):
+            for x, lab in ((lo, tr("Duffing (lower branch)")), (up, tr("Duffing (upper branch)"))):
                 ax.plot(o, -F.phase_deg(o, x, r.eps, r.gamma), color=c, lw=1.8,
                         ls="-" if "lower" in lab else "-.", label=lab)
-            ax.plot(o, -F.phase_deg(o, lin, 0.0, r.gamma), color=LIN_C, lw=1, alpha=0.8, label="linear (ε = 0)")
+            ax.plot(o, -F.phase_deg(o, lin, 0.0, r.gamma), color=LIN_C, lw=1, alpha=0.8, label=tr("linear (ε = 0)"))
         for y in (0, -90, -180):
             ax.axhline(y, color=colors["text"], ls="--", lw=0.6, alpha=0.5)
         ax.axvline(1.0, color=colors["text"], ls=":", lw=0.8, alpha=0.6)
         ax.set_xlabel("Ω = f / f₁")
         ax.set_ylabel("Δφ (°)")
-        ax.set_title("Phase lag: measured and Duffing model (cross-check, not fitted)")
+        ax.set_title(tr("Phase lag: measured and Duffing model (cross-check, not fitted)"))

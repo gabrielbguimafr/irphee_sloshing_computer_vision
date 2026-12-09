@@ -13,6 +13,8 @@ apart from the shared payload builder.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -45,8 +47,7 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     ymb = min(cfg.y_max_for(code) if code else cfg.y_max_search, roi.h)
     roi_rgb = np.ascontiguousarray(roi.crop(frame_rgb))
     if roi_rgb.shape[0] < roi.h or roi_rgb.shape[1] < w:
-        raise ValueError(f"the surface ROI ({roi.w} × {roi.h} px) goes beyond the frame "
-                         f"({frame_rgb.shape[1]} × {frame_rgb.shape[0]} px)")
+        raise ValueError(tr("the surface ROI ({w} × {h} px) goes beyond the frame ({shape} × {shape2} px)").format(w=roi.w, h=roi.h, shape=frame_rgb.shape[1], shape2=frame_rgb.shape[0]))
 
     dots_xy, found = [], (False, False)
     if cal is not None:
@@ -68,18 +69,18 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
                 xr, yr, okr = bxr, byr, True
                 used.append("right")
             if used:
-                notes.append(f"{' and '.join(used)} dot found by blob detection (no template match)")
+                notes.append(tr("{join} dot found by blob detection (no template match)").format(join=' and '.join(used)))
         found = (bool(okl), bool(okr))
         dx, dy = rd.x0 - roi.x0, rd.y0 - roi.y0
         dots_xy = [(x + dx, y + dy) for x, y, ok in ((xl, yl, okl), (xr, yr, okr)) if ok and np.isfinite(x)]
         if okl and okr:
             center = (xl + xr) / 2 + rd.x0
         else:
-            notes.append("dots not both found: tank centre at rest used")
+            notes.append(tr("dots not both found: tank centre at rest used"))
         try:
             y_ref = cal.y_ref_rows(roi.x0 + np.arange(w), cfg.y_ref_mode)
         except ValueError as e:                  # tilted mode with a MATLAB calibration
-            notes.append(str(e) + " — flat y_ref shown")
+            notes.append(str(e) + tr(" — flat y_ref shown"))
             y_ref = cal.y_ref
         mid = min(w - 2, max(1, round_half_away(center - roi.x0)))
         col_l = max(0, mid + cal.offset_l + cfg.wall_margin_px)
@@ -91,7 +92,7 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
         rest_center = cal.rest_center_x + shift - roi.x0
         px = cal.px_to_mm
     else:
-        notes.append("no calibration: the whole ROI is searched, no walls / CM")
+        notes.append(tr("no calibration: the whole ROI is searched, no walls / CM"))
         y_ref = np.nan
         mid, shift = w // 2, 0.0
         col_l, col_r = cfg.wall_margin_px, w - 1 - cfg.wall_margin_px
@@ -139,11 +140,11 @@ def detect_one_frame(frame_rgb: np.ndarray, cfg, cal=None, freq: str = "", k: in
     f["y_ref"], f["y_ref_slope"] = y_draw, y_slope   # NaN without a calibration: no line drawn
     if show_channel:
         f["liquid_alpha"] = 0.18                 # light: the channel under the surface stays readable
-    parts = [freq or "—", f"frame {k}", f"t = {k / fps:.2f} s", cfg.filter_mode,
-             f"surface in {100 * coverage:.0f} % of the columns"]
+    parts = [freq or "—", tr("frame {k}").format(k=k), f"t = {k / fps:.2f} s", cfg.filter_mode,
+             tr("surface in {v:.0f} % of the columns").format(v=100 * coverage)]
     if np.isfinite(y_draw):
-        parts.insert(3, f"y_ref = {y_draw + 1:.0f}" + (" (tilted)" if y_slope else ""))
+        parts.insert(3, tr("y_ref = {v:.0f}").format(v=y_draw + 1) + (" (tilted)" if y_slope else ""))
     if np.isfinite(cm_mm[0]):
-        parts.append(f"CM x = {cm_mm[0]:+.2f} mm  y = {cm_mm[1]:+.2f} mm")
+        parts.append(tr("CM x = {cm_mm:+.2f} mm  y = {cm_mm2:+.2f} mm").format(cm_mm=cm_mm[0], cm_mm2=cm_mm[1]))
     f["caption"] = "  |  ".join(parts)
     return RoiCheck(f, coverage, found, notes)

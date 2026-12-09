@@ -7,53 +7,55 @@ list cannot drift from the code.
 
 from __future__ import annotations
 
+from ..i18n import tr
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 SHORTCUTS: list[tuple[str, str, str]] = [
-    ("Anywhere", "Ctrl+K", "Command palette: go to a page, a frequency, an action…"),
-    ("Anywhere", "Ctrl+/", "This list of shortcuts"),
-    ("Anywhere", "Ctrl+O", "Open the folder of the videos"),
-    ("Anywhere", "F5", "Refresh the folder"),
-    ("Anywhere", "Ctrl+L", "Configuration library"),
-    ("Anywhere", "Ctrl+E", "Export the replay"),
-    ("Anywhere", "F1", "Manual (PDF)"),
-    ("Anywhere", "Shift+F1", "This page in the manual"),
-    ("Anywhere", "Ctrl+Q", "Quit"),
-    ("Anywhere", "Ctrl+1 … Ctrl+7", "Home, Configuration, Calibration, Processing, Results, Damping, Duffing"),
-    ("Home", "Backspace", "The parent folder"),
-    ("Home", "Ctrl+Shift+C", "Copy the paths of the selected files"),
-    ("Home", "Drop a folder", "Open it (a file: its folder, with the file selected)"),
-    ("Configuration", "Ctrl+S", "Save"),
-    ("Configuration", "Ctrl+Z", "Undo (in a field: its typing first)"),
-    ("Configuration", "Ctrl+Y / Ctrl+Shift+Z", "Redo"),
-    ("Calibration", "Ctrl+Z", "Undo a click or a choice"),
-    ("Calibration", "Ctrl+Y / Ctrl+Shift+Z", "Redo"),
-    ("Calibration", "F", "Fit the surface ROI"),
-    ("Calibration", "Esc", "Stop marking points"),
-    ("Calibration", "Wheel / drag", "Zoom where the mouse is / move the image"),
-    ("Processing", "F11", "Animation only (hide the panels); again to bring them back"),
-    ("Processing", "Double-click the animation", "Animation only"),
-    ("Processing", "← / →", "Replay: one frame back / forward (after clicking the animation)"),
-    ("Processing", "Shift+← / Shift+→", "Replay: 10 frames"),
-    ("Processing", "Double-click a running video", "Follow it (several videos at once)"),
-    ("Results", "Click a point of a response curve", "Its frequency: series, η, replay, video"),
-    ("Results", "Drop files or folders", "Add them to the plots"),
+    (tr("Anywhere"), "Ctrl+K", tr("Command palette: go to a page, a frequency, an action…")),
+    (tr("Anywhere"), "Ctrl+/", tr("This list of shortcuts")),
+    (tr("Anywhere"), "Ctrl+O", tr("Open the folder of the videos")),
+    (tr("Anywhere"), "F5", tr("Refresh the folder")),
+    (tr("Anywhere"), "Ctrl+L", tr("Configuration library")),
+    (tr("Anywhere"), "Ctrl+E", tr("Export the replay")),
+    (tr("Anywhere"), "F1", tr("Manual (PDF)")),
+    (tr("Anywhere"), "Shift+F1", tr("This page in the manual")),
+    (tr("Anywhere"), "Ctrl+Q", tr("Quit")),
+    (tr("Anywhere"), "Ctrl+1 … Ctrl+7", tr("Home, Configuration, Calibration, Processing, Results, Damping, Duffing")),
+    (tr("Home"), "Backspace", tr("The parent folder")),
+    (tr("Home"), "Ctrl+Shift+C", tr("Copy the paths of the selected files")),
+    (tr("Home"), tr("Drop a folder"), tr("Open it (a file: its folder, with the file selected)")),
+    (tr("Configuration"), "Ctrl+S", tr("Save")),
+    (tr("Configuration"), "Ctrl+Z", tr("Undo (in a field: its typing first)")),
+    (tr("Configuration"), "Ctrl+Y / Ctrl+Shift+Z", tr("Redo")),
+    (tr("Calibration"), "Ctrl+Z", tr("Undo a click or a choice")),
+    (tr("Calibration"), "Ctrl+Y / Ctrl+Shift+Z", tr("Redo")),
+    (tr("Calibration"), "F", tr("Fit the surface ROI")),
+    (tr("Calibration"), "Esc", tr("Stop marking points")),
+    (tr("Calibration"), tr("Wheel / drag"), tr("Zoom where the mouse is / move the image")),
+    (tr("Processing"), "F11", tr("Animation only (hide the panels); again to bring them back")),
+    (tr("Processing"), tr("Double-click the animation"), tr("Animation only")),
+    (tr("Processing"), "← / →", tr("Replay: one frame back / forward (after clicking the animation)")),
+    (tr("Processing"), "Shift+← / Shift+→", tr("Replay: 10 frames")),
+    (tr("Processing"), tr("Double-click a running video"), tr("Follow it (several videos at once)")),
+    (tr("Results"), tr("Click a point of a response curve"), tr("Its frequency: series, η, replay, video")),
+    (tr("Results"), tr("Drop files or folders"), tr("Add them to the plots")),
 ]
 
 
 class ShortcutsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Keyboard shortcuts")
+        self.setWindowTitle(tr("Keyboard shortcuts"))
         self.resize(620, 560)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter…")
+        self.filter.setPlaceholderText(tr("Filter…"))
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._fill)
         self.tree = QTreeWidget()
         self.tree.setColumnCount(2)
-        self.tree.setHeaderLabels(["Keys", "What"])
+        self.tree.setHeaderLabels([tr("Keys"), tr("What")])
         self.tree.setRootIsDecorated(True)
         self.tree.setColumnWidth(0, 220)
         lay = QVBoxLayout(self)

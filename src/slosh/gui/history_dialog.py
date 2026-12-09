@@ -9,6 +9,8 @@ spreadsheet.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
@@ -29,7 +31,7 @@ from PySide6.QtWidgets import (
 from .. import runlog
 from .commands import norm
 
-COLUMNS = ["When", "Who", "Computer", "Video", "State", "X̂ (%)", "Δφ (°)", "Time (s)", "Configuration", "slosh",
+COLUMNS = [tr("When"), tr("Who"), tr("Computer"), tr("Video"), tr("State"), "X̂ (%)", "Δφ (°)", tr("Time (s)"), tr("Configuration"), "slosh",
            "How"]
 
 
@@ -43,7 +45,7 @@ def row_texts(e: dict) -> list[str]:
     r = e.get("results") or {}
     state = e.get("state", "")
     if state == "done" and e.get("warnings"):
-        state = "done ⚠"
+        state = tr("done ⚠")
     return [e.get("when", "").replace("T", " "), e.get("user", ""), e.get("computer", ""), e.get("freq", ""), state,
             _num(r.get("x_hat_pct"), 2, r.get("err_x_hat_pct")), _num(r.get("phase_deg"), 1, r.get("err_phase_deg")),
             _num(e.get("time_s"), 0), e.get("config_name", ""), e.get("slosh", ""), e.get("how", "")]
@@ -53,16 +55,16 @@ class HistoryDialog(QDialog):
     def __init__(self, folder: Path, title: str = "", parent=None):
         super().__init__(parent)
         self.folder = Path(folder)
-        self.setWindowTitle("Processing history" + (f" — {title}" if title else ""))
+        self.setWindowTitle(tr("Processing history") + (f" — {title}" if title else ""))
         self.resize(1150, 520)
         self.entries = list(reversed(runlog.read(self.folder)))        # newest first
-        head = QLabel(f"{len(self.entries)} entr{'ies' if len(self.entries) != 1 else 'y'} in "
-                      f"<code>{self.folder / runlog.FILE}</code>" if self.entries else
-                      f"No processing recorded yet in <code>{self.folder}</code>.")
+        head = QLabel((trn(len(self.entries), "1 entry in <code>{file}</code>", "{n} entries in <code>{file}</code>")
+                       .replace("{file}", str(self.folder / runlog.FILE))) if self.entries else
+                      tr("No processing recorded yet in <code>{folder}</code>.").format(folder=self.folder))
         head.setTextFormat(Qt.RichText)
         head.setWordWrap(True)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter: a frequency, a name, failed, a date…")
+        self.filter.setPlaceholderText(tr("Filter: a frequency, a name, failed, a date…"))
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._fill)
         self.tree = QTreeWidget()
@@ -73,14 +75,14 @@ class HistoryDialog(QDialog):
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.tree.currentItemChanged.connect(lambda *_: self._sync())
-        self.open_button = QPushButton("Open the configuration used")
-        self.open_button.setToolTip("The copy of the .toml kept when this video was processed")
+        self.open_button = QPushButton(tr("Open the configuration used"))
+        self.open_button.setToolTip(tr("The copy of the .toml kept when this video was processed"))
         self.open_button.clicked.connect(self.open_config)
-        copy = QPushButton("Copy table")
+        copy = QPushButton(tr("Copy table"))
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.table_text()))
-        folder = QPushButton("Show the folder")
+        folder = QPushButton(tr("Show the folder"))
         folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.folder))))
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.clicked.connect(self.accept)
         bar = QHBoxLayout()
         bar.addWidget(self.open_button)
@@ -105,9 +107,9 @@ class HistoryDialog(QDialog):
                 continue
             it = QTreeWidgetItem(cells)
             it.setData(0, Qt.UserRole, k)
-            tip = [f"Video: {e.get('video', {}).get('path', '')}", f"Configuration file: {e.get('config_file', '')}"]
+            tip = [tr("Video: {get}").format(get=e.get('video', {}).get('path', '')), tr("Configuration file: {get}").format(get=e.get('config_file', ''))]
             if e.get("error"):
-                tip.append(f"Error: {e['error']}")
+                tip.append(tr("Error: {e}").format(e=e['error']))
             if e.get("warnings"):
                 tip += [f"⚠ {w}" for w in e["warnings"]]
             it.setToolTip(4, "\n".join(tip))

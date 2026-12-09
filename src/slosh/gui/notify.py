@@ -14,6 +14,8 @@ wrapped and failures are silent.
 
 from __future__ import annotations
 
+from ..i18n import tr, trn
+
 import sys
 
 from PySide6.QtCore import QTimer
@@ -111,16 +113,15 @@ class TaskbarProgress:
 
 def finished_text(done: int, failed: int, stopped: bool = False, error: bool = False) -> tuple[str, str]:
     """(title, text) of the notification at the end of a queue."""
-    videos = lambda n: f"{n} video{'s' if n != 1 else ''}"  # noqa: E731
     if error:
-        title = "slosh — processing ended with an error"
+        title = tr("slosh — processing ended with an error")
     elif stopped:
-        title = "slosh — processing stopped"
+        title = tr("slosh — processing stopped")
     elif failed:
-        title = "slosh — queue finished with failures"
+        title = tr("slosh — queue finished with failures")
     else:
-        title = "slosh — queue finished"
-    text = f"{videos(done)} processed" + (f", {failed} failed" if failed else "")
+        title = tr("slosh — queue finished")
+    text = trn(done, "1 video processed", "{n} videos processed") + (tr(", {n} failed").format(n=failed) if failed else "")
     return title, text
 
 
@@ -144,7 +145,7 @@ def notify_finished(window: QWidget, title: str, text: str, failed: bool = False
             if icon.isNull():
                 icon = window.style().standardIcon(QStyle.SP_ComputerIcon)
             tray = QSystemTrayIcon(icon, window)
-            tray.setToolTip("slosh")
+            tray.setToolTip(tr("slosh"))
 
             def bring_back():
                 window.showNormal() if window.isMinimized() else window.show()

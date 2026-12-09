@@ -661,6 +661,20 @@ and closes itself.
 The default theme is dark; **View → Theme** switches to light or to following
 the system theme (the choice is remembered).
 
+**Language.** The interface is in English, Brazilian Portuguese or French:
+by default the language of the system (any Portuguese → Português (Brasil),
+any French → Français, any other language → English). **View → Language**
+chooses another one; it applies at the next start (the program offers to
+restart). The plots and saved figures follow the interface; the technical log
+of the processing and the command line stay in English. `SLOSH_LANG=pt_BR`
+(or `fr`, `en`) forces a language when nothing is chosen in the menu.
+The translations are `src/slosh/locale/pt_BR.json` and `fr.json` (English
+text → translation). After changing texts of the interface, run
+`python tools/i18n_update.py` (adds the new texts, removes the old ones;
+`tests/test_i18n.py` fails while one is missing) and
+`python tools/i18n_layout_check.py` (on the real screen, not offscreen: lists
+every text that does not fit, in the three languages).
+
 ### Damping page
 
 Damping of the first sloshing mode, measured **only on the free-decay videos**
