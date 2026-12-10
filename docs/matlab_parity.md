@@ -154,7 +154,7 @@ src/slosh/
     error_bars.py    calcular_barras_erro_alturas
   cli.py             slosh run | plot | gui | calibrate | error-bars | damping | duffing
 configs/
-  example_064_4000.toml   (the series configurations stay local, ignored by git)
+  (none: each user makes their own; configs/ is ignored by git)
 ```
 
 The parameters of the other depths (frequency lists and t_inicio/t_final

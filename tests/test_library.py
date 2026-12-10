@@ -13,7 +13,7 @@ from slosh.calibration import Calibration, export_matlab, load_for_config  # noq
 from slosh.config import load_config  # noqa: E402
 from slosh.matlab_params import depth_from_code, import_matlab_params, params_to_values, parse_matlab_params  # noqa: E402
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 BLOCK = """064 1150 DADOS
 MODO_FILTRO = 'M_zero_cross';   % the filter
@@ -97,7 +97,7 @@ def test_import_takes_the_settings_of_the_calibration(tmp_path):
 def test_scan_and_summary(tmp_path):
     lib = tmp_path / "lib"
     lib.mkdir()
-    (lib / "a.toml").write_text(EXAMPLE.read_text(encoding="utf-8").replace('name = "064_4000"', 'name = "A"'),
+    (lib / "a.toml").write_text(EXAMPLE.read_text(encoding="utf-8").replace('name = "example"', 'name = "A"'),
                                 encoding="utf-8")
     (lib / "broken.toml").write_text("not = = toml", encoding="utf-8")
     infos = L.scan([lib], extra=[lib / "a.toml"])                 # each file once
@@ -112,7 +112,7 @@ def test_duplicate_same_and_other_depth(tmp_path):
     lib.mkdir()
     src = lib / "base.toml"
     src.write_text(EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
-    cal = tmp_path / "results" / "064_4000" / "data" / "calibration.json"
+    cal = tmp_path / "results" / "example" / "data" / "calibration.json"
     cfg0 = load_config(src)
     same = L.duplicate(src, lib / "filter_test.toml", "filter test", "same setup, Lab_b_rise")
     c = load_config(same)
@@ -141,7 +141,7 @@ def test_library_window(tmp_path, monkeypatch):
     lib = tmp_path / "lib"
     lib.mkdir()
     for n, d in (("deep", 400), ("shallow", 115)):
-        text = EXAMPLE.read_text(encoding="utf-8").replace('name = "064_4000"', f'name = "{n}"')
+        text = EXAMPLE.read_text(encoding="utf-8").replace('name = "example"', f'name = "{n}"')
         (lib / f"{n}.toml").write_text(text.replace("water_depth_mm = 400", f"water_depth_mm = {d}"), encoding="utf-8")
     from slosh.gui.library_dialog import LibraryDialog
     from slosh.gui.processing import library_folder, set_library_folder

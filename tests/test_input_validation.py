@@ -21,7 +21,7 @@ from slosh.gui.validators import (  # noqa: E402
     DECIMAL_RX, FREQ_RX, INT_RX, NAME_RX, DecimalSpinBox, NumericDelegate, esc, parse_number, regex_validator,
     safe_name)
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 @pytest.fixture(scope="module")
@@ -138,7 +138,7 @@ def _write(tmp_path, old, new):
     ('"0900",', '"../../x",', "4-digit"),
     ('"0900",', '"09a0",', "4-digit"),
     ('"0905",', '"0900",', "twice"),
-    ('figure_prefix = "064"', 'figure_prefix = "../../evil"', "figure_prefix"),
+    ('figure_prefix = "example"', 'figure_prefix = "../../evil"', "figure_prefix"),
 ])
 def test_config_rejects_unsafe_values(tmp_path, old, new, match):
     with pytest.raises(ValueError, match=match):
@@ -157,7 +157,7 @@ def test_config_rejects_times_that_are_not_numbers(tmp_path):
 
 
 def test_video_pattern_is_not_a_format_string(tmp_path):
-    p = _write(tmp_path, 'video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"',
+    p = _write(tmp_path, 'video = "../videos/example_{freq}.mp4"',
                'video = "../v{0}/{freq.__class__}/a_{freq}.mp4"')
     cfg = load_config(p)
     assert cfg.runs[0].video.name == "a_0900.mp4"
@@ -190,7 +190,7 @@ def _series(tmp_path):
     cfg = tmp_path / "configs" / "t.toml"
     cfg.parent.mkdir()
     cfg.write_text(EXAMPLE.read_text(encoding="utf-8").replace(
-        'video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"'),
+        'video = "../videos/example_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"'),
         encoding="utf-8")
     return cfg
 

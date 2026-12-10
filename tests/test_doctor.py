@@ -9,7 +9,7 @@ import pytest
 
 from slosh import doctor as D
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 @pytest.fixture(autouse=True)
@@ -33,9 +33,9 @@ def _config(tmp_path, video_size=None, out="../out"):
             vw.write(np.full((h, w, 3), 128, np.uint8))
         vw.release()
     text = (EXAMPLE.read_text(encoding="utf-8")
-            .replace('video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"')
-            .replace('output_data = "../results/064_4000/data"', f'output_data = "{out}/data"')
-            .replace('output_figures = "../results/064_4000/figures"', f'output_figures = "{out}/figures"'))
+            .replace('video = "../videos/example_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"')
+            .replace('output_data = "../results/example/data"', f'output_data = "{out}/data"')
+            .replace('output_figures = "../results/example/figures"', f'output_figures = "{out}/figures"'))
     p = tmp_path / "configs" / "t.toml"
     p.parent.mkdir(exist_ok=True)
     p.write_text(text, encoding="utf-8")

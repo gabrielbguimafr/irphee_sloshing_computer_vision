@@ -446,9 +446,10 @@ Le même étalonnage peut se faire dans l'interface (\S\ref{sec:gui-calibration}
 \section{Le fichier de configuration}\label{sec:config}
 
 Chaque série d'essais a un fichier TOML. Les chemins relatifs sont résolus à
-partir du dossier du \code{.toml} lui-même. Partir de
-\code{configs/example\_064\_4000.toml} ou de \menu{New\ldots} sur la page
-Configuration.
+partir du dossier du \code{.toml} lui-même. Le dépôt ne contient aucune
+configuration : créer la vôtre avec \menu{New\ldots} sur la page Configuration
+(un modèle où chaque clé est commentée) ou avec le guide de mise en place.
+L'exemple ci-dessous est une série de l'auteur.
 
 \begin{lstlisting}[language=toml]
 name = "064_4000"
@@ -535,9 +536,8 @@ slosh import-matlab ../0_64_por_cento/*.txt --out configs/
         fichiers ne disent pas).
 \end{itemize}
 
-Seul \code{example\_064\_4000.toml} (400~mm) est dans le dépôt, comme modèle :
-les configurations de vos séries restent sur votre ordinateur (\code{configs/}
-est ignoré par git, sauf l'exemple).
+Les configurations restent sur votre ordinateur : \code{configs/} est ignoré par
+git, et le dépôt n'en contient aucune.
 
 \subsection{Toutes les options}
 

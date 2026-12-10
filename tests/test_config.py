@@ -136,7 +136,7 @@ def test_new_name_wins_over_old(tmp_path):
 
 
 def test_example_config_in_the_repository_loads():
-    example = Path(__file__).resolve().parents[1] / "configs" / "example_064_4000.toml"
+    example = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "config_example.toml"
     cfg = load_config(example)
     assert cfg.legacy_keys == [] and len(cfg.runs) == 18
 

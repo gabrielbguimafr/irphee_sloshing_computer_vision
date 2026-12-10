@@ -1,7 +1,7 @@
 """Experiment configuration (equivalent to BLOCKS 0–2 of V12).
 
 Everything that MATLAB users edited at the top of the script lives in one TOML
-file per test series (see ``configs/example_064_4000.toml``). ROIs in the TOML
+file per test series (``New…`` on the Configuration page writes a template). ROIs in the TOML
 use the SAME convention as MATLAB (1-based, inclusive pixels) so numbers can
 be copied without conversion; the conversion to 0-based happens here, in
 ``Roi``.

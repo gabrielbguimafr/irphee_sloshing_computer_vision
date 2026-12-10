@@ -113,7 +113,7 @@ def test_old_calibration_files_get_the_line(tmp_path):
 
 def test_config_option(tmp_path):
     from slosh.config import load_config
-    base = (Path(__file__).parents[1] / "configs" / "example_064_4000.toml").read_text(encoding="utf-8")
+    base = (Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml").read_text(encoding="utf-8")
     assert "y_ref_mode" not in base
     p = tmp_path / "c.toml"
     p.write_text(base.replace("[detection]\n", '[detection]\ny_ref_mode = "tilted"\n', 1), encoding="utf-8")

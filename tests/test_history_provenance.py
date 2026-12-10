@@ -14,7 +14,7 @@ from slosh.gui.new_series import report_text, series_values  # noqa: E402
 from slosh.pipeline import VideoResult, save_video_result  # noqa: E402
 from slosh.provenance import changes, outdated, settings, stored  # noqa: E402
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 # ------------------------------------------------------------------ history
@@ -117,7 +117,7 @@ def test_series_values_copy_what_does_not_change():
     new["paths"]["output_figures"] = "results/064_1465/figures"
     codes = ["0900", "0960", "1110", "1000d"]                         # 1110: not in 064_4000; 1000d: decay
     v, rep = series_values(base, new, 146.5, codes)
-    assert v[""]["name"] == "064_1465" and "Set up from 064_4000" in v[""]["description"]
+    assert v[""]["name"] == "064_1465" and "Set up from example" in v[""]["description"]
     assert v["paths"]["video"] == "D:/1465/064_1465_{freq}.mp4" and v["paths"]["calibration"] is None
     assert v["tank"]["water_depth_mm"] == 146.5 and v["tank"]["width_mm"] == base["tank"]["width_mm"]
     assert v["roi"] == base["roi"] and v["detection"]["filter_mode"] == base["detection"]["filter_mode"]

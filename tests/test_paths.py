@@ -129,10 +129,10 @@ def test_portable_paths():
 
 def test_config_written_on_windows_opens_on_linux(monkeypatch, tmp_path):
     from slosh.config import load_config
-    example = (Path(__file__).parents[1] / "configs" / "example_064_4000.toml").read_text(encoding="utf-8")
-    text = (example.replace('video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"',
+    example = (Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml").read_text(encoding="utf-8")
+    text = (example.replace('video = "../videos/example_{freq}.mp4"',
                             'video = "..\\\\videos\\\\t_{freq}.mp4"')
-            .replace('output_data = "../results/064_4000/data"', 'output_data = "..\\\\out\\\\data"'))
+            .replace('output_data = "../results/example/data"', 'output_data = "..\\\\out\\\\data"'))
     cfg_dir = tmp_path / "configs"
     cfg_dir.mkdir()
     (cfg_dir / "c.toml").write_text(text, encoding="utf-8")

@@ -11,7 +11,7 @@ from slosh.config import load_config
 from slosh.errors import advise
 from slosh.pipeline import VideoResult, save_video_result
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 @pytest.mark.parametrize("error, exists, title, first", [
@@ -65,13 +65,13 @@ def test_each_video_saved_or_failed_goes_into_the_history(tmp_path):
     e = h[0]
     assert e["results"]["x_hat_pct"] == 4.84 and e["frames"] == [61, 540] and e["time_s"] == 212.0
     assert e["warnings"] and e["warnings"][0].startswith("a dot rebuilt")
-    assert e["user"] and e["slosh"] and e["python"] and e["config_name"] == "064_4000"
+    assert e["user"] and e["slosh"] and e["python"] and e["config_name"] == "example"
     assert e["settings"]["surface filter"] == "V_drop" and e["how"] in ("interface", "command line")
     assert h[1]["error"] == "FileNotFoundError: Could not open the video: x.mp4" and "results" not in h[1]
     c0 = runlog.copy_path(cfg.output_data, h[0]["config_copy"])
     c2 = runlog.copy_path(cfg.output_data, h[2]["config_copy"])
     assert c0 != c2 and "V_drop" in c0.read_text(encoding="utf-8") and "S_drop" in c2.read_text(encoding="utf-8")
-    assert "0960  done  X̂ = 4.84 %  config 064_4000" in runlog.describe(e)
+    assert "0960  done  X̂ = 4.84 %  config example" in runlog.describe(e)
     with (cfg.output_data / runlog.FILE).open("a", encoding="utf-8") as fh:
         fh.write("not json\n")
     assert len(runlog.read(cfg.output_data)) == 3                      # a broken line is left out

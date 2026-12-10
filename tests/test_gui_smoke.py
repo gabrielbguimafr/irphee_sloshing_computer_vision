@@ -109,8 +109,8 @@ def test_process_these_videos_uses_the_configuration_of_the_folder(app, window, 
     from pathlib import Path
     exp = tmp_path / "with_config"
     _videos(exp)
-    src = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
-    text = src.read_text(encoding="utf-8").replace('"../../0_64_por_cento/4000/064_4000_{freq}.mp4"',
+    src = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
+    text = src.read_text(encoding="utf-8").replace('"../videos/example_{freq}.mp4"',
                                                     f'"{(exp / "064_4000_{freq}.mp4").as_posix()}"')
     (exp / "mine.toml").write_text(text, encoding="utf-8")
     window.home.open_folder(exp)

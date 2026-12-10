@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from slosh.config import load_config  # noqa: E402
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +41,7 @@ def _series(tmp_path):
     cfg = tmp_path / "configs" / "t.toml"
     cfg.parent.mkdir()
     text = EXAMPLE.read_text(encoding="utf-8").replace(
-        'video = "../../0_64_por_cento/4000/064_4000_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"')
+        'video = "../videos/example_{freq}.mp4"', 'video = "../videos/t_{freq}.mp4"')
     cfg.write_text(text, encoding="utf-8")
     return cfg
 
@@ -51,7 +51,7 @@ def test_open_edit_and_save_keeps_the_file_tidy(page, tmp_path):
     saved = []
     page.config_saved.connect(saved.append)
     assert page.open(cfg)
-    assert page.name_edit.text() == "064_4000" and page.filter_mode() == "V_drop"
+    assert page.name_edit.text() == "example" and page.filter_mode() == "V_drop"
     assert page.runs.rowCount() == 18 and not page.dirty
     assert page.runs.item(0, 7).text().startswith("✓")              # t_0900.mp4 exists
     assert "not found" in page.runs.item(1, 7).text()               # 0905 does not
@@ -262,7 +262,7 @@ def test_a_new_series_from_one_set_up(app, page, tmp_path, monkeypatch):
     assert page.run_codes() == ["0900", "0960", "1110"]
     assert page.runs.item(2, 2).text() == ""                      # 1110: a new window to fill in
     assert page.roi_spins["roi"]["y_min"].value() == load_config(base).roi.y0 + 1
-    assert "Settings copied from 064_4000" in page.banner.text() and "1110" in page.banner.text()
+    assert "Settings copied from example" in page.banner.text() and "1110" in page.banner.text()
     page.undo()                                                   # back to the empty new configuration
     assert page.depth_spin.value() != 146.5 or page.roi_spins["roi"]["y_min"].value() != load_config(base).roi.y0 + 1
 

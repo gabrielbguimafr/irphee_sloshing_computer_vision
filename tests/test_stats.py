@@ -141,7 +141,7 @@ def test_amplitude_methods_skip_gaps_and_need_the_forcing_frequency():
 def test_amplitude_method_in_config(tmp_path):
     from pathlib import Path
     from slosh.config import load_config
-    example = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+    example = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
     assert load_config(example).amplitude_method == "peaks"     # not in the file: V12
     text = example.read_text(encoding="utf-8").replace('error_type = "std"', 'error_type = "std"\namplitude_method = "RMS"')
     p = tmp_path / "c.toml"

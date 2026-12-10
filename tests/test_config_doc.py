@@ -9,12 +9,12 @@ pytest.importorskip("tomlkit")
 from slosh.config import load_config  # noqa: E402
 from slosh.gui.config_doc import ConfigDoc, rel_path  # noqa: E402
 
-EXAMPLE = Path(__file__).parents[1] / "configs" / "example_064_4000.toml"
+EXAMPLE = Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml"
 
 
 def test_values_have_every_default():
     v = ConfigDoc.load(EXAMPLE).values()
-    assert v[""]["name"] == "064_4000"
+    assert v[""]["name"] == "example"
     assert v["roi"] == {"y_min": 990, "y_max": 2000, "x_min": 380, "x_max": 1580}
     assert v["detection"]["threshold"] is None and v["detection"]["y_max_search_freq"] == {}
     assert v["reading"]["decoder"] == "auto" and len(v["runs"]["freq"]) == 18

@@ -1,0 +1,79 @@
+# Example configuration used by the tests (made-up paths: no video is read)
+# Relative paths are resolved from THIS file's folder.
+# ROIs use the MATLAB convention (1-based, inclusive pixels).
+
+name = "example"
+
+[paths]
+video = "../videos/example_{freq}.mp4"   # {freq} is replaced by 0900, 0905...
+output_data = "../results/example/data"  # results/ of this repository (see results/README.md)
+output_figures = "../results/example/figures"
+# `slosh calibrate` writes <output_data>/calibration.json (or set: calibration = "...").
+# A MATLAB calibration can be given for comparison only (never used to process):
+# decay_calibration = ".../dados_brutos/calibracao_decaimento.mat"
+# wall_offsets = ".../dados_brutos/offsets_paredes.mat"
+
+[calibration]          # how `slosh calibrate` works (= calibrar_paredes.m + calibrar_por_decaimento.m)
+wall_video = "0900"    # video where the walls and dots are clicked ("" = first run)
+wall_frame = 5         # frame with the tank at rest
+decay_video = "1000d"  # free-decay video ("" = the only *_<f>d video next to the runs)
+rest_start_s = 9999    # first rest frame (s); beyond the end = the last rest_frames frames
+rest_frames = 180
+px_to_mm = 0.431034482758620   # used only with scale_from = "fixed" (V12: 500 mm / 1160 px)
+scale_from = "walls"           # mm/px from: "walls" (tank width / wall distance) | "dots" | "fixed" | "auto"
+# dots_distance_mm = 300.0     # real distance between the dots (mm): the scale is then measured
+
+[tank]
+width_mm = 500
+water_depth_mm = 400
+forcing_pct = 0.64          # forcing (tank) amplitude, % of width_mm: 0.64 % of 500 mm = 3.2 mm (Duffing fit)
+
+[roi]          # window containing the free surface
+y_min = 990
+y_max = 2000
+x_min = 380
+x_max = 1580
+
+[roi_dots]     # band containing the two tracking dots
+y_min = 1848
+y_max = 1951
+x_min = 380
+x_max = 1580
+
+[detection]
+filter_mode = "V_drop"     # <channel>_drop | <channel>_rise | M_zero_cross (see the README)
+#   channels: V S RG M (V12), L, R G B, Lab_L Lab_a Lab_b, color
+# threshold = -0.001       # gradient threshold (default: the filter's own)
+# liquid_rgb = [255, 199, 0]    # filter color_rise: colours printed by `slosh calibrate`
+# air_rgb = [255, 250, 183]
+search_window = 200
+y_max_search = 808
+wall_margin_px = 2
+crest_trough_exclude_pct = 1.0   # crest/trough per frame: % of the columns ignored at each end (V12: 1; 0 = max/min)
+dot_enhance = false
+dot_enhance_method = "tophat"   # "tophat" | "channel"
+
+[detection.y_max_search_freq]   # overrides y_max_search for some frequencies
+# "0950" = 555
+
+[roi_x_freq]   # narrower horizontal ROI for some frequencies: "freq" = [x_min, x_max]
+# "0950" = [400, 1560]
+
+[reading]
+mode = "seek"      # "seek" (jump straight to t_start) | "sequential" (strict parity with MATLAB)
+decoder = "auto"   # "auto" (colour matrix of the file = MATLAB) | "opencv" (BT.601 always) | "bt709" | "bt601"
+
+[output]
+save_eta = true
+error_type = "std"      # error bars: "std" (cycle-to-cycle spread) | "sem" (std/sqrt(number of cycles))
+save_figures = true
+figure_prefix = "example"   # figure names like cm_x_example_0960.png ("" for cm_x_0960.png)
+
+[display]
+show_frames = false   # true opens the frame-by-frame window (or use --show-frames)
+step = 1              # draw 1 out of N frames; all frames are still processed
+
+[runs]
+freq    = ["0900","0905","0910","0915","0920","0925","0930","0935","0940","0945","0950","0955","0960","0970","0980","0990","1000","1010"]
+t_start = [  90,    90,    60,    50,    50,    50,    50,    60,    50,    60,    90,    60,    50,    40,    40,    40,    40,    40 ]
+t_end   = [ 140,   140,   110,    90,    90,    95,    95,    95,    80,    80,   140,   100,    80,    60,    60,    65,    70,    65 ]

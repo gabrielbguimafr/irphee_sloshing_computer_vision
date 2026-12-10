@@ -237,12 +237,11 @@ calibration (slosh, MATLAB or none) and date. Search by any of them.
 The library is a folder of `.toml` files: by default `configs/` of this
 repository, or any other folder chosen with *Change…* (a shared drive, for
 example). The configurations of the open experiment folder and the recently
-used ones are listed too. The repository ships only
-`configs/example_064_4000.toml` (400 mm), as a template: the configurations
-of your own series stay on your computer (`configs/` is ignored by git, except
-the example). Make them with the set-up guide, by copying the example, or with
-`slosh import-matlab` from the MATLAB parameter files; each one needs a slosh
-calibration before it is processed.
+used ones are listed too. The repository ships no configuration: each user
+makes the configurations of their own series, which stay on their computer
+(`configs/` is ignored by git). Make them with the set-up guide, with *New…*
+(a template with comments), or with `slosh import-matlab` from the MATLAB
+parameter files; each one needs a slosh calibration before it is processed.
 
 ### Set-up guide: from a folder of videos to a configuration that can be processed
 
@@ -1072,13 +1071,10 @@ not, it stops with an error instead of producing wrong results.
 
 ## 3. Configuration file
 
-Every test series has one TOML file. Copy the example and edit it:
-
-```bash
-cp configs/example_064_4000.toml configs/my_test.toml
-```
-
-(or *Duplicate…* in the configuration library). From a **MATLAB parameter
+Every test series has one TOML file, made with your own data: the repository
+ships none. Create it with the set-up guide or *New…* on the Configuration page
+(a template with every key commented), or *Duplicate…* one of yours in the
+configuration library. From a **MATLAB parameter
 file** — the variables at the top of `COD_IRPHE_V12.m`, kept as
 `064 1150 DADOS.txt` etc.:
 

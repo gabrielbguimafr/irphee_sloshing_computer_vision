@@ -43,7 +43,7 @@ def test_fractional_centre_splits_the_amplitudes():
 
 
 def test_config_option(tmp_path):
-    base = (Path(__file__).parents[1] / "configs" / "example_064_4000.toml").read_text(encoding="utf-8")
+    base = (Path(__file__).parents[1] / "tests" / "fixtures" / "config_example.toml").read_text(encoding="utf-8")
     p = tmp_path / "c.toml"
     p.write_text(base, encoding="utf-8")
     assert load_config(p).calib.tank_center == "dots"                  # default: V12

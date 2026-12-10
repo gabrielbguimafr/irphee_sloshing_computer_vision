@@ -434,8 +434,10 @@ The same calibration can be made in the interface (\S\ref{sec:gui-calibration}).
 \section{The configuration file}\label{sec:config}
 
 Every test series has one TOML file. Relative paths are resolved from the
-folder of the \code{.toml} itself. Start from \code{configs/example\_064\_4000.toml}
-or from \menu{New\ldots} on the Configuration page.
+folder of the \code{.toml} itself. The repository ships no configuration: make
+yours from \menu{New\ldots} on the Configuration page (a template with every key
+commented) or with the set-up guide. The example below is one series of the
+author's.
 
 \begin{lstlisting}[language=toml]
 name = "064_4000"
@@ -520,9 +522,8 @@ slosh import-matlab ../0_64_por_cento/*.txt --out configs/
         enhancement, which the files do not say).
 \end{itemize}
 
-Only \code{example\_064\_4000.toml} (400~mm) is in the repository, as a template:
-the configurations of your series stay on your computer (\code{configs/} is
-ignored by git, except the example).
+The configurations stay on your computer: \code{configs/} is ignored by git, and
+the repository ships none.
 
 \subsection{All options}
 
