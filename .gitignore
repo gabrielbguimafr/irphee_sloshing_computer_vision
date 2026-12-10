@@ -29,3 +29,6 @@ docs/manual/figures/processing.png
 docs/manual/figures/results_response.png
 docs/manual/figures/results_series.png
 docs/CHECKLIST_pendencias.md
+# configurations of the lab series stay local; only the example is shared
+configs/*
+!configs/example_064_4000.toml

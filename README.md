@@ -237,11 +237,12 @@ calibration (slosh, MATLAB or none) and date. Search by any of them.
 The library is a folder of `.toml` files: by default `configs/` of this
 repository, or any other folder chosen with *Change…* (a shared drive, for
 example). The configurations of the open experiment folder and the recently
-used ones are listed too. `configs/` comes with the 0.64 % series:
-`example_064_4000.toml` (400 mm) and `064_0900`, `064_1150`, `064_1250`,
-`064_1350`, `064_1465` (90–146.5 mm), imported from the MATLAB parameter
-files; they point to their MATLAB calibrations for comparison only, so each
-one needs a slosh calibration before it is processed.
+used ones are listed too. The repository ships only
+`configs/example_064_4000.toml` (400 mm), as a template: the configurations
+of your own series stay on your computer (`configs/` is ignored by git, except
+the example). Make them with the set-up guide, by copying the example, or with
+`slosh import-matlab` from the MATLAB parameter files; each one needs a slosh
+calibration before it is processed.
 
 ### Set-up guide: from a folder of videos to a configuration that can be processed
 
@@ -1511,7 +1512,7 @@ src/slosh/
   matlab_compat.py  exact numerical equivalents of MATLAB functions
   analysis/         analyses on the .dat files, without video
 tests/              tests with synthetic images
-configs/            configuration examples
+configs/            configuration library (only the example is in git)
 results/            outputs of slosh, one folder per series (data/, figures/); ignored by git
 ```
 
