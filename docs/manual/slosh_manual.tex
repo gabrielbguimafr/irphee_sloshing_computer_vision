@@ -1636,6 +1636,8 @@ slosh calibrate configs/my_test.toml --frame         # the frame with pixel axes
 slosh calibrate configs/my_test.toml --walls 274 1540   # no window (dots found)
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh results configs/my_test.toml [--export curve.xlsx]   # response curve, state of the videos
+slosh results configs/my_test.toml --plot         # the curves in a window (zoom)
+slosh results configs/a.toml results/b [--plot cmp.png]   # compare series
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
@@ -1660,6 +1662,7 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 slosh doctor configs/064_4000.toml      # everything there?
 slosh run configs/064_4000.toml
 slosh results configs/064_4000.toml    # response curve, state of the videos
+slosh results configs/064_4000.toml configs/064_1150.toml --plot   # compare two series
 slosh damping configs/064_4000.toml --process-decay 1000d --save
 slosh duffing configs/064_4000.toml --save
 \end{lstlisting}
@@ -1672,8 +1675,16 @@ calibration log says where each wall and dot was found; check them on
 with its error bar), where it is largest, the state of each video (processed
 when, quality warnings, failed and why, not processed yet) and the other results
 (damping, Duffing, figures); \code{--export} writes the table to \code{.csv},
-\code{.xlsx} or \code{.dat}. Only the interactive views (replay of the frames,
-plots to zoom and compare) need the interface.
+\code{.xlsx} or \code{.dat}. \code{--plot} draws the curves with their error
+bars in a Matplotlib window (zoom and pan with its toolbar), or saves them with
+\code{--plot FILE.png} (\code{.pdf}, \code{.svg}). Several configurations or
+results folders \textbf{compare series}: for each quantity (\code{--quantity
+X\_hat crest} by default; also \code{Y\_hat phase trough H theta}) one column per
+series and its difference to the first one at the same $\Omega$; \code{--plot}
+puts them on the same axes and \code{--export} writes every series and
+difference. The frames can be watched while they are processed with
+\code{slosh run ... --show-frames}; only replaying a video already processed,
+without processing it again, needs the interface.
 
 \paragraph{Checking an installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} in the interface, \code{slosh.doctor}) lists, with

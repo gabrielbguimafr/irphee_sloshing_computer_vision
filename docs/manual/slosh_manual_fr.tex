@@ -1682,6 +1682,8 @@ slosh calibrate configs/my_test.toml --frame         # the frame with pixel axes
 slosh calibrate configs/my_test.toml --walls 274 1540   # no window (dots found)
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh results configs/my_test.toml [--export curve.xlsx]   # response curve, state of the videos
+slosh results configs/my_test.toml --plot         # the curves in a window (zoom)
+slosh results configs/a.toml results/b [--plot cmp.png]   # compare series
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
@@ -1706,6 +1708,7 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 slosh doctor configs/064_4000.toml      # tout est la ?
 slosh run configs/064_4000.toml
 slosh results configs/064_4000.toml    # courbe de reponse, etat des videos
+slosh results configs/064_4000.toml configs/064_1150.toml --plot   # comparer deux series
 slosh damping configs/064_4000.toml --process-decay 1000d --save
 slosh duffing configs/064_4000.toml --save
 \end{lstlisting}
@@ -1718,9 +1721,17 @@ l'étalonnage dit où chaque paroi et chaque dot a été trouvé ; les vérifier
 chacun avec sa barre d'erreur), où elle est la plus grande, l'état de chaque vidéo
 (traitée quand, avertissements de qualité, échouée et pourquoi, pas encore traitée)
 et les autres résultats (amortissement, Duffing, figures) ; \code{--export} écrit
-le tableau en \code{.csv}, \code{.xlsx} ou \code{.dat}. Seules les vues
-interactives (relecture des images, courbes à zoomer et comparer) demandent
-l'interface.
+le tableau en \code{.csv}, \code{.xlsx} ou \code{.dat}. \code{--plot} trace les
+courbes avec leurs barres d'erreur dans une fenêtre Matplotlib (zoom et
+déplacement avec sa barre d'outils), ou les enregistre avec \code{--plot
+FICHIER.png} (\code{.pdf}, \code{.svg}). Plusieurs configurations ou dossiers de
+résultats \textbf{comparent des séries} : pour chaque grandeur (\code{--quantity
+X\_hat crest} par défaut ; aussi \code{Y\_hat phase trough H theta}) une colonne
+par série et sa différence avec la première au même $\Omega$ ; \code{--plot} les
+met sur les mêmes axes et \code{--export} écrit toutes les séries et
+différences. Les images peuvent être suivies pendant le traitement avec
+\code{slosh run ... --show-frames} ; seule la relecture d'une vidéo déjà traitée,
+sans la traiter de nouveau, demande l'interface.
 
 \paragraph{Vérifier une installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} dans l'interface, \code{slosh.doctor}) liste, avec

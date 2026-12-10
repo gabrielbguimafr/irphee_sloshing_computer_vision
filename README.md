@@ -875,6 +875,8 @@ slosh doctor configs/my_test.toml --no-video      # one configuration, without d
 slosh history configs/my_test.toml --freq 0960    # who processed 0960, when, with what (processing history)
 slosh results configs/my_test.toml                # response curve with error bars, state of each video
 slosh results configs/my_test.toml --export curve.xlsx   # the response table to .csv / .xlsx / .dat
+slosh results configs/my_test.toml --plot         # the response curves in a window (zoom with its toolbar)
+slosh results configs/a.toml results/b --plot cmp.png   # compare series (configs or results folders)
 ```
 
 **Everything without the interface.** A whole series from a terminal:
@@ -894,6 +896,7 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 slosh doctor configs/064_4000.toml
 slosh run configs/064_4000.toml
 slosh results configs/064_4000.toml    # response curve with error bars, state of each video
+slosh results configs/064_4000.toml configs/064_1150.toml --plot   # compare with another series
 ```
 
 `slosh new` lists what it guessed and what is still to fill in; the calibration
@@ -901,9 +904,16 @@ log says where each wall and dot was found: check them on `calibration_check.png
 `slosh results` prints the response curve (Ω, X̂, Ŷ, Δφ, crest, trough, wave
 height, each with its error bar), where it is largest, the state of each video
 (processed when, quality warnings, failed and why, not processed yet) and the
-other results (damping, Duffing, figures); `--export` writes the table. Only
-the interactive views (replay of the frames, plots to zoom and compare) need
-the interface.
+other results (damping, Duffing, figures); `--export` writes the table.
+`--plot` draws the curves with their error bars in a Matplotlib window (zoom and
+pan with its toolbar), or saves them with `--plot FILE.png` (`.pdf`, `.svg`).
+Give several configurations or results folders to **compare series**: for each
+quantity (`--quantity X_hat crest` by default; also `Y_hat phase trough H theta`)
+one column per series and its difference to the first one at the same Ω, and
+`--plot` puts them on the same axes; `--export` then writes every series and
+difference. The frames can be watched while they are processed with
+`slosh run … --show-frames`. Only replaying a video already processed, without
+processing it again, needs the interface.
 
 **Processing history.** Every video processed (or failed) — from the command
 line, the interface or a parallel process — adds a line to

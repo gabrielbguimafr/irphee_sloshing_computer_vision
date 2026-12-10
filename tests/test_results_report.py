@@ -10,7 +10,8 @@ import pytest
 
 from slosh.cli import main
 from slosh.config import load_config
-from slosh.results_report import export, only_freqs, report_text, response_table
+from slosh.results_report import (compare_text, export, only_freqs, plot_series, report_text,
+                                  response_table, unique_labels)
 
 EXAMPLE = Path(__file__).parent / "fixtures" / "config_example.toml"
 
@@ -90,3 +91,59 @@ def test_cli_results(series, tmp_path, capsys):
     assert main(["results", str(series), "--freq", "0900", "--no-videos"]) == 0
     assert "Videos:" not in capsys.readouterr().out
     assert main(["results", str(series), "--output", str(tmp_path / "empty"), "--export", str(tmp_path / "x.csv")]) == 1
+
+
+@pytest.fixture
+def other(tmp_path):
+    """A second results folder (no configuration): X_hat 0.1 higher, one more Omega, no phase."""
+    data = tmp_path / "other" / "data"
+    data.mkdir(parents=True)
+    np.savetxt(data / "response_cm_x.dat", [[0.90, 0.97, 0.02], [0.95, 5.34, 0.04], [1.05, 2.00, 0.05]])
+    np.savetxt(data / "response_surface.dat", [[0.90, 4.9, -4.0, 8.9, 0.1, 0.1]])
+    return tmp_path / "other"
+
+
+def test_compare_text(series, other):
+    a, b = load_config(series).output_data, other / "data"
+    text = compare_text(["A", "B"], [a, b])
+    assert "Comparing 2 series (reference: A)" in text
+    assert "X_hat % (value ± error bar; differences to A" in text
+    assert "0.9500  5.240 ± 0.030  5.340 ± 0.040  0.100" in text            # B - A at the same Omega
+    assert "1.0500                 2.000 ± 0.050" in text                   # only in B: no difference
+    assert "largest X_hat of B: 5.340 at Omega = 0.9500" in text
+    assert "crest % " in text and "4.900 ± 0.100" in text                   # crest only in B
+    assert "phase" not in text                                               # not asked for
+    assert "phase deg" in compare_text(["A", "B"], [a, b], keys=["phase"])
+    with pytest.raises(ValueError, match="unknown quantity"):
+        compare_text(["A", "B"], [a, b], keys=["X"])
+    assert unique_labels(["a", "a", "b", "a"]) == ["a", "a (2)", "b", "a (3)"]
+
+
+def test_plot_series(series, other, tmp_path, monkeypatch):
+    a, b = load_config(series).output_data, other / "data"
+    out = plot_series(["A", "B"], [a, b], path=tmp_path / "f.png")
+    assert out.stat().st_size > 1000
+    import matplotlib.pyplot as plt
+    shown = []
+    monkeypatch.setattr(plt, "show", lambda *a, **k: shown.append(len(plt.gcf().axes)))
+    assert plot_series(["A"], [a], keys=["X_hat", "phase"]) is None and shown == [2]   # a window, 2 panels
+    plt.close("all")
+    with pytest.raises(ValueError, match="no response file"):
+        plot_series(["E"], [tmp_path], path=tmp_path / "e.png")
+
+
+def test_cli_compare(series, other, tmp_path, capsys):
+    csv, png = tmp_path / "c.csv", tmp_path / "c.png"
+    assert main(["results", str(series), str(other), "--export", str(csv), "--plot", str(png)]) == 0
+    out = capsys.readouterr().out
+    assert "Comparing 2 series (reference: example)" in out and "other: " in out
+    assert "Table written" in out and "Figure written" in out and png.stat().st_size > 1000
+    head = csv.read_text(encoding="utf-8").splitlines()[0]
+    assert head.startswith("Omega,example_X_hat_pct,err_example_X_hat_pct,other_X_hat_pct,err_other_X_hat_pct,"
+                           "d_other_X_hat_pct")
+    assert main(["results", str(other), "--no-videos"]) == 0                # a results folder alone
+    out = capsys.readouterr().out
+    assert "Series other" in out and "crest %" in out
+    assert main(["results", str(series), str(other), "--output", str(tmp_path)]) == 1
+    assert main(["results", str(series), str(other), "--quantity", "nope"]) == 1
+    assert "unknown quantity" in capsys.readouterr().out

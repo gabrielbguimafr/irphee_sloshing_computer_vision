@@ -5,7 +5,8 @@
 ``slosh plot config.toml [--freq ...] [--data FOLDER] [--out FOLDER]``
 ``slosh new  <folder of videos> [--width MM] [--depth MM] [--roi ...] [--frame]``
 ``slosh plan <Omega ...> --width MM --depth MM [--prefix SERIES] [--csv FILE]``
-``slosh results config.toml [--freq ...] [--export FILE]``
+``slosh results config.toml [--freq ...] [--export FILE] [--plot [FILE]]``
+``slosh results a.toml b.toml [--quantity X_hat crest] [--plot [FILE]]``  (compare series)
 ``slosh gui  [folder]``
 """
 
@@ -219,10 +220,18 @@ def main(argv=None) -> int:
 
     rs = sub.add_parser("results", help="the results of a series in the terminal: response curve with error "
                                         "bars, state of each video, other results")
-    rs.add_argument("config")
-    rs.add_argument("--output", help="results folder instead of the one of the configuration")
+    rs.add_argument("configs", nargs="+", metavar="config",
+                    help="configuration file or results folder; several: compare the series (the first is "
+                         "the reference)")
+    rs.add_argument("--output", help="results folder instead of the one of the configuration (one series only)")
     rs.add_argument("--freq", nargs="*", help="only these frequency codes")
     rs.add_argument("--no-videos", action="store_true", help="only the response curve, not the state of each video")
+    rs.add_argument("--quantity", nargs="+", metavar="Q",
+                    help="quantities to compare and plot: X_hat Y_hat phase crest trough H theta phase_cm_theta "
+                         "(default: X_hat crest)")
+    rs.add_argument("--plot", nargs="?", const="", metavar="FILE",
+                    help="draw the response curves with their error bars: a window with zoom, or the figure "
+                         "saved to FILE (.png, .pdf, .svg)")
     rs.add_argument("--export", metavar="FILE", help="also write the response table to FILE (.csv, .xlsx or .dat)")
 
     hi = sub.add_parser("history", help="who processed which video, when, with which configuration and slosh "
@@ -499,22 +508,43 @@ def _cmd_new(a) -> int:
 
 
 def _cmd_results(a) -> int:
-    """``slosh results``: the Results page as text."""
+    """``slosh results``: the Results page as text (and its plot); several series are compared."""
     from . import results_report as R
-    cfg = _load(a.config)
-    if a.output:
-        cfg.set_output_folder(a.output)
-    print(R.report_text(cfg, freqs=a.freq, videos=not a.no_videos), end="")
-    if a.export:
-        omegas, cols = R.only_freqs(*R.response_table(cfg.output_data), a.freq)
-        if not omegas.size:
-            print("Nothing to export: no response file.")
-            return 1
-        try:
+    if a.output and len(a.configs) > 1:
+        print("Error: --output is for one series; give the results folders themselves to compare them")
+        return 1
+    series = []                                       # (configuration or None, folder of the .dat files)
+    for c in a.configs:
+        if Path(c).is_dir():                          # a results folder, without its configuration
+            series.append((None, R.data_folder(Path(c).resolve())))
+            continue
+        cfg = _load(c)
+        if a.output:
+            cfg.set_output_folder(a.output)
+        series.append((cfg, Path(cfg.output_data)))
+    labels = R.unique_labels([cfg.name if cfg is not None else R.series_name(f) for cfg, f in series])
+    folders = [f for _, f in series]
+    try:
+        if len(series) == 1:
+            print(R.report_text(series[0][0], folder=folders[0], freqs=a.freq, videos=not a.no_videos), end="")
+            omegas, cols = R.only_freqs(*R.response_table(folders[0]), a.freq)
+        else:
+            print(R.compare_text(labels, folders, a.quantity, a.freq), end="")
+            tables = R.series_tables(folders, a.freq)
+            keys = R.pick_keys(list(dict.fromkeys(c.key for _, cs in tables for c in cs)), a.quantity)
+            omegas, cols = R.compare_columns(labels, tables, keys)
+        if a.export:
+            if not omegas.size:
+                print("Nothing to export: no response file.")
+                return 1
             print(f"\nTable written: {R.export(Path(a.export), omegas, cols)}")
-        except ValueError as e:
-            print(f"Error: {e}")
-            return 1
+        if a.plot is not None:
+            out = R.plot_series(labels, folders, a.quantity, a.freq, Path(a.plot) if a.plot else None)
+            if out is not None:
+                print(f"Figure written: {out}")
+    except ValueError as e:
+        print(f"Error: {e}")
+        return 1
     return 0
 
 
