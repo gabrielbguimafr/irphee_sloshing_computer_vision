@@ -8,7 +8,7 @@ version = "0.1.0.dev0"
 description = "Liquid sloshing analysis with computer vision (Python port of COD_IRPHE V12)"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "Gabriel" }]
 dependencies = [
     "numpy>=1.24",

@@ -1535,7 +1535,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE).
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-or-later).
+
+Anyone may use, study, modify and share this code, including for commercial
+work. Any modified version that is distributed, or offered to others over a
+network (a web service, for example), must be released under the same license,
+with its full source code. Closed derivatives are not allowed.
 
 ## Reference
 
