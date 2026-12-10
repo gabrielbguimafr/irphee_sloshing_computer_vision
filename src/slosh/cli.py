@@ -3,6 +3,8 @@
 ``slosh calibrate config.toml [--picks FILE] [--rest-only] [--export-matlab FOLDER]``
 ``slosh run  config.toml [--freq 0960 ...] [--max-frames N] [--show-frames]``
 ``slosh plot config.toml [--freq ...] [--data FOLDER] [--out FOLDER]``
+``slosh new  <folder of videos> [--width MM] [--depth MM] [--roi ...] [--frame]``
+``slosh plan <Omega ...> --width MM --depth MM [--prefix SERIES] [--csv FILE]``
 ``slosh gui  [folder]``
 """
 
@@ -138,6 +140,39 @@ def main(argv=None) -> int:
                                          "calibration in <depth>/dados_brutos); default: the folder of the .txt")
     im.add_argument("--force", action="store_true", help="overwrite an existing .toml")
 
+    nw = sub.add_parser("new", help="make a configuration from a folder of videos (the set-up guide, "
+                                    "without the interface)")
+    nw.add_argument("videos", help="the folder of the videos, or one of them (<series>_<code>.mp4, "
+                                   "e.g. 064_4000_0960.mp4)")
+    nw.add_argument("--name", help="name of the series (default: the prefix of the videos, e.g. 064_4000)")
+    nw.add_argument("--prefix", help="the series to take when the folder holds several (e.g. 064_4000)")
+    nw.add_argument("--out", help="the .toml to write, or its folder (default: configs/<name>.toml of slosh)")
+    nw.add_argument("--depth", type=float, help="water depth in mm (default: from a depth code in the name, "
+                                                "_4000 = 400 mm)")
+    nw.add_argument("--width", type=float, help="tank width along the motion, in mm (default: 500)")
+    nw.add_argument("--freq", nargs="*", help="only these runs (default: every forced video of the folder)")
+    nw.add_argument("--roi", nargs=4, type=int, metavar=("Y_MIN", "Y_MAX", "X_MIN", "X_MAX"),
+                    help="window of the free surface (pixels, 1-based, inclusive)")
+    nw.add_argument("--roi-dots", nargs=4, type=int, metavar=("Y_MIN", "Y_MAX", "X_MIN", "X_MAX"),
+                    help="band of the two tracking dots (pixels, 1-based, inclusive)")
+    nw.add_argument("--frame", nargs="?", const="", metavar="PNG",
+                    help="also save a frame of the first video with pixel axes, to read the ROIs on it "
+                         "(default name: <config>_frame.png next to the .toml)")
+    nw.add_argument("--force", action="store_true", help="overwrite an existing .toml")
+
+    pn = sub.add_parser("plan", help="plan a series: f1 of the tank and the frequency to set on the shaker "
+                                     "for each Omega")
+    pn.add_argument("omegas", nargs="+", help='the Omega = f / f1: values and ranges start:step:end, e.g. '
+                                              '"0.90:0.01:0.94" 0.945 0.95 1.0')
+    pn.add_argument("--config", help="take the tank width, the water depth and the video names from this "
+                                     "configuration")
+    pn.add_argument("--width", type=float, help="tank width along the motion, in mm")
+    pn.add_argument("--depth", type=float, help="water depth in mm")
+    pn.add_argument("--prefix", help="series of the video names (e.g. 064_4000 -> 064_4000_0950.mp4)")
+    pn.add_argument("--csv", help="also write the table to this .csv")
+    pn.add_argument("--freqs-only", action="store_true",
+                    help="print only the frequencies to set, one per line (to paste in the shaker software)")
+
     fl = sub.add_parser("filters", help="rank the surface filters and video decoders on the videos of a "
                                         "configuration (no labelled frames needed)")
     fl.add_argument("config")
@@ -191,6 +226,10 @@ def main(argv=None) -> int:
         return _cmd_bench(a)
     if a.cmd == "import-matlab":
         return _cmd_import(a)
+    if a.cmd == "new":
+        return _cmd_new(a)
+    if a.cmd == "plan":
+        return _cmd_plan(a)
     if a.cmd == "damping":
         return _cmd_damping(a)
     if a.cmd == "filters":
@@ -400,6 +439,82 @@ def _cmd_import(a) -> int:
         for n in notes:
             print(f"   - {n}")
     return status
+
+
+def _cmd_new(a) -> int:
+    """``slosh new``: a configuration from a folder of videos (the set-up guide, in the terminal)."""
+    from .newconfig import find_series, new_config, save_frame
+    try:
+        out, notes = new_config(Path(a.videos), Path(a.out) if a.out else None, name=a.name, prefix=a.prefix,
+                                depth_mm=a.depth, width_mm=a.width, codes=a.freq, roi=a.roi,
+                                roi_dots=a.roi_dots, force=a.force)
+    except (ValueError, FileExistsError) as e:
+        print(f"Error: {e}")
+        return 1
+    print(f"Configuration written: {out}")
+    for n in notes:
+        print(f"   - {n}")
+    if a.frame is not None:
+        s = find_series(Path(a.videos), a.prefix)
+        code = (a.freq or s.forced)[0]
+        png = Path(a.frame) if a.frame else out.with_name(f"{out.stem}_frame.png")
+        try:
+            print(f"Frame with pixel axes: {save_frame(s.video(code), png)}")
+        except Exception as e:  # noqa: BLE001 — a frame is a help, the configuration is written
+            print(f"   (no frame: {e})")
+    from .readiness import check as readiness_check
+    left = readiness_check(load_config(out), calibration=False)
+    print()
+    if left:
+        print("Still to do before processing (edit the .toml):")
+        for p in left:
+            print(f"  - {p.text}")
+    print("Then:")
+    print(f'  slosh calibrate "{out}"        # walls, dots and rest state')
+    print(f'  slosh doctor "{out}"           # everything there?')
+    print(f'  slosh run "{out}"')
+    return 0
+
+
+def _cmd_plan(a) -> int:
+    """``slosh plan``: the frequency to set on the shaker for each Omega (the Plan tab of Home)."""
+    from . import planner as P
+    width, depth, prefix = a.width, a.depth, a.prefix
+    if a.config:
+        cfg = _load(a.config)
+        width = width or cfg.tank_width_mm
+        depth = depth or cfg.water_depth_mm
+        if prefix is None:
+            stem = cfg.video_pattern.replace("\\", "/").rsplit("/", 1)[-1]     # 064_4000_{freq}.mp4
+            prefix = stem.split("{freq}")[0].rstrip("_") if "{freq}" in stem else cfg.name
+    if not width or not depth:
+        print("Error: give --width and --depth (mm), or --config")
+        return 1
+    try:
+        omegas = P.parse_omegas(" ".join(a.omegas))
+        p = P.plan(width, depth, omegas, prefix or "")
+    except ValueError as e:
+        print(f"Error: {e}")
+        return 1
+    if a.freqs_only:
+        sys.stdout.write(P.frequencies_text(p))
+    else:
+        print(f"Tank {width:g} mm, water {depth:g} mm:  f1 = {p.f1:.4f} Hz   "
+              f"omega1 = {p.omega1:.4f} rad/s   T1 = {p.period1:.4f} s")
+        print()
+        rows = [line.split("\t") for line in P.table_text(p).splitlines()]
+        widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+        for r in rows:
+            print("  ".join(c.rjust(w) if i < 4 else c for i, (c, w) in enumerate(zip(r, widths))).rstrip())
+        print(f"\n{len(p.runs)} run(s). f_hexapod = Omega f1 rounded to {P.FREQ_DECIMALS} decimals; "
+              "Omega_set = f_hexapod / f1 (the Omega actually run).")
+    for w in p.warnings:
+        print(f"Note: {w}", file=sys.stderr if a.freqs_only else sys.stdout)
+    if a.csv:
+        Path(a.csv).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.csv).write_text(P.table_text(p, sep=","), encoding="utf-8")
+        print(f"Table written: {a.csv}", file=sys.stderr if a.freqs_only else sys.stdout)
+    return 0
 
 
 def _cmd_filters(a) -> int:

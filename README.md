@@ -240,7 +240,8 @@ example). The configurations of the open experiment folder and the recently
 used ones are listed too. The repository ships no configuration: each user
 makes the configurations of their own series, which stay on their computer
 (`configs/` is ignored by git). Make them with the set-up guide, with *New…*
-(a template with comments), or with `slosh import-matlab` from the MATLAB
+(a template with comments), with `slosh new <folder of videos>` in a terminal, or
+with `slosh import-matlab` from the MATLAB
 parameter files; each one needs a slosh calibration before it is processed.
 
 ### Set-up guide: from a folder of videos to a configuration that can be processed
@@ -863,6 +864,8 @@ slosh run configs/my_test.toml --output D:/sloshing/test1   # results in D:/slos
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time (default: auto)
 slosh bench configs/my_test.toml                  # measure the best number of parallel videos here
 slosh filters configs/my_test.toml                # rank the filters and decoders on the videos
+slosh new D:/videos/064_4000 --width 500 --frame  # a configuration from a folder of videos
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400   # f1 and the shaker frequency per Omega
 slosh import-matlab "064 1150 DADOS.txt"          # a configuration from a MATLAB parameter file
 slosh plot configs/my_test.toml                   # redraw the figures from the .dat files, no video
 slosh damping configs/my_test.toml --process-decay 1000d --save   # damping: decay + per frequency
@@ -871,6 +874,24 @@ slosh doctor                                      # is everything there? (instal
 slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
 slosh history configs/my_test.toml --freq 0960    # who processed 0960, when, with what (processing history)
 ```
+
+**Everything without the interface.** A whole series from a terminal:
+
+```bash
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400 --prefix 064_4000
+#   f1 and the frequency to set on the shaker for each Omega (--csv, --freqs-only)
+slosh new D:/videos/064_4000 --width 500 --frame
+#   configs/064_4000.toml: every video of the folder is a run (whole video as window),
+#   depth from the name (_4000 = 400 mm, else --depth); 064_4000_frame.png has pixel
+#   axes to read the ROIs on -> write [roi], [roi_dots] (or --roi / --roi-dots) and
+#   the t_start / t_end of [runs]
+slosh calibrate configs/064_4000.toml   # click the walls and dots (or --picks: no window)
+slosh doctor configs/064_4000.toml
+slosh run configs/064_4000.toml
+```
+
+`slosh new` lists what it guessed and what is still to fill in. Only the
+interactive views of the results (replay, series, tables) need the interface.
 
 **Processing history.** Every video processed (or failed) — from the command
 line, the interface or a parallel process — adds a line to
@@ -1074,7 +1095,8 @@ not, it stops with an error instead of producing wrong results.
 Every test series has one TOML file, made with your own data: the repository
 ships none. Create it with the set-up guide or *New…* on the Configuration page
 (a template with every key commented), or *Duplicate…* one of yours in the
-configuration library. From a **MATLAB parameter
+configuration library. From the command line, `slosh new <folder of videos>`
+writes it (see *Everything without the interface*). From a **MATLAB parameter
 file** — the variables at the top of `COD_IRPHE_V12.m`, kept as
 `064 1150 DADOS.txt` etc.:
 

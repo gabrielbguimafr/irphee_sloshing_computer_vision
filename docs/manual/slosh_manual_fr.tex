@@ -448,7 +448,8 @@ Le même étalonnage peut se faire dans l'interface (\S\ref{sec:gui-calibration}
 Chaque série d'essais a un fichier TOML. Les chemins relatifs sont résolus à
 partir du dossier du \code{.toml} lui-même. Le dépôt ne contient aucune
 configuration : créer la vôtre avec \menu{New\ldots} sur la page Configuration
-(un modèle où chaque clé est commentée) ou avec le guide de mise en place.
+(un modèle où chaque clé est commentée), avec le guide de mise en place, ou avec
+\code{slosh new} dans un terminal (\S\ref{sec:cli}).
 L'exemple ci-dessous est une série de l'auteur.
 
 \begin{lstlisting}[language=toml]
@@ -1671,12 +1672,38 @@ slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, tes
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
 slosh bench configs/my_test.toml                  # best number of parallel videos here
 slosh filters configs/my_test.toml                # rank the filters and decoders
+slosh new D:/videos/064_4000 --width 500 --frame  # configuration from a folder of videos
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400   # f1 and the shaker frequencies
 slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
+
+\paragraph{Tout sans l'interface.} Toute la série peut être menée depuis un
+terminal :
+
+\begin{lstlisting}
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400 --prefix 064_4000
+#   f1 de la cuve et la frequence a regler sur le pot vibrant pour chaque Omega
+#   (--csv plan.csv, --freqs-only pour coller dans le logiciel de l'hexapode)
+slosh new D:/videos/064_4000 --width 500 --frame
+#   configs/064_4000.toml : chaque video du dossier est un essai (video entiere comme
+#   fenetre), hauteur d'eau d'apres le nom (_4000 = 400 mm, sinon --depth), et
+#   064_4000_frame.png : une image avec des axes en pixels pour y lire les ROI
+#   -> ecrire [roi], [roi_dots] (ou --roi / --roi-dots) et les t_start / t_end de [runs]
+slosh calibrate configs/064_4000.toml   # une fenetre pour cliquer les parois et les dots
+#   (ou --picks points.json : aucune fenetre)
+slosh doctor configs/064_4000.toml      # tout est la ?
+slosh run configs/064_4000.toml
+slosh damping configs/064_4000.toml --process-decay 1000d --save
+slosh duffing configs/064_4000.toml --save
+\end{lstlisting}
+
+\code{slosh new} liste ce qu'il a deviné et ce qui reste à remplir. Seules les vues
+interactives des résultats (relecture, séries, tableaux) demandent l'interface :
+la ligne de commande écrit les fichiers \code{.dat} et les figures.
 
 \paragraph{Vérifier une installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} dans l'interface, \code{slosh.doctor}) liste, avec

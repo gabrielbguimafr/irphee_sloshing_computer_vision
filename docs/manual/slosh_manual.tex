@@ -436,7 +436,8 @@ The same calibration can be made in the interface (\S\ref{sec:gui-calibration}).
 Every test series has one TOML file. Relative paths are resolved from the
 folder of the \code{.toml} itself. The repository ships no configuration: make
 yours from \menu{New\ldots} on the Configuration page (a template with every key
-commented) or with the set-up guide. The example below is one series of the
+commented), with the set-up guide, or with \code{slosh new} in a terminal
+(\S\ref{sec:cli}). The example below is one series of the
 author's.
 
 \begin{lstlisting}[language=toml]
@@ -1625,12 +1626,38 @@ slosh run configs/my_test.toml --output D:/sloshing/test1   # -> test1/data, tes
 slosh run configs/my_test.toml --jobs 3           # 3 videos at the same time
 slosh bench configs/my_test.toml                  # best number of parallel videos here
 slosh filters configs/my_test.toml                # rank the filters and decoders
+slosh new D:/videos/064_4000 --width 500 --frame  # configuration from a folder of videos
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400   # f1 and the shaker frequencies
 slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
 slosh calibrate configs/my_test.toml
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
+
+\paragraph{Everything without the interface.} The whole series can be run from a
+terminal:
+
+\begin{lstlisting}
+slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400 --prefix 064_4000
+#   f1 of the tank and the frequency to set on the shaker for each Omega
+#   (--csv plan.csv, --freqs-only to paste in the shaker software)
+slosh new D:/videos/064_4000 --width 500 --frame
+#   configs/064_4000.toml: every video of the folder is a run (whole video as window),
+#   depth from the name (_4000 = 400 mm, else --depth), and 064_4000_frame.png:
+#   a frame with pixel axes to read the ROIs on
+#   -> write [roi], [roi_dots] (or --roi / --roi-dots) and the t_start / t_end of [runs]
+slosh calibrate configs/064_4000.toml   # a window to click the walls and the dots
+#   (or --picks points.json: no window at all)
+slosh doctor configs/064_4000.toml      # everything there?
+slosh run configs/064_4000.toml
+slosh damping configs/064_4000.toml --process-decay 1000d --save
+slosh duffing configs/064_4000.toml --save
+\end{lstlisting}
+
+\code{slosh new} lists what it guessed and what is still to fill in. Only the
+interactive views of the results (replay, series, tables) need the interface:
+the command line writes the \code{.dat} files and the figures.
 
 \paragraph{Checking an installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} in the interface, \code{slosh.doctor}) lists, with

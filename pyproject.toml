@@ -17,12 +17,13 @@ dependencies = [
     "matplotlib>=3.7",
     "av>=12",   # PyAV: decoders auto / bt709 / bt601
     "tomli>=2.0; python_version < '3.11'",
+    "tomlkit>=0.12",   # writing .toml files with their comments (slosh new, import-matlab, the interface)
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 fast = ["numba>=0.58"]
-gui = ["PySide6>=6.6", "tomlkit>=0.12"]
+gui = ["PySide6>=6.6"]
 
 [project.scripts]
 slosh = "slosh.cli:main"

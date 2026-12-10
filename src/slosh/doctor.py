@@ -41,7 +41,7 @@ LIBRARIES = [
     ("matplotlib", "matplotlib", True, "figures"),
     ("av", "av", True, "decoders auto / bt709 / bt601"),
     ("PySide6", "PySide6", False, "graphical interface"),
-    ("tomlkit", "tomlkit", False, "editing .toml files in the interface"),
+    ("tomlkit", "tomlkit", True, "writing .toml files (slosh new, import-matlab, the interface)"),
     ("numba", "numba", False, "optional speed-up"),
 ]
 
@@ -111,16 +111,16 @@ def check_installation(report: Report, gui: bool = True) -> None:
         report.add(sec, "slosh", FAIL, str(e))
 
     for mod, pip, required, why in LIBRARIES:
-        if not gui and mod in ("PySide6", "tomlkit"):
+        if not gui and mod == "PySide6":
             continue
         try:
             m = importlib.import_module(mod)
             ver = getattr(m, "__version__", "") or getattr(getattr(m, "version", None), "version", "")
             report.add(sec, pip, OK, f"{ver} — {why}".strip(" —"))
         except Exception as e:  # noqa: BLE001
-            needed = required or (gui and mod in ("PySide6", "tomlkit"))
+            needed = required or (gui and mod == "PySide6")
             report.add(sec, pip, FAIL if needed else WARN, f"not available ({type(e).__name__}) — {why}",
-                       f'pip install {pip}' if mod != "PySide6" and mod != "tomlkit" else 'pip install -e ".[gui]"')
+                       f'pip install {pip}' if mod != "PySide6" else 'pip install -e ".[gui]"')
 
     def backends():
         import cv2
