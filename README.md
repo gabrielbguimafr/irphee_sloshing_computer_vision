@@ -873,6 +873,8 @@ slosh duffing configs/my_test.toml --forcing 0.64  # Duffing: epsilon of the res
 slosh doctor                                      # is everything there? (installation, folders, every config)
 slosh doctor configs/my_test.toml --no-video      # one configuration, without decoding a frame
 slosh history configs/my_test.toml --freq 0960    # who processed 0960, when, with what (processing history)
+slosh results configs/my_test.toml                # response curve with error bars, state of each video
+slosh results configs/my_test.toml --export curve.xlsx   # the response table to .csv / .xlsx / .dat
 ```
 
 **Everything without the interface.** A whole series from a terminal:
@@ -891,12 +893,17 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 #   the dots are found in [roi_dots] (or --dots XL YL XR YR): no window
 slosh doctor configs/064_4000.toml
 slosh run configs/064_4000.toml
+slosh results configs/064_4000.toml    # response curve with error bars, state of each video
 ```
 
 `slosh new` lists what it guessed and what is still to fill in; the calibration
 log says where each wall and dot was found: check them on `calibration_check.png`.
-Only the interactive views of the results (replay, series, tables) need the
-interface.
+`slosh results` prints the response curve (Ω, X̂, Ŷ, Δφ, crest, trough, wave
+height, each with its error bar), where it is largest, the state of each video
+(processed when, quality warnings, failed and why, not processed yet) and the
+other results (damping, Duffing, figures); `--export` writes the table. Only
+the interactive views (replay of the frames, plots to zoom and compare) need
+the interface.
 
 **Processing history.** Every video processed (or failed) — from the command
 line, the interface or a parallel process — adds a line to

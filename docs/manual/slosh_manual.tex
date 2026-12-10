@@ -1635,6 +1635,7 @@ slosh calibrate configs/my_test.toml                 # a window to click the 4 p
 slosh calibrate configs/my_test.toml --frame         # the frame with pixel axes
 slosh calibrate configs/my_test.toml --walls 274 1540   # no window (dots found)
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
+slosh results configs/my_test.toml [--export curve.xlsx]   # response curve, state of the videos
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
@@ -1658,6 +1659,7 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 #   12 px, the dots are found in [roi_dots] (or --dots XL YL XR YR), no window
 slosh doctor configs/064_4000.toml      # everything there?
 slosh run configs/064_4000.toml
+slosh results configs/064_4000.toml    # response curve, state of the videos
 slosh damping configs/064_4000.toml --process-decay 1000d --save
 slosh duffing configs/064_4000.toml --save
 \end{lstlisting}
@@ -1665,9 +1667,13 @@ slosh duffing configs/064_4000.toml --save
 \code{slosh new} lists what it guessed and what is still to fill in, and the
 calibration log says where each wall and dot was found; check them on
 \code{calibration\_check.png} (a wall on another edge: see
-\S\ref{sec:gui-calibration}). Only the interactive views of the results (replay,
-series, tables) need the interface: the command line writes the \code{.dat}
-files and the figures.
+\S\ref{sec:gui-calibration}). \code{slosh results} prints the response curve
+($\Omega$, $\hat X$, $\hat Y$, $\Delta\varphi$, crest, trough, wave height, each
+with its error bar), where it is largest, the state of each video (processed
+when, quality warnings, failed and why, not processed yet) and the other results
+(damping, Duffing, figures); \code{--export} writes the table to \code{.csv},
+\code{.xlsx} or \code{.dat}. Only the interactive views (replay of the frames,
+plots to zoom and compare) need the interface.
 
 \paragraph{Checking an installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} in the interface, \code{slosh.doctor}) lists, with

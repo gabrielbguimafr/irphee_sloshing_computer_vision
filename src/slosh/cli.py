@@ -5,6 +5,7 @@
 ``slosh plot config.toml [--freq ...] [--data FOLDER] [--out FOLDER]``
 ``slosh new  <folder of videos> [--width MM] [--depth MM] [--roi ...] [--frame]``
 ``slosh plan <Omega ...> --width MM --depth MM [--prefix SERIES] [--csv FILE]``
+``slosh results config.toml [--freq ...] [--export FILE]``
 ``slosh gui  [folder]``
 """
 
@@ -216,6 +217,14 @@ def main(argv=None) -> int:
     dr.add_argument("configs", nargs="*", help="configurations to check (default: every .toml of the library)")
     dr.add_argument("--no-video", action="store_true", help="do not decode the first frame of the videos (faster)")
 
+    rs = sub.add_parser("results", help="the results of a series in the terminal: response curve with error "
+                                        "bars, state of each video, other results")
+    rs.add_argument("config")
+    rs.add_argument("--output", help="results folder instead of the one of the configuration")
+    rs.add_argument("--freq", nargs="*", help="only these frequency codes")
+    rs.add_argument("--no-videos", action="store_true", help="only the response curve, not the state of each video")
+    rs.add_argument("--export", metavar="FILE", help="also write the response table to FILE (.csv, .xlsx or .dat)")
+
     hi = sub.add_parser("history", help="who processed which video, when, with which configuration and slosh "
                                          "(processing_history.jsonl of the results folder)")
     hi.add_argument("config", help="configuration file (its results folder holds the history)")
@@ -238,6 +247,8 @@ def main(argv=None) -> int:
         return _cmd_import(a)
     if a.cmd == "new":
         return _cmd_new(a)
+    if a.cmd == "results":
+        return _cmd_results(a)
     if a.cmd == "plan":
         return _cmd_plan(a)
     if a.cmd == "damping":
@@ -484,6 +495,26 @@ def _cmd_new(a) -> int:
     print(f'  slosh calibrate "{out}" --walls X_LEFT X_RIGHT     # walls, dots and rest state, no window')
     print(f'  slosh doctor "{out}"           # everything there?')
     print(f'  slosh run "{out}"')
+    return 0
+
+
+def _cmd_results(a) -> int:
+    """``slosh results``: the Results page as text."""
+    from . import results_report as R
+    cfg = _load(a.config)
+    if a.output:
+        cfg.set_output_folder(a.output)
+    print(R.report_text(cfg, freqs=a.freq, videos=not a.no_videos), end="")
+    if a.export:
+        omegas, cols = R.only_freqs(*R.response_table(cfg.output_data), a.freq)
+        if not omegas.size:
+            print("Nothing to export: no response file.")
+            return 1
+        try:
+            print(f"\nTable written: {R.export(Path(a.export), omegas, cols)}")
+        except ValueError as e:
+            print(f"Error: {e}")
+            return 1
     return 0
 
 

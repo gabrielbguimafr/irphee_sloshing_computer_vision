@@ -1681,6 +1681,7 @@ slosh calibrate configs/my_test.toml                 # a window to click the 4 p
 slosh calibrate configs/my_test.toml --frame         # the frame with pixel axes
 slosh calibrate configs/my_test.toml --walls 274 1540   # no window (dots found)
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
+slosh results configs/my_test.toml [--export curve.xlsx]   # response curve, state of the videos
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
 \end{lstlisting}
@@ -1704,6 +1705,7 @@ slosh calibrate configs/064_4000.toml --walls 274 1540
 #   pres, les dots sont trouves dans [roi_dots] (ou --dots XL YL XR YR), sans fenetre
 slosh doctor configs/064_4000.toml      # tout est la ?
 slosh run configs/064_4000.toml
+slosh results configs/064_4000.toml    # courbe de reponse, etat des videos
 slosh damping configs/064_4000.toml --process-decay 1000d --save
 slosh duffing configs/064_4000.toml --save
 \end{lstlisting}
@@ -1711,9 +1713,14 @@ slosh duffing configs/064_4000.toml --save
 \code{slosh new} liste ce qu'il a deviné et ce qui reste à remplir, et le journal de
 l'étalonnage dit où chaque paroi et chaque dot a été trouvé ; les vérifier sur
 \code{calibration\_check.png} (une paroi sur un autre bord : voir
-\S\ref{sec:gui-calibration}). Seules les vues interactives des résultats
-(relecture, séries, tableaux) demandent l'interface : la ligne de commande écrit
-les fichiers \code{.dat} et les figures.
+\S\ref{sec:gui-calibration}). \code{slosh results} affiche la courbe de réponse
+($\Omega$, $\hat X$, $\hat Y$, $\Delta\varphi$, crête, creux, hauteur de vague,
+chacun avec sa barre d'erreur), où elle est la plus grande, l'état de chaque vidéo
+(traitée quand, avertissements de qualité, échouée et pourquoi, pas encore traitée)
+et les autres résultats (amortissement, Duffing, figures) ; \code{--export} écrit
+le tableau en \code{.csv}, \code{.xlsx} ou \code{.dat}. Seules les vues
+interactives (relecture des images, courbes à zoomer et comparer) demandent
+l'interface.
 
 \paragraph{Vérifier une installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} dans l'interface, \code{slosh.doctor}) liste, avec
