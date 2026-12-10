@@ -133,7 +133,7 @@ def test_the_question_mark_opens_the_section_of_the_page_shown(window, opened, t
     monkeypatch.setattr("slosh.manual.default_pdf_viewer", lambda: r"C:\x\msedge.exe")
     launched = []
     monkeypatch.setattr("slosh.manual.launch", lambda cmd: launched.append(cmd) or True)
-    assert window.menuBar().cornerWidget() is window.help_button and window.help_button.text() == "?"
+    assert window.menuBar().cornerWidget() is window.help_button and window.help_button.text() == "Manual"
     assert window.page_help_action.shortcut().toString() == "Shift+F1"
     for step, label in (("Home", "sec:gui-home"), ("Damping", "sec:gui-damping"), ("Results", "sec:gui-results")):
         window.show_step(step)

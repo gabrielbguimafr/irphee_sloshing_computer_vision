@@ -318,10 +318,10 @@ class MainWindow(QMainWindow):
         hm.addSeparator()
         hm.addAction(QAction(tr("&About slosh"), self, triggered=self._about))
 
-        # "?" at the right end of the menu bar: the section of the page shown
+        # "Manual" at the right end of the menu bar: the manual at the section of the page shown
         self.help_button = QToolButton()
         self.help_button.setObjectName("pageHelp")
-        self.help_button.setText("?")
+        self.help_button.setText(tr("Manual"))
         self.help_button.setAutoRaise(True)
         self.help_button.setCursor(Qt.PointingHandCursor)
         self.help_button.clicked.connect(self.show_page_help)
