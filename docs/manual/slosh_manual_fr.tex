@@ -405,6 +405,8 @@ un décodeur ou un filtre différent donne un avertissement.
 \toprule
 Commande & Usage \\
 \midrule
+\code{slosh calibrate cfg.toml --frame} & enregistre seulement l'image d'étalonnage avec des axes en pixels, pour y lire les parois \\
+\code{slosh calibrate cfg.toml --walls XL XR} & sans fenêtre : x des deux parois intérieures (pixels, base 1), chacune amenée au bord à 12~px près ; les dots sont trouvés dans \code{[roi\_dots]} (ou \code{--dots XL YL XR YR} ; \code{--no-snap} garde les valeurs données) \\
 \code{slosh calibrate cfg.toml --picks points.json} & les quatre points lus dans un fichier au lieu de cliquer (un \code{calibration.json} précédent convient aussi) \\
 \code{slosh calibrate cfg.toml --rest-only} & garder parois, dots et gabarits ; refaire seulement l'étape 2 \\
 \code{slosh calibrate cfg.toml --export-matlab DIR} & écrire aussi les fichiers MATLAB \code{calibracao\_decaimento.mat} et \code{offsets\_paredes.mat} \\
@@ -1675,7 +1677,9 @@ slosh filters configs/my_test.toml                # rank the filters and decoder
 slosh new D:/videos/064_4000 --width 500 --frame  # configuration from a folder of videos
 slosh plan 0.90:0.01:0.96 0.98 1.0 --width 500 --depth 400   # f1 and the shaker frequencies
 slosh import-matlab "064 1150 DADOS.txt"          # configuration from a MATLAB parameter file
-slosh calibrate configs/my_test.toml
+slosh calibrate configs/my_test.toml                 # a window to click the 4 points
+slosh calibrate configs/my_test.toml --frame         # the frame with pixel axes
+slosh calibrate configs/my_test.toml --walls 274 1540   # no window (dots found)
 slosh plot configs/my_test.toml                   # redraw figures from the .dat files
 slosh gui [folder]                                # graphical interface
 slosh doctor [config ...] [--no-video]            # check installation, folders, configurations
@@ -1693,17 +1697,23 @@ slosh new D:/videos/064_4000 --width 500 --frame
 #   fenetre), hauteur d'eau d'apres le nom (_4000 = 400 mm, sinon --depth), et
 #   064_4000_frame.png : une image avec des axes en pixels pour y lire les ROI
 #   -> ecrire [roi], [roi_dots] (ou --roi / --roi-dots) et les t_start / t_end de [runs]
-slosh calibrate configs/064_4000.toml   # une fenetre pour cliquer les parois et les dots
-#   (ou --picks points.json : aucune fenetre)
+slosh calibrate configs/064_4000.toml --frame
+#   configs/064_4000_calibration_frame.png : l'image d'etalonnage avec des axes en pixels
+slosh calibrate configs/064_4000.toml --walls 274 1540
+#   x des deux parois interieures lus dessus (base 1) : chacune va au bord a 12 px
+#   pres, les dots sont trouves dans [roi_dots] (ou --dots XL YL XR YR), sans fenetre
 slosh doctor configs/064_4000.toml      # tout est la ?
 slosh run configs/064_4000.toml
 slosh damping configs/064_4000.toml --process-decay 1000d --save
 slosh duffing configs/064_4000.toml --save
 \end{lstlisting}
 
-\code{slosh new} liste ce qu'il a deviné et ce qui reste à remplir. Seules les vues
-interactives des résultats (relecture, séries, tableaux) demandent l'interface :
-la ligne de commande écrit les fichiers \code{.dat} et les figures.
+\code{slosh new} liste ce qu'il a deviné et ce qui reste à remplir, et le journal de
+l'étalonnage dit où chaque paroi et chaque dot a été trouvé ; les vérifier sur
+\code{calibration\_check.png} (une paroi sur un autre bord : voir
+\S\ref{sec:gui-calibration}). Seules les vues interactives des résultats
+(relecture, séries, tableaux) demandent l'interface : la ligne de commande écrit
+les fichiers \code{.dat} et les figures.
 
 \paragraph{Vérifier une installation.} \code{slosh doctor} (\menu{Help} $\to$
 \menu{Check installation...} dans l'interface, \code{slosh.doctor}) liste, avec

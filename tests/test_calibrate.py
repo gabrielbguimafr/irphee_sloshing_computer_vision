@@ -343,3 +343,60 @@ def test_decay_video_is_found_next_to_the_runs(cfg, tmp_path):
         cfg.decay_video()
     cfg.calib.decay_video = "1030d"
     assert cfg.decay_video().name == "exp_1030d.avi"
+
+
+# ---------------------------------------------------------------- without a window (slosh calibrate --walls)
+def test_picks_without_clicks_snap_walls_and_find_dots(cfg):
+    from slosh.calibrate import picks_without_clicks
+    log = []
+    # 1-based, a few px off the inner edges: they go to the edges; the dots are found in [roi_dots]
+    p = picks_without_clicks(scene(), cfg, (WALLS[0] + 5, WALLS[1] - 4), log=log.append)
+    assert p.left_wall[0] == pytest.approx(WALLS[0] - 0.5, abs=0.6)
+    assert p.right_wall[0] == pytest.approx(WALLS[1] + 0.5, abs=0.6)
+    assert p.left_dot == pytest.approx(DOTS[0], abs=0.6) and p.right_dot == pytest.approx(DOTS[1], abs=0.6)
+    w = calibrate_walls(scene(), cfg, p, log=lambda *_: None)
+    assert w.mid_col == 180 and abs(w.offset_l + 160) <= 1 and abs(w.offset_r - 160) <= 1   # edge at 39.5 / 360.5
+    assert any("Dots found" in m for m in log)
+
+
+def test_picks_without_clicks_given_dots_and_no_snap(cfg):
+    from slosh.calibrate import picks_without_clicks
+    dots = [(DOTS[1][0] + 3, DOTS[1][1] + 1 + 2), (DOTS[0][0] + 1 - 2, DOTS[0][1] + 1)]   # any order, 1-based
+    p = picks_without_clicks(scene(), cfg, (300.0, 50.0), dots, log=lambda *_: None)
+    assert p.left_dot == pytest.approx(DOTS[0], abs=0.6) and p.right_dot == pytest.approx(DOTS[1], abs=0.6)
+    raw = picks_without_clicks(scene(), cfg, (50.0, 300.0), dots, snap=False, log=lambda *_: None)
+    assert raw.left_wall[0] == 49.0 and raw.left_dot == (DOTS[0][0] - 2, DOTS[0][1])
+    with pytest.raises(ValueError, match="same edge"):
+        picks_without_clicks(scene(), cfg, (WALLS[0] + 1, WALLS[0] + 3), log=lambda *_: None)
+
+
+def test_picks_without_clicks_reports_missing_dots(cfg):
+    from slosh.calibrate import picks_without_clicks
+    blank = scene()
+    blank[200:231] = (120, 140, 100)                           # no dot in the dot ROI
+    with pytest.raises(ValueError, match="dot was not found"):
+        picks_without_clicks(blank, cfg, (WALLS[0], WALLS[1]), log=lambda *_: None)
+
+
+def test_cli_calibrate_without_a_window(tmp_path, capsys):
+    import cv2
+
+    from slosh.cli import main
+    (tmp_path / "videos").mkdir()
+    for code in ("0900", "1000d"):
+        w = cv2.VideoWriter(str(tmp_path / "videos" / f"exp_{code}.avi"), cv2.VideoWriter_fourcc(*"MJPG"), 30, (W, H))
+        for _ in range(40):
+            w.write(scene()[..., ::-1].copy())
+        w.release()
+    toml = tmp_path / "c.toml"
+    toml.write_text(CONFIG.replace("[tank]", "[calibration]\nrest_frames = 10\n\n[tank]"), encoding="utf-8")
+    assert main(["calibrate", str(toml), "--frame"]) == 0
+    assert (tmp_path / "c_calibration_frame.png").stat().st_size > 1000
+    assert "--walls X_LEFT X_RIGHT" in capsys.readouterr().out
+    assert main(["calibrate", str(toml), "--walls", str(WALLS[0] + 4), str(WALLS[1] - 3)]) == 0
+    text = capsys.readouterr().out
+    assert "without a window" in text and "Dots found" in text and "Calibration saved" in text
+    cal = json.loads((tmp_path / "out" / "calibration.json").read_text(encoding="utf-8"))
+    assert abs(cal["walls"]["offset_left_px"] + 160) <= 1 and abs(cal["walls"]["offset_right_px"] - 160) <= 1
+    assert main(["calibrate", str(toml), "--walls", "40", "360", "--rest-only"]) == 1
+    assert main(["calibrate", str(toml), "--dots", "100", "215", "300", "215"]) == 1

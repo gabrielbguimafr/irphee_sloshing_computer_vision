@@ -108,6 +108,16 @@ def main(argv=None) -> int:
     c.add_argument("--picks", help="the 4 points from a file instead of clicking: a previous calibration.json "
                                    "(its clicks are reused) or a JSON/TOML with left_wall, right_wall, "
                                    "left_dot, right_dot = [x, y] (full frame, 0-based px)")
+    c.add_argument("--walls", nargs=2, type=float, metavar=("X_LEFT", "X_RIGHT"),
+                   help="no window: x of the inner left and right walls (1-based px, as read on --frame); "
+                        "each goes to the edge within 12 px")
+    c.add_argument("--dots", nargs=4, type=float, metavar=("XL", "YL", "XR", "YR"),
+                   help="with --walls: centres of the two dots (1-based px); default: found in [roi_dots]")
+    c.add_argument("--no-snap", action="store_true",
+                   help="with --walls / --dots: keep the values given (no move to the edge / dot centre)")
+    c.add_argument("--frame", nargs="?", const="", metavar="PNG",
+                   help="only save the calibration frame with pixel axes, to read --walls on it "
+                        "(default: <config>_calibration_frame.png next to the .toml)")
     c.add_argument("--rest-only", action="store_true",
                    help="keep the walls/dots/templates of the existing calibration file; redo only the rest "
                         "state (e.g. another free-decay video)")
@@ -470,7 +480,8 @@ def _cmd_new(a) -> int:
         for p in left:
             print(f"  - {p.text}")
     print("Then:")
-    print(f'  slosh calibrate "{out}"        # walls, dots and rest state')
+    print(f'  slosh calibrate "{out}" --frame                    # the frame to read the walls on')
+    print(f'  slosh calibrate "{out}" --walls X_LEFT X_RIGHT     # walls, dots and rest state, no window')
     print(f'  slosh doctor "{out}"           # everything there?')
     print(f'  slosh run "{out}"')
     return 0
@@ -611,6 +622,25 @@ def _cmd_calibrate(a) -> int:
     _report_legacy(cfg)
     _overrides(cfg, a)
     out = Path(a.out) if a.out else cfg.calibration
+    if a.frame is not None:
+        from .newconfig import save_frame
+        video, k = cfg.wall_video(), cfg.calib.wall_frame
+        png = Path(a.frame) if a.frame else cfg.source.with_name(f"{cfg.source.stem}_calibration_frame.png")
+        try:
+            print(f"Calibration frame ({video.name}, frame {k}) with pixel axes: {save_frame(video, png, k)}")
+        except (OSError, ValueError) as e:
+            print(f"Error: {e}")
+            return 1
+        print(f'Read the x of the two inner walls on it, then:  slosh calibrate "{cfg.source}" --walls X_LEFT X_RIGHT')
+        return 0
+    chosen = [n for n, v in (("--picks", a.picks), ("--walls", a.walls), ("--rest-only", a.rest_only),
+                             ("--walls-from-mat", a.walls_from_mat)) if v]
+    if len(chosen) > 1:
+        print(f"Error: {' and '.join(chosen)} cannot be used together")
+        return 1
+    if a.dots and not a.walls:
+        print("Error: --dots goes with --walls (the walls cannot be found without them)")
+        return 1
     try:
         if a.rest_only:
             if not out.is_file():
@@ -627,6 +657,12 @@ def _cmd_calibrate(a) -> int:
             if a.picks:
                 picks = C.load_picks(a.picks)
                 print(f"Points read from {a.picks}")
+            elif a.walls:
+                video, k = cfg.wall_video(), cfg.calib.wall_frame
+                print(f"Walls and dots without a window: {video.name}, frame {k}")
+                dots = [(a.dots[0], a.dots[1]), (a.dots[2], a.dots[3])] if a.dots else None
+                picks = C.picks_without_clicks(C.read_frame(video, k, cfg.decoder), cfg, a.walls, dots,
+                                               snap=not a.no_snap)
             else:
                 from .calibration_picker import pick_points
                 video, k = cfg.wall_video(), cfg.calib.wall_frame

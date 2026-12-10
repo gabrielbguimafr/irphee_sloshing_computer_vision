@@ -885,13 +885,18 @@ slosh new D:/videos/064_4000 --width 500 --frame
 #   depth from the name (_4000 = 400 mm, else --depth); 064_4000_frame.png has pixel
 #   axes to read the ROIs on -> write [roi], [roi_dots] (or --roi / --roi-dots) and
 #   the t_start / t_end of [runs]
-slosh calibrate configs/064_4000.toml   # click the walls and dots (or --picks: no window)
+slosh calibrate configs/064_4000.toml --frame   # the calibration frame with pixel axes
+slosh calibrate configs/064_4000.toml --walls 274 1540
+#   x of the two inner walls read on it (1-based): each goes to the edge within 12 px,
+#   the dots are found in [roi_dots] (or --dots XL YL XR YR): no window
 slosh doctor configs/064_4000.toml
 slosh run configs/064_4000.toml
 ```
 
-`slosh new` lists what it guessed and what is still to fill in. Only the
-interactive views of the results (replay, series, tables) need the interface.
+`slosh new` lists what it guessed and what is still to fill in; the calibration
+log says where each wall and dot was found: check them on `calibration_check.png`.
+Only the interactive views of the results (replay, series, tables) need the
+interface.
 
 **Processing history.** Every video processed (or failed) — from the command
 line, the interface or a parallel process — adds a line to
@@ -1045,6 +1050,8 @@ calibration by itself. Other options:
 
 | Command | Use |
 |---|---|
+| `slosh calibrate cfg.toml --frame` | only save the calibration frame with pixel axes (`<config>_calibration_frame.png`), to read the walls on it |
+| `slosh calibrate cfg.toml --walls XL XR` | no window: x of the two inner walls (1-based px), each moved to the edge within 12 px; the dots are found in `[roi_dots]` (or `--dots XL YL XR YR`; `--no-snap` keeps the values given) |
 | `slosh calibrate cfg.toml --picks points.json` | the 4 points from a file instead of clicking (a previous `calibration.json` also works: its clicks are reused) |
 | `slosh calibrate cfg.toml --rest-only` | keep walls, dots and templates; redo only the rest state (e.g. another free-decay video) |
 | `slosh calibrate cfg.toml --export-matlab FOLDER` | also write `calibracao_decaimento.mat` + `offsets_paredes.mat`, so the MATLAB code can use this calibration |

@@ -607,6 +607,56 @@ def load_picks(path: Path) -> WallPicks:
     return WallPicks.from_dict(d)
 
 
+def picks_without_clicks(frame_rgb: np.ndarray, cfg: Config, walls_x, dots=None, snap: bool = True,
+                         log=print) -> WallPicks:
+    """The four points without a window (``slosh calibrate --walls``).
+
+    ``walls_x``: x of the inner left and right walls, ``dots``: (x, y) of the left and
+    right dots or None to find them; both in 1-BASED full-frame pixels, as read on the
+    frame with pixel axes (``--frame``) and as the ROIs of the file. With ``snap``, each
+    wall goes to the strongest vertical edge within 12 px and each dot to the centre of
+    its dark blob, as the Snap options of the Calibration page. Raises ``ValueError``
+    when the dots cannot be found."""
+    roi, rd = cfg.roi, cfg.roi_dots
+    row = (roi.y0 + roi.y1 - 1) / 2                     # the walls are read at mid-height of the surface ROI
+    if dots is None:
+        img = enhance_dot(rd.crop(frame_rgb), cfg.dot_enhance, cfg.dot_enhance_method)
+        (xl, yl, okl), (xr, yr, okr) = detect_dots_blobs(img)
+        if not (okl and okr):
+            missing = " and ".join(s for s, ok in (("left", okl), ("right", okr)) if not ok)
+            raise ValueError(f"the {missing} dot was not found in [roi_dots] (one dark dot in each half): "
+                             "check the dot ROI on the frame (--frame) or give the dots with --dots")
+        dot_l, dot_r = (xl + rd.x0, yl + rd.y0), (xr + rd.x0, yr + rd.y0)
+        log(f"  Dots found in [roi_dots]: L = ({dot_l[0] + 1:.1f}, {dot_l[1] + 1:.1f}) | "
+            f"R = ({dot_r[0] + 1:.1f}, {dot_r[1] + 1:.1f})  (1-based)")
+    else:
+        (xl, yl), (xr, yr) = sorted(((float(x) - 1, float(y) - 1) for x, y in dots), key=lambda p: p[0])
+        dot_l, dot_r = (xl, yl), (xr, yr)
+        if snap:
+            out = []
+            for name, (x, y) in (("left", dot_l), ("right", dot_r)):
+                sx, sy, ok = refine_dot(frame_rgb, x, y, cfg)
+                if not ok:
+                    log(f"  {name} dot: no dark blob near ({x + 1:.0f}, {y + 1:.0f}), the point given is kept")
+                out.append((sx, sy))
+            dot_l, dot_r = out
+    xs = sorted(float(x) - 1 for x in walls_x)
+    walls = []
+    for name, x in zip(("left", "right"), xs):
+        if snap:
+            sx, ok = refine_wall(frame_rgb, x, row)
+            if ok:
+                log(f"  {name} wall: edge at x = {sx + 1:.1f} ({sx - x:+.1f} px from the value given)")
+                x = sx
+            else:
+                log(f"  {name} wall: no clear edge within 12 px of x = {x + 1:.0f}, the value given is kept")
+        walls.append((x, row))
+    if walls[1][0] - walls[0][0] < 10:
+        raise ValueError(f"the two walls (x = {walls[0][0] + 1:.0f}, {walls[1][0] + 1:.0f}) are the same edge: "
+                         "check --walls")
+    return WallPicks(walls[0], walls[1], dot_l, dot_r)
+
+
 def run_calibration(cfg: Config, picks: WallPicks | None = None, walls: WallCalibration | None = None,
                     log=print, progress=None, y_ref_row: float | None = None) -> CalibrationResult:
     """Whole calibration: walls from ``picks`` (marked on the wall frame) or
