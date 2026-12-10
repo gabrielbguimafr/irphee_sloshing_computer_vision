@@ -1147,6 +1147,32 @@ dots la placent. Rien n'est corrigé : \emph{suspect} veut dire refaire l'étalo
 (la règle expérimentale du \S\ref{sec:calibration}). La pastille d'étalonnage de la
 page Processing montre le même verdict à partir des seuls fichiers.
 
+\paragraph{Comment une paroi est trouvée sur l'image.} La paroi verte est trouvée
+comme le fait \emph{Snap walls to the edge} (\code{refine\_wall}). Autour de la
+position attendue (l'étalonnage plus le déplacement de la cuve donné par les dots),
+elle prend une fenêtre de 12~px de chaque côté et de 60 lignes au-dessus et
+au-dessous de la ligne de référence. Elle fait la moyenne de la luminosité de chaque
+colonne sur ces lignes et ces couleurs, puis prend la variation de luminosité entre
+la colonne de droite et celle de gauche. La colonne où la variation est la plus
+grande est le bord. Une parabole passant par ce pic et ses deux voisins donne la
+position au sous-pixel. Si la plus grande variation est inférieure à 2 niveaux de
+gris, il n'y a pas de bord à comparer et le message est \emph{no clear edge near
+the \ldots{} wall} (une information, pas un avertissement).
+
+Le bord retenu est le plus \emph{fort} de la fenêtre, ce qui n'est pas toujours la
+face intérieure de la paroi. La face extérieure de l'acrylique, un reflet, l'ombre
+de la paroi ou le ménisque peuvent être plus forts : une paroi est alors signalée à
+quelques pixels sans que rien n'ait bougé. Zoomer sur l'image pour distinguer les
+deux cas :
+\begin{itemize}
+  \item la ligne verte est sur un bord qui n'est pas la face intérieure (la ligne
+        pointillée y est) : fausse alerte, l'étalonnage est bon ;
+  \item la ligne verte est sur la face intérieure et la ligne pointillée à côté :
+        la caméra a bougé, ou la paroi a été marquée à quelques pixels près ;
+        refaire l'étalonnage. Si les dots sont à leur distance au repos, c'est
+        plutôt la paroi mal marquée ; s'ils se sont écartés, c'est la caméra.
+\end{itemize}
+
 \subsection{Processing}\label{sec:gui-processing}
 
 \begin{figure}[H]
@@ -2568,6 +2594,166 @@ sont écrits en anglais et traduits par \code{src/slosh/locale/*.json} (\code{to
   \item Ajustement du modèle de Duffing aux courbes de réponse.
   \item Vidéo d'exemple et intégration continue.
 \end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Participer au projet : Git, GitHub et pull requests}\label{sec:contrib}
+
+Le code est dans un dépôt Git sur GitHub
+(\code{github.com/gabrielbguimafr/irphee\_sloshing\_computer\_vision}). Personne
+n'écrit directement sur \code{main} : chaque modification est faite sur une
+\emph{branche}, proposée dans une \emph{pull request} (PR), relue par quelqu'un
+d'autre, et seulement ensuite fusionnée. Les règles du code sont dans
+\code{CONTRIBUTING.md} ; cette section explique comment faire.
+
+\subsection{Vocabulaire}
+
+\begin{description}[style=nextline]
+  \item[dépôt (repository)] le projet avec tout son historique (\code{.git}). Votre
+        copie sur l'ordinateur est le dépôt \emph{local} ; celui de GitHub est le
+        \emph{distant}, appelé \code{origin}.
+  \item[commit] un état enregistré des fichiers, avec un message qui dit ce qui a
+        changé et pourquoi. Les commits restent locaux tant qu'ils ne sont pas poussés.
+  \item[branche] une suite de commits. \code{main} est la version qui fonctionne ;
+        chaque tâche a sa branche (\code{damping-page}, \code{fix-wall-check}).
+  \item[push / pull] envoyer vos commits sur GitHub / récupérer ceux des autres.
+  \item[pull request] une demande, sur GitHub, de fusionner une branche dans
+        \code{main}. Elle montre le diff, réunit les commentaires de la relecture
+        et les tests.
+  \item[fork] votre propre copie du dépôt sur GitHub, pour qui ne peut pas écrire
+        dans l'original.
+\end{description}
+
+\subsection{Une fois : récupérer le code}
+
+Installer Git (\code{git-scm.com}) et créer un compte GitHub. Dire à Git qui vous
+êtes (cela va dans chaque commit) :
+
+\begin{lstlisting}[language=bash]
+git config --global user.name  "Votre Nom"
+git config --global user.email "l'e-mail de votre compte GitHub"
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Membre du projet} (le propriétaire vous a ajouté dans
+        \menu{Settings} $\rightarrow$ \menu{Collaborators}) : cloner le dépôt.
+  \item \textbf{Toute autre personne} : cliquer \menu{Fork} sur la page GitHub,
+        puis cloner \emph{votre} fork ; la PR ira de votre fork vers l'original.
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+cd irphee_sloshing_computer_vision
+pip install -e ".[dev,gui]"
+pytest                      # tout doit passer avant de modifier quoi que ce soit
+\end{lstlisting}
+
+Le premier push demande de se connecter à GitHub (une fenêtre du navigateur, ou un
+\emph{personal access token} à la place du mot de passe). Les vidéos, les fichiers
+\code{.mat} et \code{results/} n'entrent jamais dans le dépôt : le
+\code{.gitignore} les exclut, ne les forcez pas.
+
+\subsection{Chaque modification : branche, commits, push}
+
+\begin{lstlisting}[language=bash]
+git switch main
+git pull                    # partir du dernier main
+git switch -c fix-wall-check   # une nouvelle branche, un nom court pour la tache
+
+# ... modifier, lancer, tester ...
+git status                  # ce qui a change
+git diff                    # comment
+pytest
+git add src/slosh/calcheck.py tests/test_calcheck.py
+git commit                  # l'editeur s'ouvre pour le message
+git push -u origin fix-wall-check   # la premiere fois ; ensuite : git push
+\end{lstlisting}
+
+Bonnes habitudes :
+\begin{itemize}
+  \item une branche par tâche, de petits commits qui laissent chacun le code
+        fonctionnel ;
+  \item un message de commit avec une première ligne courte (quoi), une ligne
+        vide, puis pourquoi et comment ; en anglais, comme le code ;
+  \item \code{git add} des fichiers par leur nom plutôt que \code{git add .}, pour
+        laisser dehors les données, les figures et les fichiers de travail ;
+  \item ne jamais committer de mots de passe ni de tokens ; un fichier envoyé par
+        erreur reste dans l'historique.
+\end{itemize}
+
+\subsection{Ouvrir la pull request}
+
+Après le push, GitHub affiche \menu{Compare \& pull request} sur la page du dépôt
+(ou \menu{Pull requests} $\rightarrow$ \menu{New pull request} : base \code{main},
+compare votre branche). Écrire :
+
+\begin{itemize}
+  \item \textbf{ce qui} a changé et \textbf{pourquoi}, et ce que cela change
+        physiquement (grandeur, unité, convention de signe), comme le demande
+        \code{CONTRIBUTING.md} ;
+  \item \textbf{comment cela a été vérifié} : \code{pytest}, les vidéos traitées,
+        des captures de l'interface ;
+  \item si les résultats numériques changent : la sortie de
+        \code{python tools/compare\_matlab.py <avant> <apres> <freqs>} sur la
+        série de référence.
+\end{itemize}
+
+Une PR pas encore prête peut être ouverte en \menu{Draft} pour montrer le travail
+tôt. Choisir un relecteur à droite (\menu{Reviewers}).
+
+\subsection{Relecture et fusion}
+
+Le relecteur lit le diff dans \menu{Files changed}, commente des lignes et conclut
+par \menu{Approve} ou \menu{Request changes}. Pour répondre, modifier le code sur
+la même branche, committer et \code{git push} : la PR se met à jour toute seule,
+pas besoin d'une nouvelle PR. Répondre à chaque commentaire (une modification, ou
+pourquoi pas) et le marquer \menu{Resolved}.
+
+Quand la PR est approuvée et que les tests passent, elle est fusionnée avec
+\menu{Merge pull request} (par le propriétaire, ou par vous si c'est convenu).
+Ensuite, faire le ménage :
+
+\begin{lstlisting}[language=bash]
+git switch main
+git pull
+git branch -d fix-wall-check          # la branche locale
+git push origin --delete fix-wall-check   # la distante (ou le bouton de la PR)
+\end{lstlisting}
+
+\subsection{Suivre main, et les conflits}
+
+Si \code{main} a avancé pendant votre travail, l'intégrer dans votre branche :
+
+\begin{lstlisting}[language=bash]
+git switch main && git pull
+git switch fix-wall-check
+git merge main
+\end{lstlisting}
+
+Un \emph{conflit} survient quand les deux côtés ont modifié les mêmes lignes. Git
+les marque dans le fichier entre \code{<<<<<<<}, \code{=======} et
+\code{>>>>>>>} : garder la bonne version (souvent un mélange des deux), supprimer
+les marqueurs, puis \code{git add} du fichier, \code{git commit}, lancer
+\code{pytest} et pousser. En cas de doute, demander sur la PR plutôt que deviner.
+
+\subsection{Depuis un fork}
+
+Ajouter une fois le dépôt original comme \code{upstream}, et se mettre à jour
+depuis lui :
+
+\begin{lstlisting}[language=bash]
+git remote add upstream https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+git switch main
+git pull upstream main
+git push origin main        # votre fork a jour aussi
+\end{lstlisting}
+
+\subsection{Issues}
+
+Un bug ou une idée que vous ne corrigez pas tout de suite va dans \menu{Issues} :
+ce qui a été fait, ce qui était attendu, ce qui s'est passé, la version
+(\code{git log -1}), la configuration et, si possible, l'image. Une PR qui le
+corrige écrit \code{Fixes \#12} dans sa description, et l'issue est fermée à la
+fusion.
 
 % ---------------------------------------------------------------------
 \section{Dépannage}\label{sec:trouble}

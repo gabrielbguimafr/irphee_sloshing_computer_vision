@@ -1112,6 +1112,31 @@ put it. Nothing is corrected: \emph{suspect} means make the calibration again
 (the experimental rule of \S\ref{sec:calibration}). The calibration chip of the
 Processing page shows the same verdict from the files only.
 
+\paragraph{How a wall is found on the frame.} The green wall is found the way
+\emph{Snap walls to the edge} works (\code{refine\_wall}). Around the expected
+position (the calibration plus the shift of the tank given by the dots) it takes
+a window 12~px to each side and 60 rows above and below the reference row. It
+averages the brightness of each column over those rows and colours, then takes
+the change of brightness between the column on the right and the column on the
+left. The column with the largest change is the edge. A parabola through that
+peak and its two neighbours gives the sub-pixel position. If the largest change
+is under 2 grey levels there is no edge to compare, and the message reads
+\emph{no clear edge near the \ldots{} wall} (information, not a warning).
+
+The edge kept is the \emph{strongest} one in the window, which is not always
+the inner face of the wall. The outer face of the acrylic, a reflection, the
+shadow of the wall or the meniscus can be stronger, and then a wall is reported
+a few pixels off although nothing moved. Zoom on the frame to tell the two cases
+apart:
+\begin{itemize}
+  \item the green line is on an edge that is not the inner face (the dashed line
+        is on it): a false alarm, the calibration is fine;
+  \item the green line is on the inner face and the dashed line is beside it: the
+        camera moved, or the wall was marked off by a few pixels; make the
+        calibration again. The dots at their distance at rest point to a wall
+        marked off, the dots apart point to the camera.
+\end{itemize}
+
 \subsection{Processing}\label{sec:gui-processing}
 
 \begin{figure}[H]
@@ -2496,6 +2521,158 @@ and translated through \code{src/slosh/locale/*.json} (\code{tools/i18n\_update.
   \item Duffing model fit to the response curves.
   \item Example video and continuous integration.
 \end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Taking part in the project: Git, GitHub and pull requests}\label{sec:contrib}
+
+The code lives in a Git repository on GitHub
+(\code{github.com/gabrielbguimafr/irphee\_sloshing\_computer\_vision}). Nobody
+writes directly on \code{main}: every change is made on a \emph{branch}, proposed
+in a \emph{pull request} (PR), read by someone else, and only then merged. The
+rules of the code are in \code{CONTRIBUTING.md}; this section is the how-to.
+
+\subsection{Words}
+
+\begin{description}[style=nextline]
+  \item[repository] the project with its whole history (\code{.git}). Your copy
+        on the computer is the \emph{local} repository; the one on GitHub is the
+        \emph{remote}, called \code{origin}.
+  \item[commit] a saved state of the files, with a message saying what changed
+        and why. Commits are local until they are pushed.
+  \item[branch] a line of commits. \code{main} is the version that works; each
+        task gets its own branch (\code{damping-page}, \code{fix-wall-check}).
+  \item[push / pull] send your commits to GitHub / bring the commits of others.
+  \item[pull request] a request, on GitHub, to merge a branch into \code{main}.
+        It shows the diff, collects the comments of the review and the tests.
+  \item[fork] your own copy of the repository on GitHub, for those who cannot
+        write to the original one.
+\end{description}
+
+\subsection{Once: get the code}
+
+Install Git (\code{git-scm.com}) and make a GitHub account. Tell Git who you are
+(it goes into every commit):
+
+\begin{lstlisting}[language=bash]
+git config --global user.name  "Your Name"
+git config --global user.email "the e-mail of your GitHub account"
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Member of the project} (the owner added you under
+        \menu{Settings} $\rightarrow$ \menu{Collaborators}): clone the repository.
+  \item \textbf{Anyone else}: press \menu{Fork} on the GitHub page, then clone
+        \emph{your} fork; the PR will go from your fork to the original.
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+cd irphee_sloshing_computer_vision
+pip install -e ".[dev,gui]"
+pytest                      # everything must pass before you change anything
+\end{lstlisting}
+
+The first push asks you to sign in to GitHub (a browser window, or a
+\emph{personal access token} instead of the password). The videos, the
+\code{.mat} files and \code{results/} never go into the repository: the
+\code{.gitignore} keeps them out, do not force them in.
+
+\subsection{Each change: branch, commits, push}
+
+\begin{lstlisting}[language=bash]
+git switch main
+git pull                    # start from the latest main
+git switch -c fix-wall-check   # a new branch, a short name for the task
+
+# ... edit, run, test ...
+git status                  # what changed
+git diff                    # how it changed
+pytest
+git add src/slosh/calcheck.py tests/test_calcheck.py
+git commit                  # the editor opens for the message
+git push -u origin fix-wall-check   # the first time; then just: git push
+\end{lstlisting}
+
+Good habits:
+\begin{itemize}
+  \item one branch per task, small commits that each leave the code working;
+  \item a commit message with a short first line (what), a blank line, then
+        why and how; in English, like the code;
+  \item \code{git add} the files by name rather than \code{git add .}, to keep
+        data, figures and scratch files out;
+  \item never commit passwords or tokens; a file sent by mistake stays in the history.
+\end{itemize}
+
+\subsection{Open the pull request}
+
+After the push GitHub shows \menu{Compare \& pull request} on the page of the
+repository (or \menu{Pull requests} $\rightarrow$ \menu{New pull request}: base
+\code{main}, compare your branch). Write:
+
+\begin{itemize}
+  \item \textbf{what} changed and \textbf{why}, and what it changes physically
+        (quantity, unit, sign convention), as \code{CONTRIBUTING.md} asks;
+  \item \textbf{how it was checked}: \code{pytest}, the videos run, screenshots
+        of the interface;
+  \item if numerical results change: the output of
+        \code{python tools/compare\_matlab.py <before> <after> <freqs>} on the
+        reference series.
+\end{itemize}
+
+A PR that is not ready yet can be opened as a \menu{Draft} to show the work
+early. Choose a reviewer on the right (\menu{Reviewers}).
+
+\subsection{Review and merge}
+
+The reviewer reads the diff in \menu{Files changed}, comments on lines and ends
+with \menu{Approve} or \menu{Request changes}. To answer, change the code on
+the same branch, commit and \code{git push}: the PR updates by itself, no new PR
+is needed. Answer each comment (a change, or why not) and mark it
+\menu{Resolved}.
+
+When the PR is approved and the tests pass, it is merged with \menu{Merge pull
+request} (by the owner, or by you if agreed). Then clean up:
+
+\begin{lstlisting}[language=bash]
+git switch main
+git pull
+git branch -d fix-wall-check          # the local branch
+git push origin --delete fix-wall-check   # the remote one (or the button on the PR)
+\end{lstlisting}
+
+\subsection{Keeping up with main, and conflicts}
+
+If \code{main} moved while you worked, bring it into your branch:
+
+\begin{lstlisting}[language=bash]
+git switch main && git pull
+git switch fix-wall-check
+git merge main
+\end{lstlisting}
+
+A \emph{conflict} is when both sides changed the same lines. Git marks them in
+the file between \code{<<<<<<<}, \code{=======} and \code{>>>>>>>}: keep the right
+version (often a mix of both), delete the markers, then \code{git add} the file,
+\code{git commit}, run \code{pytest} and push. When unsure, ask on the PR rather
+than guess.
+
+\subsection{From a fork}
+
+Add the original repository as \code{upstream} once, and update from it:
+
+\begin{lstlisting}[language=bash]
+git remote add upstream https://github.com/gabrielbguimafr/irphee_sloshing_computer_vision.git
+git switch main
+git pull upstream main
+git push origin main        # your fork up to date too
+\end{lstlisting}
+
+\subsection{Issues}
+
+A bug or an idea that you will not fix now goes into \menu{Issues}: what was
+done, what was expected, what happened, the version (\code{git log -1}), the
+configuration and, if possible, the frame. A PR that fixes it writes
+\code{Fixes \#12} in its description, and the issue is closed with the merge.
 
 % ---------------------------------------------------------------------
 \section{Troubleshooting}\label{sec:trouble}
