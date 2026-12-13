@@ -223,3 +223,57 @@ def test_undo_and_redo_the_points_and_choices(app, page):
         page.undo()
     assert all(page.points[k] is None for k in ("left_wall", "right_wall", "left_dot", "right_dot"))
     assert not page.undo_button.isEnabled() and page.redo_button.isEnabled()
+
+
+def _saved(app, page):
+    _mark(page)
+    page.run()
+    _wait(app, page)
+    page.save()
+
+
+def test_clear_calibration(app, page, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    _saved(app, page)
+    out = tmp_path / "out"
+    files = [out / "calibration.json", out / "calibration_check.png"]
+    assert all(f.is_file() for f in files) and page.clear_button.isEnabled()
+    asked, trashed = [], []
+    monkeypatch.setattr("slosh.gui.calibration_page.QMessageBox.question",
+                        lambda *a: asked.append(a[2]) or QMessageBox.No)
+    assert not page.clear_calibration()                                   # "No": nothing changes
+    assert all(f.is_file() for f in files) and "recycle bin" in asked[0] and "history/" in asked[0]
+
+    def to_trash(p):                                                      # not the real recycle bin
+        trashed.append(p)
+        os.remove(p)
+        return True
+    monkeypatch.setattr("slosh.gui.calibration_page.QFile.moveToTrash", to_trash)
+    monkeypatch.setattr("slosh.gui.calibration_page.QMessageBox.question", lambda *a: QMessageBox.Yes)
+    cleared = []
+    page.calibration_cleared.connect(cleared.append)
+    assert page.clear_calibration()
+    assert sorted(trashed) == sorted(str(f) for f in files) and not any(f.exists() for f in files)
+    assert cleared == [tmp_path / "c.toml"]
+    assert all(v is None for v in page.points.values()) and page.active_tool() == "left_wall"
+    assert page.current is None and page.result is None and not page.save_button.isEnabled()
+    assert page.state_label.text() == "No calibration yet" and not page.clear_button.isEnabled()
+    assert 'scale_from = "walls"' in (tmp_path / "c.toml").read_text(encoding="utf-8")   # the settings stay
+    _mark(page)                                                           # and it is made again
+    page.run()
+    _wait(app, page)
+    page.save()
+    assert (out / "calibration.json").is_file()
+
+
+def test_clear_calibration_without_recycle_bin(app, page, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    _saved(app, page)
+    cal = tmp_path / "out" / "calibration.json"
+    monkeypatch.setattr("slosh.gui.calibration_page.QFile.moveToTrash", lambda p: False)
+    answers = iter([QMessageBox.Yes, QMessageBox.No])                     # clear: yes; delete for good: no
+    monkeypatch.setattr("slosh.gui.calibration_page.QMessageBox.question", lambda *a: next(answers))
+    assert not page.clear_calibration() and cal.is_file()
+    assert page.current is not None                                       # still the calibration in use
+    answers = iter([QMessageBox.Yes, QMessageBox.Yes])
+    assert page.clear_calibration() and not cal.exists()

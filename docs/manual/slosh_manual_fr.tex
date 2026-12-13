@@ -1136,6 +1136,23 @@ L'étalonnage du \S\ref{sec:calibration} sur l'image, sans la ligne de commande.
 rétablissent chaque clic et chaque choix (échelle, eau au repos, centre, images de
 repos).
 
+\paragraph{Ce qu'un étalonnage laisse sur le disque.} \code{calibration.json}
+(parois, dots, échelle, état de repos, et les points cliqués, qui reviennent quand
+la page est rouverte) et \code{calibration\_check.png}, dans le dossier des données
+des résultats (\code{[paths] calibration} pour le mettre ailleurs) ; les choix de la
+page dans \code{[calibration]} du \code{.toml} ; et, pour chaque vidéo traitée, une
+copie de l'étalonnage qu'elle a utilisé dans
+\code{data/history/calibration\_<empreinte>.json}. Enregistrer de nouveau remplace
+\code{calibration.json} après confirmation.
+
+\paragraph{Recommencer.} \menu{Clear calibration...} (barre du haut) déplace
+\code{calibration.json} et \code{calibration\_check.png} vers la corbeille
+(restaurables depuis celle-ci ; quand ce n'est pas possible, il demande avant de les
+supprimer définitivement) et vide les points. Les réglages de \code{[calibration]}
+restent, ainsi que les copies de \code{history/} : les résultats déjà calculés
+disent toujours quel étalonnage ils ont utilisé. Le traitement demande alors un
+nouvel étalonnage.
+
 \paragraph{Vérification de l'étalonnage en usage.} Sur chaque image affichée,
 l'étalonnage en usage est dessiné par-dessus (bleu foncé, pointillés : parois, dots
 au repos, eau au repos, centre) avec ce que montre l'image (vert : les bords des

@@ -15,6 +15,11 @@ The interface of ``slosh calibrate`` (``slosh.calibrate``), on the frame:
 5. *Save* writes ``calibration.json`` (+ the check image) where the
    configuration expects it, and the settings used to ``[calibration]`` of the
    ``.toml`` (comments kept).
+
+*Clear calibration…* moves ``calibration.json`` and its check image to the
+recycle bin and empties the points, to start again from nothing. The settings
+of ``[calibration]`` and the copies in ``history/`` (the calibrations that
+processed videos used) stay.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSettings, Qt, QThread, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QFile, QPointF, QRectF, QSettings, Qt, QThread, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -290,6 +295,7 @@ class CalibrationRun(QThread):
 class CalibrationPage(QWidget):
     message = Signal(str)
     calibration_saved = Signal(object, object)       # config path, calibration path
+    calibration_cleared = Signal(object)             # config path (its calibration files were removed)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -378,6 +384,11 @@ class CalibrationPage(QWidget):
         self.save_button.setToolTip(tr("Write calibration.json (+ check image) where the configuration expects it"))
         self.save_button.clicked.connect(self.save)
         self.save_button.setEnabled(False)
+        self.clear_button = QPushButton(tr("Clear calibration…"))
+        self.clear_button.setToolTip(tr("Move calibration.json and its check image to the recycle bin and empty the "
+                                        "points, to calibrate again from nothing"))
+        self.clear_button.clicked.connect(self.clear_calibration)
+        self.clear_button.setEnabled(False)
         self.undo_button, self.redo_button = undo_buttons(self, self.undo, self.redo)
         bar = QHBoxLayout()
         bar.addWidget(title)
@@ -386,6 +397,7 @@ class CalibrationPage(QWidget):
         bar.addWidget(self.undo_button)
         bar.addWidget(self.redo_button)
         bar.addWidget(self.state_label)
+        bar.addWidget(self.clear_button)
         bar.addWidget(self.save_button)
         return bar
 
@@ -835,8 +847,76 @@ class CalibrationPage(QWidget):
                 return None
         return None                       # MATLAB files: comparison only, never the calibration in use
 
+    def calibration_files(self) -> list[Path]:
+        """The files of the calibration of this configuration that exist (calibration.json, its check image)."""
+        if self.cfg is None:
+            return []
+        cal = Path(self.cfg.calibration) if self.cfg.calibration else Path(self.cfg.output_data) / "calibration.json"
+        return [p for p in (cal, cal.with_name(cal.stem + "_check.png")) if p.is_file()]
+
+    def clear_calibration(self) -> bool:
+        """Removes the calibration of this configuration (to the recycle bin) and empties the points."""
+        if self.cfg is None or self._running():
+            return False
+        files = self.calibration_files()
+        if not files:
+            return False
+        title = tr("Clear calibration")
+        ans = QMessageBox.question(
+            self, title,
+            tr("Remove the calibration of {name}?\n\n{files}\n\nThe files go to the recycle bin (they can be "
+               "restored from there) and the points marked on the frame are emptied. The settings of "
+               "[calibration] in the configuration (video, frame, scale) stay, and so do the copies in history/ of "
+               "the calibrations used by videos already processed. Processing needs a new calibration.")
+            .format(name=self.cfg.name, files="\n".join(str(p) for p in files)))
+        if ans != QMessageBox.Yes:
+            return False
+        left = [p for p in files if not QFile.moveToTrash(str(p))]
+        if left:
+            ans = QMessageBox.question(
+                self, title,
+                tr("These files could not be moved to the recycle bin:\n\n{files}\n\nDelete them permanently? "
+                   "This cannot be undone.").format(files="\n".join(str(p) for p in left)))
+            if ans != QMessageBox.Yes:
+                self._after_clear(cleared=len(left) < len(files))
+                return False
+            for p in left:
+                try:
+                    p.unlink()
+                except OSError as e:
+                    QMessageBox.warning(self, title, tr("Could not delete {p}:\n{e}").format(p=p, e=e))
+                    self._after_clear(cleared=False)
+                    return False
+        self._after_clear(cleared=True)
+        return True
+
+    def _after_clear(self, cleared: bool):
+        """The page after the files were removed: no calibration in use, no points, no result."""
+        self.result, self.result_saved = None, False
+        self.save_button.setEnabled(False)
+        self.result_label.setText(tr("Mark the four points, then run."))
+        self.canvas.set_group("result", [])
+        self.canvas.set_rest_image(None)
+        self.show_rest.setChecked(False)
+        self.show_rest.setEnabled(False)
+        if cleared:
+            for k in self.points:
+                self.points[k] = None
+            self.water_detect.setChecked(True)
+        self.current = self._current_calibration()
+        self.run_check()
+        self._refresh_points()
+        self._next_tool()
+        self._record()
+        if cleared:
+            msg = tr("Calibration of {name} cleared: mark the points and run it again.").format(name=self.cfg.name)
+            self.log_view.appendPlainText(msg)
+            self.message.emit(msg)
+        self.calibration_cleared.emit(self.cfg_path)
+
     def _update_state(self):
         cfg = self.cfg
+        self.clear_button.setEnabled(bool(self.calibration_files()) and not self._running())
         if cfg is None:
             self.state_label.setText("")
             self.banner.setText(tr("Choose the configuration of the test series to calibrate."))

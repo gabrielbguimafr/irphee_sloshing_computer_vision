@@ -113,6 +113,7 @@ class MainWindow(QMainWindow):
         self.calibration = CalibrationPage()
         self.calibration.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self.calibration.calibration_saved.connect(self._calibration_saved)
+        self.calibration.calibration_cleared.connect(self._calibration_cleared)
 
         self.results = ResultsPage()
         self.results.message.connect(lambda m: self.statusBar().showMessage(m, 8000))
@@ -135,7 +136,7 @@ class MainWindow(QMainWindow):
         self.home.new_series_requested.connect(lambda base, folder: self.start_new_config(folder, base=base))
         self.home.config_source = lambda: self.processing.cfg_path
         for sig in (self.processing.results_saved, self.calibration.calibration_saved,
-                    self.configuration.config_saved):
+                    self.calibration.calibration_cleared, self.configuration.config_saved):
             sig.connect(lambda *_: self.home.update_progress())
         self.processing.create_requested.connect(lambda folder: self.start_new_config(folder))
         self.processing.fix_requested.connect(self.fix_config)
@@ -692,6 +693,12 @@ class MainWindow(QMainWindow):
                     "unsaved changes to the same file. Saving them there writes its own [calibration] values."))
             else:
                 c.open(cfg_path, force=True)
+
+    def _calibration_cleared(self, cfg_path):
+        p = self.processing
+        if not p.is_running() and p.cfg_path and Path(p.cfg_path).resolve() == Path(cfg_path).resolve():
+            p.load_config(cfg_path)                    # "No calibration" there too
+        self.guide.schedule()
 
     def _edit_config(self, path):
         self.show_step("Configuration")

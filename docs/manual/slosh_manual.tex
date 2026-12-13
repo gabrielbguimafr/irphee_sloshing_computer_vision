@@ -1102,6 +1102,21 @@ The calibration of \S\ref{sec:calibration} on the frame, without the command lin
 \key{Ctrl+Z} / \key{Ctrl+Y} (and the buttons of the top bar) undo and redo
 each click and each choice (scale, still water, centre, rest frames).
 
+\paragraph{What a calibration leaves on disk.} \code{calibration.json} (walls,
+dots, scale, rest state, and the clicked points, which come back when the page is
+opened again) and \code{calibration\_check.png}, in the data folder of the
+results (\code{[paths] calibration} to put it elsewhere); the choices of the page
+in \code{[calibration]} of the \code{.toml}; and, for each video processed, a
+copy of the calibration it used in \code{data/history/calibration\_<fingerprint>.json}.
+Saving again replaces \code{calibration.json} after asking.
+
+\paragraph{Starting again.} \menu{Clear calibration...} (top bar) moves
+\code{calibration.json} and \code{calibration\_check.png} to the recycle bin
+(restorable from there; when that is not possible, it asks before deleting them
+for good) and empties the points. The \code{[calibration]} settings stay, and so
+do the \code{history/} copies: the results already computed still say which
+calibration they used. Processing then needs a new calibration.
+
 \paragraph{Check of the calibration in use.} On every frame shown, the
 calibration in use is drawn over it (dark blue, dashed: walls, dots at rest,
 still water, centre) together with what the frame shows (green: the edges of

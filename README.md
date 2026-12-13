@@ -404,6 +404,22 @@ The same calibration as `slosh calibrate` (section 2), on the frame:
    — unless unticked — the settings used to `[calibration]` of the `.toml`
    (comments kept). Changing a point after running asks to run again.
 
+**What a calibration leaves on disk.** `calibration.json` (walls, dots, scale,
+rest state, and the clicked points, which come back when the page is opened
+again) and `calibration_check.png`, in the data folder of the results
+(`[paths] calibration` to put it elsewhere); the choices of the page in
+`[calibration]` of the `.toml` (videos, frame, rest frames, scale, centre);
+and, for each video processed, a copy of the calibration it used in
+`data/history/calibration_<fingerprint>.json`. Saving again replaces
+`calibration.json` after asking.
+
+**Clear calibration…** (top bar) starts again from nothing after a bad
+calibration: `calibration.json` and `calibration_check.png` go to the recycle
+bin (restorable from there; when that is not possible, it asks before deleting
+them for good) and the points are emptied. The `[calibration]` settings stay,
+and so do the `history/` copies, so the results already computed still say
+which calibration they used. Processing then needs a new calibration.
+
 **Check of the calibration in use.** On every frame shown, the calibration in
 use is drawn over it (dark blue, dashed: walls, dots at rest, still water,
 centre; *Calibration in use* in the bar switches the drawing) and checked
