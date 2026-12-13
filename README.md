@@ -340,6 +340,12 @@ Everything of the `.toml` (section 3) in a form, without a text editor:
     *Set y_max_search here* and a click on a row set `y_max_search` (of
     that frequency when it has its own). Esc cancels, Ctrl+Z undoes, and
     the pixel under the pointer is shown in the coordinates of the video.
+  - **Zoom** in both views, as in the calibration: the wheel zooms around
+    the pointer (up to ×40), dragging with the right or middle button (or
+    the left one when nothing is being drawn) moves the image, a
+    double-click shows the whole image again. Zoom in on a corner, then
+    draw the rectangle: it is placed to the pixel. Another frame of the same
+    video keeps the zoom.
 - **Surface detection**: filter (channel and direction, with its
   description), threshold, liquid/air colours for `color_*` (*From
   calibration* copies the ones measured at rest), search window,

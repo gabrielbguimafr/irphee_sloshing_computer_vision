@@ -76,7 +76,11 @@ class FrameView(QWidget):
             p.setPen(pal.color(QPalette.PlaceholderText))
             p.drawText(self.rect().adjusted(20, 20, -20, -20), Qt.AlignCenter | Qt.TextWordWrap, self.placeholder)
             return
-        paint_frame(p, QRectF(self.rect()), self._img, self._f)
+        paint_frame(p, self._frame_area(), self._img, self._f)
+
+    def _frame_area(self) -> QRectF:
+        """Where the frame is fitted (the widget; a zoomed view returns a larger area)."""
+        return QRectF(self.rect())
 
 
 def frame_qimage(f: dict) -> QImage:

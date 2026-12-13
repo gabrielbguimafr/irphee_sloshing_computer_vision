@@ -65,6 +65,7 @@ from .new_series import SeriesBar, report_text, series_values
 from .info import with_info
 from ..paths import configs_dir, results_dir
 from .live import FrameView
+from .zoom import ZoomMixin
 from .wheel import guard_wheel
 from .processing import (
     _remember_config,
@@ -75,6 +76,8 @@ from .processing import (
 
 ROI_COLORS = {"roi": QColor(255, 140, 0), "roi_dots": QColor(230, 60, 230)}
 ROI_NAMES = {"roi": tr("surface ROI"), "roi_dots": tr("dots ROI")}
+ZOOM_TIP = tr("Wheel: zoom around the mouse · drag with the right or middle button (or the left one when not "
+              "drawing): move · double-click: the whole image")
 def keep_precise(shown: float, original, decimals: int):
     """A spin box shows ``decimals`` digits: when its value is just the
     original rounded (not edited), the original keeps its full precision."""
@@ -98,8 +101,11 @@ FREQ_RX = re.compile(r"(?<!\d)(\d{4})(d?)(?!\d)")
 # =========================================================================
 # frame preview with the ROIs
 # =========================================================================
-class RoiPreview(QWidget):
-    """A video frame with the ROIs drawn on it; draws a new ROI with the mouse."""
+class RoiPreview(ZoomMixin, QWidget):
+    """A video frame with the ROIs drawn on it; draws a new ROI with the mouse.
+
+    Zoom with the wheel, pan with the middle/right button (``gui.zoom``): the ROI is drawn
+    on the enlarged frame."""
 
     roi_drawn = Signal(str, tuple)       # "roi" | "roi_dots", (y_min, y_max, x_min, x_max) 1-based
 
@@ -114,6 +120,7 @@ class RoiPreview(QWidget):
         self.extra: list[tuple[int, int, int, int]] = []        # e.g. roi_x_freq of the selected run
         self.draw_mode: str | None = None
         self._drag: tuple[QPointF, QPointF] | None = None
+        self._zoom_init()
 
     def set_image(self, rgb: np.ndarray | None, text: str = ""):
         if rgb is None:
@@ -122,15 +129,24 @@ class RoiPreview(QWidget):
             h, w = rgb.shape[:2]
             self._img = QImage(np.ascontiguousarray(rgb).data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.text = text
+        self._zoom_image_changed(self.image_size())
         self.update()
 
     def image_size(self) -> tuple[int, int] | None:
         return (self._img.width(), self._img.height()) if self._img is not None else None
 
-    def _target(self) -> QRectF:
+    def _fit_rect(self) -> QRectF | None:
+        if self._img is None:
+            return None
         W, H = self._img.width(), self._img.height()
         s = min(self.width() / W, self.height() / H)
         return QRectF((self.width() - W * s) / 2, (self.height() - H * s) / 2, W * s, H * s)
+
+    def _drawing(self) -> bool:
+        return bool(self.draw_mode)
+
+    def _target(self) -> QRectF:
+        return self.zoomed(self._fit_rect())
 
     def _to_image(self, p: QPointF) -> tuple[float, float]:
         t = self._target()
@@ -146,8 +162,13 @@ class RoiPreview(QWidget):
             p.drawText(self.rect().adjusted(12, 12, -12, -12), Qt.AlignCenter | Qt.TextWordWrap, self.text)
             return
         t = self._target()
-        p.drawImage(t, self._img)
         s = t.width() / self._img.width()
+        # only the visible part of the frame (a 4K frame zoomed in is many times the widget)
+        vis = t.intersected(QRectF(self.rect()))
+        if vis.isEmpty():
+            return
+        src = QRectF((vis.left() - t.left()) / s, (vis.top() - t.top()) / s, vis.width() / s, vis.height() / s)
+        p.drawImage(vis, self._img, src)
 
         def rect(y0, y1, x0, x1):     # 1-based inclusive -> widget
             return QRectF(t.left() + (x0 - 1) * s, t.top() + (y0 - 1) * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s)
@@ -183,17 +204,27 @@ class RoiPreview(QWidget):
             p.drawText(QRectF(8, 0, self.width() - 16, 22), Qt.AlignVCenter, self.text)
 
     def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._zoom_press(ev):
+            return
         if self.draw_mode and self._img is not None and ev.button() == Qt.LeftButton:
             pos = ev.position()
             self._drag = (pos, pos)
             self.update()
 
     def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._zoom_move(ev):
+            return
         if self._drag is not None:
             self._drag = (self._drag[0], ev.position())
             self.update()
 
+    def mouseDoubleClickEvent(self, ev):  # noqa: N802 (Qt API)
+        self._drag = None
+        self.reset_zoom()
+
     def mouseReleaseEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._zoom_release(ev):
+            return
         if self._drag is None:
             return
         a, b = self._drag
@@ -207,12 +238,13 @@ class RoiPreview(QWidget):
         self.update()
 
 
-class RoiDrawView(FrameView):
+class RoiDrawView(ZoomMixin, FrameView):
     """The ROI view (what the processing sees) on which the surface ROI and y_max_search are drawn.
 
     The surface ROI fills the view, so one pixel of the video is several pixels of the screen: the
     ROI is adjusted more finely than on the whole frame. Coordinates are in ROI pixels (0-based,
-    pixel edges), as the detection draws them (``live.paint_frame``)."""
+    pixel edges), as the detection draws them (``live.paint_frame``). Zoom with the wheel, pan with the
+    middle/right button, double-click = the whole ROI again (``gui.zoom``)."""
 
     rect_drawn = Signal(float, float, float, float)   # x0, y0, x1, y1 in ROI pixels
     row_clicked = Signal(float)                       # row (pixel edge) of the ROI clicked
@@ -227,6 +259,20 @@ class RoiDrawView(FrameView):
         self.draw_mode: str | None = None             # "roi" | "ymax" | None
         self._drag: tuple[QPointF, QPointF] | None = None
         self._hover_row: float | None = None
+        self._zoom_init()
+
+    def _fit_rect(self) -> QRectF | None:
+        if self._img is None:
+            return None
+        iw, ih = self._img.width(), self._img.height()
+        s = min(self.width() / iw, self.height() / ih)
+        return QRectF((self.width() - iw * s) / 2, (self.height() - ih * s) / 2, iw * s, ih * s)
+
+    def _drawing(self) -> bool:
+        return bool(self.draw_mode)
+
+    def _frame_area(self) -> QRectF:
+        return self.zoomed(QRectF(self.rect()))
 
     def roi_size(self) -> tuple[float, float] | None:
         """(width, height) of the ROI shown, in ROI pixels."""
@@ -238,9 +284,10 @@ class RoiDrawView(FrameView):
     def _geom(self) -> tuple[float, float, float]:
         """ox, oy, widget pixels per ROI pixel (same fit as live.paint_frame)."""
         iw, ih = self._img.width(), self._img.height()
-        s = min(self.width() / iw, self.height() / ih)
+        a = self._frame_area()
+        s = min(a.width() / iw, a.height() / ih)
         sc = self._f.get("scale", 1.0) if self._f else 1.0
-        return (self.width() - iw * s) / 2, (self.height() - ih * s) / 2, s * sc
+        return a.left() + (a.width() - iw * s) / 2, a.top() + (a.height() - ih * s) / 2, s * sc
 
     def to_roi(self, pos: QPointF) -> tuple[float, float]:
         ox, oy, k = self._geom()
@@ -258,6 +305,12 @@ class RoiDrawView(FrameView):
     def set_frame(self, f: dict):
         super().set_frame(f)
         self._drag = None
+        self._zoom_image_changed((self._img.width(), self._img.height()))
+
+    def set_placeholder(self, text: str, clear: bool = True):
+        super().set_placeholder(text, clear)
+        if clear:
+            self._zoom_image_changed(None)
 
     def paintEvent(self, ev):  # noqa: N802 (Qt API)
         super().paintEvent(ev)
@@ -283,6 +336,8 @@ class RoiDrawView(FrameView):
             p.drawLine(a, b)
 
     def mousePressEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._zoom_press(ev):
+            return
         if self.draw_mode and self._img is not None and ev.button() == Qt.LeftButton:
             if self.draw_mode == "ymax":
                 self.row_clicked.emit(self._clamped(ev.position())[1])
@@ -295,6 +350,8 @@ class RoiDrawView(FrameView):
     def mouseMoveEvent(self, ev):  # noqa: N802 (Qt API)
         if self._img is None:
             return super().mouseMoveEvent(ev)
+        if self._zoom_move(ev):
+            return
         w, h = self.roi_size()
         x, y = self.to_roi(ev.position())
         self.hovered.emit((x, y) if 0 <= x < w and 0 <= y < h else None)
@@ -310,7 +367,14 @@ class RoiDrawView(FrameView):
         self.update()
         super().leaveEvent(ev)
 
+    def mouseDoubleClickEvent(self, ev):  # noqa: N802 (Qt API)
+        self._drag = None
+        self.reset_zoom()
+        super().mouseDoubleClickEvent(ev)
+
     def mouseReleaseEvent(self, ev):  # noqa: N802 (Qt API)
+        if self._zoom_release(ev):
+            return
         if self._drag is None:
             return super().mouseReleaseEvent(ev)
         (xa, ya), (xb, yb) = (self._clamped(q) for q in self._drag)
@@ -1109,6 +1173,7 @@ class ConfigurationPage(QWidget):
         fv = QVBoxLayout(frame_tab)
         fv.setContentsMargins(0, 6, 0, 0)
         self.preview = RoiPreview()
+        self.preview.setToolTip(ZOOM_TIP)
         self.preview.roi_drawn.connect(self._roi_drawn)
         fv.addWidget(self.preview, 1)
         dr = QHBoxLayout()
@@ -1116,7 +1181,7 @@ class ConfigurationPage(QWidget):
         for key in ("roi", "roi_dots"):
             b = QPushButton(tr("Draw {ROI_NAMES}").format(ROI_NAMES=ROI_NAMES[key]))
             b.setCheckable(True)
-            b.setToolTip(tr("Then drag a rectangle on the frame"))
+            b.setToolTip(tr("Then drag a rectangle on the frame (zoom in first with the wheel to place it to the pixel)"))
             b.toggled.connect(lambda on, k=key: self._draw_mode(k, on))
             self.draw_buttons[key] = b
             dr.addWidget(b)
@@ -1137,7 +1202,7 @@ class ConfigurationPage(QWidget):
         self.roi_view.set_placeholder(tr("The surface ROI with the detection appears here."))
         self.roi_view.setToolTip(tr("Same drawing as the Processing animation: liquid, surface (red), walls (blue), "
                                  "columns used (cyan), still water y_ref (orange), tank centre (green), "
-                                 "dots and centre of mass"))
+                                 "dots and centre of mass") + "\n" + ZOOM_TIP)
         self.roi_view.rect_drawn.connect(self._roi_view_rect)
         self.roi_view.row_clicked.connect(self._roi_view_row)
         self.roi_view.hovered.connect(self._roi_view_hover)
