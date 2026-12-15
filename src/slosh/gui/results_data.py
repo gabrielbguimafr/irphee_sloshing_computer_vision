@@ -113,6 +113,7 @@ VIEWS: list[View] = [
 VIEW_BY_KEY = {v.key: v for v in VIEWS}
 GROUP_NAMES = {"response": tr("Response curves (all frequencies)"), "series": tr("Time series (per frequency)"),
                "other": tr("Tables and other files")}
+GROUP_BUTTONS = {"response": tr("Response curves"), "series": tr("Time series"), "other": tr("Tables")}
 TABLE_MARKERS = ["o", "s", "^", "D", "v", "P", "X", "<", ">"]
 
 

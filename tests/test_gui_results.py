@@ -141,3 +141,33 @@ def test_processing_results_reach_the_results_page(app, tmp_path, monkeypatch):
     w.home.show_in_results.emit(out / "cm_x_0960.dat")
     assert len(w.results.sets) == 2
     w.close()
+
+
+def test_plot_chooser(app, page, tmp_path):
+    """The kinds of plot as buttons, their plots in the list, ◀ / ▶, and the plot last shown per kind."""
+    a = _results(tmp_path / "A")
+    save_ascii(a / "response_cm_x.dat", np.column_stack([[0.96, 0.97], [3.0, 4.0], [0.1, 0.1]]))
+    page.add_folder(a)
+    assert page.chooser.isVisibleTo(page)
+    g = page.group_buttons
+    assert g["response"].isChecked() and g["series"].isEnabled()
+    assert not g["other"].isEnabled()                                     # no table loaded: greyed out
+    keys = [page.view_box.itemData(i) for i in range(page.view_box.count())]
+    assert keys == [v.key for v in __import__("slosh.gui.results_data", fromlist=["VIEWS"]).VIEWS
+                    if v.group == "response"]                             # only this kind in the list
+    page.select_view("r_phase")
+    assert not page.prev_button.isEnabled() and page.next_button.isEnabled()
+    page.next_button.click()
+    assert page.current_view().key == "r_cm_x"                            # the next plot that has data
+    assert not page.next_button.isEnabled()                               # the rest have no data here
+    page.prev_button.click()
+    assert page.current_view().key == "r_phase"
+    page.next_button.click()
+
+    g["series"].click()
+    assert page.current_view().key == "s_cm_x" and g["series"].isChecked() and not g["response"].isChecked()
+    assert page.items_box.isVisibleTo(page)
+    g["response"].click()
+    assert page.current_view().key == "r_cm_x"                            # the plot last shown of that kind
+    page.select_view("s_cm_x")                                            # from code: the kind follows
+    assert g["series"].isChecked() and page.view_box.currentData() == "s_cm_x"

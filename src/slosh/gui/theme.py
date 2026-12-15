@@ -160,6 +160,14 @@ def stylesheet(pal: QPalette) -> str:
     QToolButton#pageHelp:hover {{ background: {accent.name()}; color: {pal.color(QPalette.HighlightedText).name()}; }}
 
     /* set-up guide: the bar above the pages, its steps, the part of the form it points at */
+    #plotChooser {{ background: {_rgba(accent, 0.08)}; border: 1px solid {_rgba(accent, 0.45)};
+        border-radius: 6px; }}
+    QPushButton#plotGroup {{ border: 1px solid {_rgba(text, 0.25)}; border-radius: 11px; padding: 3px 12px; }}
+    QPushButton#plotGroup:hover {{ border-color: {accent.name()}; }}
+    QPushButton#plotGroup:checked {{ background: {accent.name()}; color: {pal.color(QPalette.HighlightedText).name()};
+        border-color: {accent.name()}; }}
+    QPushButton#plotGroup:disabled {{ color: {_rgba(text, 0.30)}; border-color: {_rgba(text, 0.12)}; }}
+    QComboBox#plotBox {{ font-weight: 600; }}
     #guideBar {{ background: {_rgba(accent, 0.10)}; border-bottom: 1px solid {_rgba(accent, 0.45)}; }}
     #guideTitle {{ font-weight: 700; }}
     QPushButton#guideStep {{ border: 1px solid {_rgba(text, 0.25)}; border-radius: 11px; padding: 3px 10px;

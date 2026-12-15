@@ -621,6 +621,15 @@ and closes itself.
   - Double-click an entry to rename it (the name goes into the legend).
   - Right-click it to change its colour or remove it.
   - *Clear all* empties the page.
+- **Choosing the plot.** The band above the plot, *What to plot*, changes
+  what the graph shows:
+  - three buttons for the kind of plot: *Response curves* (all
+    frequencies, × Ω), *Time series* (one frequency, × time) and *Tables*
+    (other files); a kind without loaded data is greyed out;
+  - the list next to them holds the plots of that kind, and ◀ / ▶ go to
+    the previous / next one. Each kind remembers the plot last shown.
+  - The row under it, *Show:*, holds the display options of the plot
+    shown (error bars, peaks, align start, legend, difference).
 - **Plots.**
   - Response curves × Ω: phase lag, X̂, Ŷ, crests/troughs, wave height,
     crest/trough in mm, mean |ΔX| and |ΔY|. Error bars are optional.

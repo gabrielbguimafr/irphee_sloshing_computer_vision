@@ -4,6 +4,11 @@ Left: the loaded sets (result folders or single files; tick = shown) and,
 for time series, the frequencies to show. Right: the plot, with a hover
 read-out of the nearest point, optional error bars and peak markers.
 
+Above the plot, the plot chooser: three buttons for the kind of plot
+(response curves, time series, tables), the plots of that kind in a list,
+and ◀ / ▶ to go through them. The display options (error bars, legend…) are
+on the row under it, with *Show:*.
+
 Sources: Add folder…, Add files…, drag and drop, "Show in Results" on the
 Home page, and automatically the output folder of the Processing page after
 every finished video.
@@ -52,12 +57,14 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSlider,
+    QToolButton,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from .results_data import (
+    GROUP_BUTTONS,
     GROUP_NAMES,
     PALETTE,
     VIEW_BY_KEY,
@@ -349,10 +356,34 @@ class ResultsPage(QWidget):
         return w
 
     def _build_plot(self) -> QWidget:
+        # ---- the plot chooser: kind of plot (buttons), then the plot itself (list, ◀ ▶)
         self.view_box = QComboBox()
-        self.view_box.setMinimumWidth(300)
+        self.view_box.setObjectName("plotBox")
+        self.view_box.setMinimumWidth(220)
+        self.view_box.setMaximumWidth(520)
         self.view_box.setMaxVisibleItems(24)
+        self.view_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.view_box.setMinimumContentsLength(24)
+        self.view_box.setToolTip(tr("The plot shown: choose another one here"))
         self.view_box.currentIndexChanged.connect(self._view_changed)
+        self._group = VIEWS[0].group                  # kind of plot whose plots are in view_box
+        self._last_in_group: dict[str, str] = {}      # the plot last shown of each kind
+        self.group_buttons: dict[str, QPushButton] = {}
+        for g in dict.fromkeys(v.group for v in VIEWS):
+            b = QPushButton(GROUP_BUTTONS[g])
+            b.setObjectName("plotGroup")
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            b.setToolTip(GROUP_NAMES[g])
+            b.clicked.connect(lambda _on, g=g: self._choose_group(g))
+            self.group_buttons[g] = b
+        self.prev_button, self.next_button = QToolButton(), QToolButton()
+        for b, text, tip, step in ((self.prev_button, "◀", tr("Previous plot"), -1),
+                                   (self.next_button, "▶", tr("Next plot"), 1)):
+            b.setText(text)
+            b.setToolTip(tip)
+            b.setAutoRaise(True)
+            b.clicked.connect(lambda _on=False, step=step: self.step_view(step))
         self.errors_box = QCheckBox(tr("Error bars"))
         self.errors_box.setChecked(True)
         self.peaks_box = QCheckBox(tr("Peaks"))
@@ -395,16 +426,31 @@ class ResultsPage(QWidget):
         self.hover = HoverTool(self.canvas, self.toolbar, self._set_readout)
         self.canvas.mpl_connect("button_press_event", self._on_click)
 
-        bar = QHBoxLayout()
+        chooser = QFrame()
+        chooser.setObjectName("plotChooser")
+        bar = QHBoxLayout(chooser)
+        bar.setContentsMargins(8, 5, 8, 5)
+        title = QLabel(tr("What to plot"))
+        title.setObjectName("section")
         bar.addWidget(self.back_button)
-        bar.addWidget(QLabel(tr("Plot:")))
+        bar.addWidget(title)
+        for b in self.group_buttons.values():
+            bar.addWidget(b)
+        bar.addSpacing(10)
+        bar.addWidget(self.prev_button)
         bar.addWidget(self.view_box, 1)
-        bar.addWidget(self.errors_box)
-        bar.addWidget(self.peaks_box)
-        bar.addWidget(self.align_box)
-        bar.addWidget(self.legend_box)
-        bar.addWidget(self.diff_box)
-        bar.addWidget(self.ref_box)
+        bar.addWidget(self.next_button)
+        bar.addStretch(1)
+        self.chooser = chooser
+        options = QHBoxLayout()
+        options.addWidget(QLabel(tr("Show:")))
+        options.addWidget(self.errors_box)
+        options.addWidget(self.peaks_box)
+        options.addWidget(self.align_box)
+        options.addWidget(self.legend_box)
+        options.addWidget(self.diff_box)
+        options.addWidget(self.ref_box)
+        options.addStretch(1)
         # η(x) at one instant: which frame, and the detected samples under the curve
         self.instant_slider = QSlider(Qt.Horizontal)
         self.instant_slider.setRange(0, 0)
@@ -427,8 +473,8 @@ class ResultsPage(QWidget):
         ir.addWidget(self.points_box)
         self.instant_row.hide()
         bar2 = QHBoxLayout()
+        bar2.addLayout(options, 1)
         bar2.addWidget(self.toolbar)
-        bar2.addStretch(1)
         bar2.addWidget(self.export_button)
         bar2.addWidget(self.save_button)
 
@@ -449,7 +495,7 @@ class ResultsPage(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addLayout(bar)
+        v.addWidget(chooser)
         v.addLayout(bar2)
         v.addWidget(self.instant_row)
         v.addWidget(self.canvas, 1)
@@ -696,36 +742,84 @@ class ResultsPage(QWidget):
         key = self.view_box.currentData()
         return VIEW_BY_KEY.get(key, VIEWS[0])
 
-    def _fill_views(self):
-        current = self.view_box.currentData() or VIEWS[0].key
+    def _has_data(self, v: View) -> bool:
+        """Some shown set has this plot (True when nothing is loaded: every plot is offered)."""
         visible = [s for s in self.sets if s.visible]
+        return not visible or any(s.has_view(v) for s in visible)
+
+    def _fill_views(self):
+        """The plots of the current kind in the list, and which kinds have data."""
+        current = self.view_box.currentData() or VIEWS[0].key
+        self._fill_group(VIEW_BY_KEY.get(current, VIEWS[0]).group, current)
+
+    def _fill_group(self, group: str, key: str | None):
+        self._group = group
         model = QStandardItemModel()
-        group = None
         for v in VIEWS:
             if v.group != group:
-                group = v.group
-                head = QStandardItem(GROUP_NAMES[group])
-                head.setFlags(Qt.NoItemFlags)
-                f = head.font()
-                f.setBold(True)
-                head.setFont(f)
-                model.appendRow(head)
-            it = QStandardItem("    " + v.title)
+                continue
+            it = QStandardItem(v.title)
             it.setData(v.key, Qt.UserRole)
-            if visible and not any(s.has_view(v) for s in visible):
+            if not self._has_data(v):
                 it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
                 it.setToolTip(tr("No loaded data for this plot"))
             model.appendRow(it)
         self.view_box.blockSignals(True)
         self.view_box.setModel(model)
-        self._select_view(current)
+        i = self.view_box.findData(key) if key else -1
+        self.view_box.setCurrentIndex(max(i, 0))
         self.view_box.blockSignals(False)
+        for g, b in self.group_buttons.items():
+            b.setChecked(g == group)
+            has = any(self._has_data(v) for v in VIEWS if v.group == g)
+            b.setEnabled(has or g == group)
+            b.setToolTip(GROUP_NAMES[g] if has else GROUP_NAMES[g] + "\n" + tr("No loaded data for this plot"))
+        self._update_steps()
+
+    def _update_steps(self):
+        keys = self._enabled_keys()
+        cur = self.view_box.currentData()
+        i = keys.index(cur) if cur in keys else -1
+        self.prev_button.setEnabled(i > 0)
+        self.next_button.setEnabled(0 <= i < len(keys) - 1)
+
+    def _enabled_keys(self) -> list[str]:
+        """The plots of the list that can be chosen, in order."""
+        m = self.view_box.model()
+        return [self.view_box.itemData(i) for i in range(self.view_box.count())
+                if m.item(i) is not None and m.item(i).isEnabled()]
+
+    def step_view(self, step: int):
+        """◀ / ▶: the previous / next plot of this kind that has data."""
+        keys = self._enabled_keys()
+        cur = self.view_box.currentData()
+        if cur in keys and 0 <= keys.index(cur) + step < len(keys):
+            self._select_view(keys[keys.index(cur) + step])
+
+    def _choose_group(self, group: str):
+        """A kind of plot was clicked: its plot last shown, or the first one with data."""
+        if group == self._group:
+            self.group_buttons[group].setChecked(True)
+            return
+        plots = [v for v in VIEWS if v.group == group]
+        last = self._last_in_group.get(group)
+        target = next((v.key for v in plots if v.key == last and self._has_data(v)), None) \
+            or next((v.key for v in plots if self._has_data(v)), plots[0].key)
+        self._select_view(target)
 
     def _select_view(self, key: str):
-        for i in range(self.view_box.count()):
-            if self.view_box.itemData(i) == key:
-                self.view_box.setCurrentIndex(i)
-                return
+        v = VIEW_BY_KEY.get(key)
+        if v is None:
+            return
+        if v.group != self._group:                    # another kind: its plots in the list
+            before = self.view_box.currentData()
+            self._fill_group(v.group, key)
+            if self.view_box.currentData() != before:
+                self._view_changed(self.view_box.currentIndex())
+            return
+        i = self.view_box.findData(key)
+        if i >= 0:
+            self.view_box.setCurrentIndex(i)
 
     def select_view(self, key: str):
         self._select_view(key)
@@ -745,6 +839,9 @@ class ResultsPage(QWidget):
                 return
 
     def _view_changed(self, _i):
+        v = self.current_view()
+        self._last_in_group[v.group] = v.key
+        self._update_steps()
         if self._back_view is not None and self.current_view().key == self._back_view:
             self._back_view = None
             self.back_button.hide()
